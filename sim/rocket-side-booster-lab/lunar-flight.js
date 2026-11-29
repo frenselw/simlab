@@ -986,7 +986,7 @@
   function warpLimit(f){
     if(f.lunar.landingMission){
       if(f.lunar.handoff==='ready')return 100;
-      if(f.lunar.handoff==='manual'&&f.moon.surface.height<1000)return 1;
+      if(f.lunar.handoff==='manual'&&f.moon.surface.height<1000)return 20;
       if(f.lunar.handoff==='auto'){
         if(['survey','translate','final'].includes(f.lunar.auto.phase)||f.moon.height<244)return 1;
         return f.lunar.auto.phase==='coast'?30:20;

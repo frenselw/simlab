@@ -2009,6 +2009,18 @@ async function lunarLanding(base,label){
     window.__lunarFinished={state:c.state,events:c.events};
     Object.assign(c,window.__lunarLowPass);app.view('follow',true);c.emit();`);
   await shot(label+'-lunar-craters-low-pass');
+  await click('#timeWarp',mobile);
+  await click('[data-time-warp="20"]',mobile);
+  const manualDescentRate=await call(`const c=app.controller,f=c.state.flight;
+    const height=f.moon.surface.height,vertical=f.moon.surface.vertical;
+    c.play();
+    const rate=RocketRuntime.advanceFrame(c,.05,Number(d.getElementById('timeWarp').value));
+    c.pause();
+    return {height,vertical,after:f.moon.surface.height,rate,label:d.getElementById('timeWarpLabel').textContent,
+      limited:!d.getElementById('timeWarpLimit').hidden};`);
+  assert(manualDescentRate.height>0&&manualDescentRate.height<145&&manualDescentRate.vertical<0&&
+    manualDescentRate.after<manualDescentRate.height&&manualDescentRate.label==='20×'&&!manualDescentRate.limited&&
+    Math.abs(manualDescentRate.rate-20)<1e-7,JSON.stringify(manualDescentRate));
   await call(`const c=app.controller;Object.assign(c,window.__lunarFinished);app.view('follow',true);c.emit();`);
   await call(`const c=app.controller;
     Object.assign(c,structuredClone(window.__lunarOrbit));
@@ -2193,7 +2205,7 @@ async function lunarLanding(base,label){
     return {before,detached:c.state.flight.capsule.detached,label:d.getElementById('timeWarpLabel').textContent,
       limited:!d.getElementById('timeWarpLimit').hidden};`);
   assert.deepEqual(manualSeparation,{before:{queued:true,detached:false,label:'20×',limit:'限 1×'},detached:true,label:'20×',limited:false});
-  report.flows.push({case:'lunar-landing',label,width,height,shortcut,separation,orbit,manual,result,terrain,detail,departure,descent,approachWarp,approachRate,diversion,automatic,dust,contacts,crater,manualSeparation,followTouch});
+  report.flows.push({case:'lunar-landing',label,width,height,shortcut,separation,orbit,manual,result,terrain,manualDescentRate,detail,departure,descent,approachWarp,approachRate,diversion,automatic,dust,contacts,crater,manualSeparation,followTouch});
 }
 
 function selection(args){if(args.length>2)throw Error("Expected cases and optional delivery");const cases=args[0]?args[0].split(","):caseNames,delivery=args[1]||null;if(cases.some(name=>!caseNames.includes(name))||new Set(cases).size!==cases.length)throw Error("Unknown or repeated explorer case");if(delivery&&!["source","standalone"].includes(delivery))throw Error("Unknown explorer delivery");return{cases,delivery};}

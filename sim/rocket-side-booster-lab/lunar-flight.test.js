@@ -505,8 +505,11 @@ for(const [down,horizontal,outcome] of [
     controller.lunarTable=table;
     controller.play();
     const time=f.t;
-    assert(advanceFrame(controller,.02,1000)>.99);
-    assert(Math.abs(f.t-time-.02)<1e-7);
+    assert.equal(warpLimit(f),20);
+    assert(Math.abs(advanceFrame(controller,.002,1000)-20)<1e-6);
+    assert(Math.abs(f.t-time-.04)<1e-7);
+    advanceFrame(controller,.1,20);
+    assert(!controller.running);
   }
   L.advance(state,1,1000,table);
   assert.equal(f.lunar.outcome,outcome);
