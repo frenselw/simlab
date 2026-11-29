@@ -989,7 +989,6 @@
       if(f.lunar.handoff==='manual'&&f.moon.surface.height<1000)return 1;
       if(f.lunar.handoff==='auto'){
         if(['survey','translate','final'].includes(f.lunar.auto.phase)||f.moon.height<244)return 1;
-        if(f.moon.height<1200)return 5;
         return f.lunar.auto.phase==='coast'?30:20;
       }
       if(['align','burn'].includes(f.lunar.capturePhase))return 20;
@@ -998,7 +997,7 @@
     if(f.t<6&&!f.separated)return 1;
     if(f.lunar.entry)return f.capsule.chute.phase==='stowed'||f.lunar.groundReturn&&f.lunar.air?.agl<150?20:100;
     if(f.controls.lit||P.burning(f)||f.orbit.height<120000||f.lunar.maneuver?.aligning)return 20;
-    if(f.lunar.turnCapped)return 5;
+    if(f.lunar.turnCapped)return 20;
     return f.capsule.detached&&f.orbit.height>=20000000&&f.moon.height>ENCOUNTER_WARP_HEIGHT
       ?FAST_WARP:1000;
   }

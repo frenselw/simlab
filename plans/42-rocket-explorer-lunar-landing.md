@@ -168,3 +168,11 @@ Chrome 驗證源碼 390×844 觸控與解壓 ZIP 1000×700 滑鼠，兩版均成
 - 揚塵與撞擊共用最多 128 顆粒子的池。撞擊後的月面近景沿撞點重排取樣，在原網格頂點預算內塑出凹面和坑緣。坑形保留至離開本次飛行，尺寸按撞擊能量調整，屬教學示意。
 - `npm run check:tests` 驗證了 309 個登記項目。工作樹相對 `19d5e89e` 的選取預覽涵蓋 267 項及本工作台的瀏覽器入口。預覽記錄在 `output/reports/rocket-lunar-surface-selection.json`。
 - Chrome 158 驗證源碼及逐檔比對後的獨立 ZIP，共四個流程。390×844 可信觸控及 1000×700 滑鼠均通過快捷入口、模擬星曆載入失敗後重試、完整地球發射登月、手動及自動着陸，以及自由返回。另在 844×390 核對快捷入口的環月畫面。兩種交付的近地測試在 90% 油門均取樣到 40 顆粒子，熄火後歸零。硬着陸在模擬畫面保留艙體，撞擊坑在切鏡後保留。JavaScript 與 HTTP 錯誤均為零。證據在 `output/playwright/rocket-side-booster-lab/lunar-flight-regression-report.json`，交付包在 `output/packages/rocket-explorer-standalone.zip`。實體手機仍待驗。
+
+### 近月下降播放倍率
+
+2026-11-29。自動登月在進入低空勘察前可按 20× 下降，月球任務的手動姿態轉向也可用 20×。低空勘察、側移及最後接地以 1× 播放，手動近地操控亦採用現有 1× 上限。沿用獨立探索工作台的非評核範圍及飛行狀態。
+
+沿用已登記的月球飛行及火箭瀏覽器案例。驗證手動轉向的倍率，以及由月面上方約 900 m 按實際倍率選單播放 20×，接續原有自動着陸驗證。在源碼與解壓獨立 ZIP 各重播登月與自由返回。
+
+Node 月球飛行、`npm run check` 及 `npm run check:tests`（309 項）通過。Chrome 在兩種交付的 867 m 自動下降均量得 20×，其後安全着陸。登月及自由返回合共四個瀏覽器流程，沒有 JavaScript／HTTP 錯誤。報告在 `output/playwright/rocket-side-booster-lab/lunar-warp-20-report.json`。本次提交的測試選取預覽存於 `output/reports/rocket-lunar-warp-20-selection.json`。

@@ -1746,7 +1746,7 @@ async function lunarReturn(base,label){
   await click('[data-camera-view="follow"]',mobile);
   await call('d.getElementById("pitchDial").focus();');
   await key('ArrowRight');
-  assert(await call('const f=app.controller.state.flight;return f.controls.mode==="tilt"&&RocketRuntime.warpLimit(f)===5;'));
+  assert(await call('const f=app.controller.state.flight;return f.controls.mode==="tilt"&&RocketRuntime.warpLimit(f)===20;'));
   const velocity=await call('return app.controller.state.flight.turnVelocity;');
   const turn=await advance(900000.2);
   const jet=await call('return app.getScene().diagnostics().rcsDirection;');
@@ -2055,6 +2055,20 @@ async function lunarLanding(base,label){
   assert(descent.frames>100&&descent.samples.length===5&&descent.maxStep<=3.000001&&descent.maxHeightChange<1000,JSON.stringify(descent));
   assert(descent.samples.every(row=>row.phase==='coast'&&row.view==='plane'&&row.heightLabel==='離月面高度'&&Math.abs(row.hud-row.height/1000)<.2),JSON.stringify(descent));
   assert.deepEqual(await keepView(),userView);
+  const approachWarp=await call(`const c=app.controller,f=c.state.flight;
+    c.play();
+    for(let i=0;c.running&&f.moon.height>900&&i<3000;i++)RocketRuntime.advanceFrame(c,.1,20);
+    c.pause();
+    return {height:f.moon.height,phase:f.lunar.auto.phase,cap:RocketRuntime.warpLimit(f)};`);
+  assert(approachWarp.height>244&&approachWarp.height<1200&&approachWarp.phase==='descent'&&approachWarp.cap===20,JSON.stringify(approachWarp));
+  await click('#timeWarp',mobile);
+  await click('[data-time-warp="20"]',mobile);
+  const approachRate=await call(`const c=app.controller;
+    c.play();
+    const rate=RocketRuntime.advanceFrame(c,.1,Number(d.getElementById('timeWarp').value));
+    c.pause();
+    return {rate,label:d.getElementById('timeWarpLabel').textContent,limited:!d.getElementById('timeWarpLimit').hidden};`);
+  assert(approachRate.label==='20×'&&!approachRate.limited&&Math.abs(approachRate.rate-20)<1e-7,JSON.stringify(approachRate));
   const automatic=await call(`const c=app.controller, f=c.state.flight;
     c.play();
     for(let i=0;c.running&&i<22000;i++)RocketRuntime.advanceFrame(c,.1,10000);
@@ -2179,7 +2193,7 @@ async function lunarLanding(base,label){
     return {before,detached:c.state.flight.capsule.detached,label:d.getElementById('timeWarpLabel').textContent,
       limited:!d.getElementById('timeWarpLimit').hidden};`);
   assert.deepEqual(manualSeparation,{before:{queued:true,detached:false,label:'20×',limit:'限 1×'},detached:true,label:'20×',limited:false});
-  report.flows.push({case:'lunar-landing',label,width,height,shortcut,separation,orbit,manual,result,terrain,detail,departure,descent,diversion,automatic,dust,contacts,crater,manualSeparation,followTouch});
+  report.flows.push({case:'lunar-landing',label,width,height,shortcut,separation,orbit,manual,result,terrain,detail,departure,descent,approachWarp,approachRate,diversion,automatic,dust,contacts,crater,manualSeparation,followTouch});
 }
 
 function selection(args){if(args.length>2)throw Error("Expected cases and optional delivery");const cases=args[0]?args[0].split(","):caseNames,delivery=args[1]||null;if(cases.some(name=>!caseNames.includes(name))||new Set(cases).size!==cases.length)throw Error("Unknown or repeated explorer case");if(delivery&&!["source","standalone"].includes(delivery))throw Error("Unknown explorer delivery");return{cases,delivery};}
