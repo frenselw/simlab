@@ -124,14 +124,18 @@ A、C、D 固定為靜止；B、E 的狀態組合從「靜止／勻速」「勻�
 | Three regions | Header：標題、五題跳轉、檢查入口；stage：場景、物體及受力圖；panel：題意、力種類／數量、選中力及操作 |
 | Desktop / tablet | ≥820 CSS px（或 ≥600px 且高度 ≤520px 的橫向） 左舞台、右 panel；panel 約 18–22rem，舞台保留足夠空間畫五支箭頭 |
 | Desktop projection | 舞台寬 ≥520px 且高 ≥400px 時，物體、力名、箭頭粗幼／箭頭頭部及標籤避讓區放大 1.8 倍；力名字級由 18px 增至 32.4px。同步調整箭尖安全區與最短顯示箭長，端點和 hit target 一致；其餘舞台保留原手機尺寸 |
+| Large desktop / classroom | 視窗達 1600×900 CSS px 時，以 1920×1080 邏輯版面置中並等比縮放。畫布、側欄、文字和作圖操作點共用倍率；非 16:9 的剩餘空間對稱留邊。具觸控等低精度指標的裝置只在可容納 1920×1080 時使用，以維持至少 44px 觸控區。舞台模型坐標與輸入位置均按倍率換算 |
 | Center marker | 只保留重心圓點，不在圖內寫「重心」；操作說明與無障礙名稱仍可使用「重心」 |
 | Control-panel classification | bounded split-panel；學生反覆選力並看圖，舞台須保持可見 |
+| Interface typography | 題幹、操作說明、力名稱、主要按鈕與導覽共用基準。1920×1080 母版為 1.44rem（預設約 23px），與整個版面同步縮放。較小視窗沿用 1rem 和桌面全螢幕放大規則。題目標題為基準的 1.2 倍，提示及次要按鈕為 0.875 倍。面板可獨立垂直捲動；空間較窄時，類型欄位的標籤移到選單上方 |
 | Phone stage and controls | Header → stage → 獨立捲動 panel；stage 為 minmax(13rem,44dvh)，vh fallback；高度 ≤450px 的窄屏改為 minmax(166px,43dvh)，橫向轉左右分區，不建第三個 scroller |
 | Phone text | 主要控制 16px，輔助文字約14px；力符號、情境標籤在 SVG 縮放後仍至少約14px，不能靠縮小至難讀字級容納 |
 | Viewports | 320×500、390×500、390×600、正常手機直向、橫向、短 Moodle iframe、工具列變高低、200% zoom；沒有文字輸入欄，軟鍵盤呼出為 N/A；硬體鍵盤可完成作圖及提交 |
 | Scroll topology | activity document 無可用垂直 scroll range；blank stage 及側帶歸 enclosing host，panel 只捲自身；無水平頁面捲動 |
 
 操作面板使用對齊的「中文種類／符號／− 數量 +」五列，每類最多3個、每題合共最多8個記錄，所有題型採同一上限，不透露答案數量。選中力可改種類、刪除及用方向微調掣；多個同類力用緊湊選取列處理重疊，不產生大量重複新增按鈕。
+
+2026-12-11 桌面展示驗證：Chrome 量得 1920×1080 的主要文字為 23.04px、2560×1600 為 30.72px、3840×2160 為 46.08px，畫布與側欄等比放大。2560×1600 的展示區為 2560×1440，上下各留 80px。已檢查放大畫面中的滑鼠及可信觸控落點與 SVG 箭尖對齊，以及 4K 活動全螢幕內切換至 2560×1600 後的重新置中及作答保留。320×500 和一般 1280×900 視窗的主要文字為 16px；1280×900 活動全螢幕為 22px。證據見 `output/playwright/force-equilibrium/` 的 `report.json` 及 `*-classroom-*.png`。實體課室電視與 Moodle 仍待現場驗證。
 
 ## Navigation, submission and reset
 

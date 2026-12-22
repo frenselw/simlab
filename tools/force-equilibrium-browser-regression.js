@@ -125,6 +125,100 @@ async function visualMatrix(cdp, base, label) {
   await cdp.send("Emulation.setPageScaleFactor",{pageScaleFactor:1});
   return evidence;
 }
+async function readingMatrix(cdp, base, label) {
+  const measure = () => call(cdp, `
+    const panel = d.getElementById('controlPanel');
+    const app = d.getElementById('app');
+    const frame = app.getBoundingClientRect();
+    const scale = frame.width / app.offsetWidth;
+    const size = selector => parseFloat(w.getComputedStyle(d.querySelector(selector)).fontSize) * scale;
+    const stage = d.getElementById('stage').getBoundingClientRect();
+    return { title: size('#questionTitle'), prompt: size('#questionPrompt'), instructions: size('details summary'),
+      force: size('.force-row span'), count: size('.force-row output'), add: size('[data-add-kind]'),
+      kind: size('#kindSelect'), next: size('#nextButton'), nav: size('#questionNav button'),
+      questionNumber: size('#questionKicker'), adjust: size('.adjust-grid button'), hint: size('.draw-hint'),
+      horizontalOverflow: panel.scrollWidth - panel.clientWidth, panelWidth: panel.getBoundingClientRect().width,
+      stageWidth: stage.width, stageHeight: stage.height, scale,
+      frame: { width: frame.width, height: frame.height, x: frame.left, y: frame.top } };
+  `);
+  function checkTypography(result, minPrompt, view) {
+    const { prompt } = result;
+    assert.ok(prompt >= minPrompt, `${view}: readable question text`);
+    for (const key of ['instructions', 'force', 'count', 'add', 'kind', 'next', 'nav']) {
+      assert.equal(result[key], prompt, `${view}: ${key} matches the body size`);
+    }
+    for (const key of ['questionNumber', 'adjust', 'hint']) {
+      assert.ok(result[key] >= .85 * prompt && result[key] < prompt, `${view}: ${key} stays close to the body size`);
+    }
+    assert.ok(result.title > prompt && result.title <= 1.25 * prompt, `${view}: compact title`);
+    assert.ok(result.horizontalOverflow <= 1, `${view}: panel text fits`);
+  }
+  const evidence = {};
+  for (const [width, height, minPrompt] of [[320, 500, 16], [1600, 900, 19], [1920, 1080, 23], [2560, 1600, 30], [3840, 2160, 46], [1280, 900, 16]]) {
+    await viewport(cdp, width, height, false);
+    await navigate(cdp, base);
+    if (width !== 3840) await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await click(cdp, 'details summary');
+    const view = `${width}x${height}`;
+    checkTypography(await measure(), minPrompt, view);
+    await click(cdp, 'details summary');
+    await click(cdp, '[data-add-kind="4"]');
+    assert.ok(await call(cdp, `
+      const select = d.getElementById('kindSelect'), style = w.getComputedStyle(select);
+      const context = d.createElement('canvas').getContext('2d');
+      context.font = style.fontSize + ' ' + style.fontFamily;
+      const text = context.measureText(select.selectedOptions[0].text).width;
+      return select.clientWidth >= text + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 24;
+    `), `${view}: the longest choice fits beside the dropdown arrow`);
+    evidence[view] = await measure();
+    checkTypography(evidence[view], minPrompt, view);
+    if (width >= 1600) {
+      const { scale, frame, panelWidth, stageWidth, stageHeight } = evidence[view];
+      const expectedScale = Math.min(width / 1920, height / 1080);
+      assert.ok(Math.abs(scale - expectedScale) < .001, `${view}: expected presentation scale`);
+      assert.ok(Math.abs(frame.x - (width - frame.width) / 2) < 1 && Math.abs(frame.y - (height - frame.height) / 2) < 1, `${view}: centered frame`);
+      assert.ok(Math.abs(frame.height / scale - 1080) < 1, `${view}: 16:9 frame`);
+      assert.ok(Math.abs(panelWidth / scale - 352) < 1 && Math.abs(stageWidth / scale - 1568) < 1 && Math.abs(stageHeight / scale - 961) < 1, `${view}: same panel and stage proportions as 1080p`);
+      if (width === 2560 || width === 3840) await drawProjectedArrow(cdp, scale, width === 3840);
+    }
+    if (width >= 1920) await screenshot(cdp, `${label}-classroom-${view}`);
+    await click(cdp, '#nextButton');
+    assert.match(await call(cdp, "return d.getElementById('questionKicker').textContent;"), /第 2 /);
+  }
+
+  await click(cdp, '#fullscreenButton');
+  await waitForCondition(() => call(cdp, "return !!d.fullscreenElement && d.getElementById('fullscreenButton').getAttribute('aria-pressed') === 'true';"), 'activity fullscreen');
+  assert.equal(await call(cdp, "return d.fullscreenElement.id;"), 'viewport');
+  const full = await measure();
+  const laptop = evidence['1280x900'];
+  checkTypography(full, 22, 'fullscreen');
+  assert.ok(full.prompt > laptop.prompt, 'fullscreen enlarges the question on a laptop-sized viewport');
+  assert.equal(full.panelWidth, laptop.panelWidth);
+  assert.equal(full.stageWidth, laptop.stageWidth);
+  await click(cdp, '#fullscreenButton');
+  await waitForCondition(() => call(cdp, "return !d.fullscreenElement && d.getElementById('fullscreenButton').getAttribute('aria-pressed') === 'false';"), 'exit activity fullscreen');
+  assert.deepEqual(await measure(), laptop);
+  return { ...evidence, fullscreen: full };
+}
+async function drawProjectedArrow(cdp, scale, touch) {
+  const start = await rect(cdp, '.origin-hit');
+  const end = { x: start.x + 210 * scale, y: start.y };
+  if (touch) {
+    await dragTouch(cdp, start, end);
+  } else {
+    for (const [type, point, buttons] of [['mousePressed', start, 1], ['mouseMoved', end, 1], ['mouseReleased', end, 0]]) {
+      await cdp.send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: 'left', buttons, clickCount: 1 });
+    }
+  }
+  const tip = await rect(cdp, '.force-head-hit[data-index="0"]');
+  const arrow = await call(cdp, `
+    const dot = d.querySelector('.student-arrows circle');
+    const point = new w.DOMPoint(dot.cx.baseVal.value, dot.cy.baseVal.value).matrixTransform(dot.getScreenCTM());
+    return { x: point.x, y: point.y };
+  `);
+  assert.ok(Math.hypot(tip.x - end.x, tip.y - end.y) < 2, 'projected tip lands under the pointer');
+  assert.ok(Math.hypot(tip.x - arrow.x, tip.y - arrow.y) < .2, 'projected SVG arrow and hit target align');
+}
 async function touchMatrix(cdp, base, label, width=390, height=500) {
   const embedded = true, rows = [];
   await viewport(cdp,width,height); await navigate(cdp,base,{embedded});
@@ -148,7 +242,14 @@ async function touchMatrix(cdp, base, label, width=390, height=500) {
     const start={x:width-9,y:p.y+direction*20},end={x:width-9,y:start.y-direction*65};
     const before=await metrics(cdp,true); await dragTouch(cdp,start,end); const after=await metrics(cdp,true);
     fixed(before,after,"panel",`${label}-panel-${boundary}`);
-    if(boundary==="middle") assert.ok(after.panel>before.panel); else assert.equal(after.panel,before.panel,`${label}: panel ${boundary} boundary`);
+    if (boundary === "middle") {
+      assert.ok(after.panel > before.panel);
+    } else if (boundary === "bottom") {
+      // Chrome can round the fractional bottom offset differently after a native swipe.
+      assert.ok(Math.abs(after.panel - before.panel) <= 1 && Math.abs(after.panel - after.panelRange) <= 1, `${label}: panel bottom boundary`);
+    } else {
+      assert.equal(after.panel, before.panel, `${label}: panel top boundary`);
+    }
     rows.push({name:`panel-${boundary}`,before,after});
   }
   // Every kind, plus repeated T and F: use the actual add controls and stable origin/head targets.
@@ -360,12 +461,12 @@ async function flows(cdp,base,label) {
 async function main() {
   fs.mkdirSync(artifactDir,{recursive:true}); sourceParity();
   const tempRoot=fs.realpathSync(os.tmpdir()),servers=[];let profile,packageDirectory,chrome,cdp,failure;
-  const report={activity:slug,engine:"Chrome / CDP trusted touch",viewports:{},gestures:{},flows:{},errors:[]};
+  const report={activity:slug,engine:"Chrome / CDP trusted touch",viewports:{},reading:{},gestures:{},flows:{},errors:[]};
   try {
     const browser=findBrowser();if(!browser)throw new Error("Chrome is required");
     const extracted=buildAndExtractPackage(tempRoot,{slug,packagePrefix:"simlab-equilibrium-package-",packageNamePattern:/^simlab-equilibrium-package-[A-Za-z0-9]+$/});packageDirectory=extracted.packageDirectory;
     profile=fs.mkdtempSync(path.join(tempRoot,"simlab-equilibrium-chrome-"));
-    chrome=spawn(browser,["--headless=new","--remote-debugging-address=127.0.0.1","--remote-debugging-port=0",`--user-data-dir=${profile}`,"--no-first-run","--no-default-browser-check","--disable-background-networking","--disable-component-update","--disable-sync","about:blank"],{stdio:["ignore","ignore","pipe"]});
+    chrome=spawn(browser,["--headless=new","--window-size=1280,1000","--remote-debugging-address=127.0.0.1","--remote-debugging-port=0",`--user-data-dir=${profile}`,"--no-first-run","--no-default-browser-check","--disable-background-networking","--disable-component-update","--disable-sync","about:blank"],{stdio:["ignore","ignore","pipe"]});
     let stderr="";chrome.stderr.on("data",b=>{stderr=(stderr+b).slice(-3000);});
     const port=await devToolsPort(profile,chrome).catch(e=>{e.message+=stderr;throw e;});
     let targetId;
@@ -386,6 +487,7 @@ async function main() {
         await viewport(cdp,390,600);await navigate(cdp,base);await screenshot(cdp,`${label}-smoke`);
         const a=await call(cdp,"return {mode:w.__equilibriumApp.getMode(),text:d.body.innerText};");assert.equal(a.mode,"edit");console.log(a.text.slice(0,600));break;
       }
+      report.reading[label]=await readingMatrix(cdp,base,label);
       report.viewports[label]=await visualMatrix(cdp,base,label);report.flows[label]=await flows(cdp,base,label);
       console.log(`equilibrium browser: ${label} trusted touch matrix`);
       await freshPage();

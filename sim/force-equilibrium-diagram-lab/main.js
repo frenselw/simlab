@@ -9,6 +9,8 @@
   }
   let selected = -1, drag = null, keyboard = null, showReference = false;
   let layout = null, elapsed = 0, lastFrame = null, previousQuestion = null;
+  let projectionScale = 1;
+  const coarsePointer = matchMedia("(any-pointer: coarse)");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let paused = reducedMotion.matches;
   const diagnostics = { down: 0, move: 0, up: 0, cancel: 0, trustedTouch: 0 };
@@ -21,6 +23,15 @@
   function displayRecords() {
     if (showReference && controller.trusted) return question().expected.map(f => [f.kind, Math.round(f.angle * 10) % 3600, 620]);
     return drag?.working || keyboard?.working || records();
+  }
+
+  function fitProjection() {
+    const { clientWidth: width, clientHeight: height } = dom.viewport;
+    const scale = Math.min(width / 1920, height / 1080);
+    const projected = width >= 1600 && height >= 900 && (scale >= 1 || !coarsePointer.matches);
+    projectionScale = projected ? scale : 1;
+    dom.viewport.style.setProperty("--projection-scale", projectionScale);
+    dom.viewport.classList.toggle("projected", projected);
   }
   function button(text, fn) {
     const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.addEventListener("click", fn); return b;
@@ -79,7 +90,7 @@
     if (!question() || controller.mode === "check" || ["technical", "mismatch"].includes(controller.mode)) { targets.forEach(t => { t.hidden = true; }); origin.hidden = true; return; }
     const rect = dom.stage.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return;
-    layout = M.layout(rect.width, rect.height);
+    layout = M.layout(rect.width / projectionScale, rect.height / projectionScale);
     Scene.render(dom.stageSvg, question(), layout, displayRecords(), showReference ? -1 : selected, drag?.snapTarget ?? null);
     Scene.animate(dom.stageSvg, elapsed, question().motion);
     syncTargets();
@@ -181,7 +192,10 @@
     const p = document.createElement("p"); p.className = "small";
     p.textContent = q.surface === "smooth" ? "光滑接觸沒有摩擦力。箭長不計分，合力為零不代表物體一定靜止。" : "圖中箭長不按大小比例。平衡表示實際合力為零，並不表示物體沒有受到力。"; dom.feedback.append(p);
   }
-  function localPoint(event) { const r = dom.stage.getBoundingClientRect(); return { x: event.clientX - r.left, y: event.clientY - r.top }; }
+  function localPoint(event) {
+    const rect = dom.stage.getBoundingClientRect();
+    return { x: (event.clientX - rect.left) / projectionScale, y: (event.clientY - rect.top) / projectionScale };
+  }
   function pointerDown(event, index, target) {
     if (!editable() || drag || event.isPrimary === false || event.button > 0 || !records()[index]) return;
     cancelKeyboard(); selected = index;
@@ -325,14 +339,19 @@
       const y = record.owner === "host-handoff" ? t.screenY : t.clientY;
       const delta = record.y - y; record.y = y;
       if (record.owner === "host-handoff") handled = SimTouchScroll.move(record.scrollOwner, delta) || handled;
-      else if (record.owner === "panel-handoff") { dom.controlPanel.scrollTop += delta; handled = true; }
+      else if (record.owner === "panel-handoff") { dom.controlPanel.scrollTop += delta / projectionScale; handled = true; }
     }
     if (handled && e.cancelable) e.preventDefault();
   }, { passive: false });
   for (const type of ["touchend", "touchcancel"]) document.addEventListener(type, e => { for (const t of e.changedTouches) touchOwners.delete(t.identifier); }, { passive: true });
   window.addEventListener("blur", () => { cancelInteractions(true); render(); });
   document.addEventListener("visibilitychange", () => { if (document.hidden) { cancelInteractions(true); lastFrame = null; render(); } });
-  window.addEventListener("resize", () => { cancelInteractions(true); renderStage(); });
+  function resizeView() {
+    fitProjection();
+    cancelInteractions(true);
+  }
+  window.addEventListener("resize", resizeView);
+  coarsePointer.addEventListener("change", resizeView);
   reducedMotion.addEventListener("change", e => { paused = e.matches; lastFrame = null; render(); });
   new ResizeObserver(() => { if (!drag) renderStage(); }).observe(dom.stage);
   function frame(now) {
@@ -350,5 +369,5 @@
     getSnapshot: () => controller.editable ? controller.draftSnapshot() : M.clone(controller.finalSnapshot),
     getAnimation: () => ({ elapsed, paused, offset: M.backgroundOffset(elapsed, question()?.motion || 0) })
   });
-  controller.start(); requestAnimationFrame(frame);
+  fitProjection(); controller.start(); requestAnimationFrame(frame);
 })();

@@ -18,7 +18,8 @@
   <script src="../shared/fullscreen.js" defer></script>
 </head>
 <body>
-<main id="app" class="equilibrium-app" data-sim-fullscreen-target>
+<main id="viewport" class="equilibrium-viewport" data-sim-fullscreen-target>
+<div id="app" class="equilibrium-app">
   <header class="sim-header" data-sim-fullscreen>
     <div class="heading"><h1>共點力平衡：受力圖挑戰</h1><span id="attemptStatus">正在讀取作答…</span></div>
     <nav class="question-nav" aria-label="關卡導覽"><div id="questionNav"></div><button id="checkButton" type="button" aria-label="檢查作答"><span class="check-long">檢查作答</span><span class="check-short">檢查</span></button></nav>
@@ -60,6 +61,7 @@
     <section id="technicalPanel" hidden><h2>作答資料需要檢查</h2><p>請保留本頁及原有記錄，待連線或資料問題解決後重新開啟。</p><button id="recoverButton" type="button" hidden>清除未提交的損壞草稿</button></section>
   </aside>
   <div id="liveRegion" class="sr-only" aria-live="polite"></div>
+</div>
 </main>
 </body>
 </html>
