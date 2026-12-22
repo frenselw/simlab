@@ -15,6 +15,7 @@ let chrome,cdp;
 const movie=process.argv.includes('--movie');
 const descent=process.argv.includes('--descent');
 const distant=process.argv.includes('--distant');
+const clouds=process.argv.includes('--clouds');
 const descentLabel=process.argv.includes('--baseline')?'baseline':'verified';
 const report={errors:[],samples:[],transfers:[]};
 async function main(){
@@ -36,10 +37,10 @@ async function main(){
   cdp.on('Runtime.consoleAPICalled',e=>{if(e.type==='error')errors.push(e.args.map(a=>a.value||a.description).join(' '));});
   cdp.on('Log.entryAdded',e=>{if(e.entry.level==='error'&&!e.entry.url?.endsWith('favicon.ico'))errors.push(e.entry.text+' '+e.entry.url);});
   const check=async (code,label)=>H.waitForCondition(()=>ev(code),label,25000);
-  for(const [width,height] of movie||descent||distant?[[390,844]]:[[390,844],[1280,800],[320,568],[844,390],[768,1024]]){
+  for(const [width,height] of movie||descent||distant||clouds?[[390,844]]:[[390,844],[1280,800],[320,568],[844,390],[768,1024]]){
     console.log('Sites',width,height);
     const touch=width<960;
-    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:descent||distant?2:1,mobile:touch});
+    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:descent||distant||clouds?2:1,mobile:touch});
     await send('Emulation.setTouchEmulationEnabled',{enabled:touch,maxTouchPoints:2});
     await send('Page.navigate',{url:'about:blank'});await H.delay(120);
     await send('Network.clearBrowserCache');
@@ -60,6 +61,75 @@ async function main(){
       await shot(name+'-'+width);
       report.samples.push(await run('const d=s.diagnostics();return {name:'+JSON.stringify(name)+',width:innerWidth,phase:c.state.phase,quality:d.quality,draws:d.drawCalls,triangles:d.triangles,textures:d.textures,textureBytes:d.textureBytes,programs:d.programs,geometries:d.geometries};'));
     };
+    if(clouds){
+      await click('#padPreview');
+      await run('app.view("follow",true);s.followManual=true;s.orbitOrientation=null;');
+      const frame=async (h,x=0,yaw=.55,pitch=.04,quality=0)=>{
+        const name=[h,x,yaw,pitch,quality].join('_');
+        const {image,...stats}=await run(`
+          const a=${x}/RocketParts.R,r=RocketParts.R+${h};
+          f.state=[r*Math.cos(a),r*Math.sin(a),0,400,0,0];f.status="flying";c.state.phase="coast";
+          f.orbit=RocketOrbit.elements(f.state);s.pitch=${pitch};s.yaw=${yaw};s.quality=${quality};c.emit();s.draw();
+          const w=s.landscape.weather;
+          return {count:w.count,opacity:w.material.uniforms?.uFade?.value??w.material.opacity,high:s.clouds.material.uniforms.uOpacity.value,
+            triangles:s.diagnostics().triangles,draws:s.diagnostics().drawCalls,image:s.renderer.domElement.toDataURL()};
+        `);
+        report.samples.push({name,...stats});
+        fs.writeFileSync(path.join(dir,'clouds-'+descentLabel+'-'+name+'.png'),Buffer.from(image.split(',')[1],'base64'));
+      };
+      for(const h of [100,1500,3000,4500,5500,7500,10000,11500,12500,15000,20000,30000])await frame(h);
+      for(const h of [30000,20000,15000,11500,7500,4500,1500])await frame(h,h*1.1,.55,.35);
+      for(const yaw of [-1.57,1.9,3.1])await frame(1200,0,yaw,-.16);
+      for(const h of [100,1500,4500,7500,11000])await frame(h,0,-.29,-.075);
+      await frame(3000,0,.55,.04,2);
+      await frame(4500,350000);
+      for(const h of [8000,14500,25000,42000,58000])await frame(h,10000,.55,1.35);
+      if(descentLabel==='verified'){
+        // Compare the cloud layers in isolation so neither land nor engine
+        // effects can hide discontinuities at a height or quality transition.
+        report.continuity=await run(`
+          const w=s.landscape.weather,gl=s.renderer.getContext();
+          const width=gl.drawingBufferWidth,height=gl.drawingBufferHeight;
+          const snapshot=(h,x,q=0)=>{
+            const a=x/RocketParts.R,r=RocketParts.R+h;
+            f.state=[r*Math.cos(a),r*Math.sin(a),0,400,0,0];
+            f.orbit=RocketOrbit.elements(f.state);s.quality=q;s.pitch=.14;s.yaw=.55;c.emit();s.draw();
+            const other=s.scene.children.filter(o=>o.visible&&o!==w&&o!==s.clouds);
+            try{
+              other.forEach(o=>o.visible=false);
+              s.renderer.setClearColor(0);
+              s.renderer.render(s.scene,s.camera);
+              const p=new Uint8Array(width*height*4);
+              gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,p);
+              return p;
+            }finally{other.forEach(o=>o.visible=true);s.renderer.setClearColor('#dbece2');}
+          };
+          function diff(a,b){
+            let changed=0,lit=0;
+            for(let i=0;i<a.length;i+=4){
+              if(a[i+2]>40)lit++;
+              if(Math.abs(a[i+2]-b[i+2])>25)changed++;
+            }
+            return {lit,changed};
+          }
+          const first=snapshot(4500,0),quality=diff(first,snapshot(4500,0,2));
+          const edge=RocketParts.R*Math.PI/1800;
+          const column=diff(snapshot(4500,edge-.5),snapshot(4500,edge+.5));
+          const steps=[1400,4500,10830,11500,17000,31000,58000].map(h=>
+            ({h,...diff(snapshot(h-1,0),snapshot(h+1,0))}));
+          const back=diff(first,snapshot(4500,0));
+          const profiles=new Set();
+          for(let i=0;i<w.count;i++)profiles.add(w.geometry.attributes.profile.getX(i));
+          return {quality,column,steps,back,profiles:profiles.size,width,height};
+        `);
+        const {quality,column,back,steps,profiles,width:w,height:h}=report.continuity;
+        assert(profiles>=10&&quality.lit>1000);
+        assert.equal(quality.changed,0);
+        assert.equal(back.changed,0);
+        assert([column,...steps].every(s=>s.changed<w*h*.005),JSON.stringify(report.continuity));
+      }
+      assert.deepEqual(errors,[]);break;
+    }
     if(distant){
       const capsule=M.change(T.reachOrbit(),{type:'capsule-separate'});
       await run('c.state='+JSON.stringify(capsule)+';app.view("follow",true);c.emit();');
@@ -311,7 +381,8 @@ async function main(){
   report.completed=true;
  }finally{
    console.log(report.errors.slice(0,2).map(x=>x.slice(0,650)));
-   fs.writeFileSync(path.join(dir,distant?'distant-'+descentLabel+'.json':descent?'descent-'+descentLabel+'.json':movie?'world-movie-report.json':'world-report.json'),JSON.stringify(report,null,2));
+   const mode=clouds?'clouds':distant?'distant':descent?'descent':null;
+   fs.writeFileSync(path.join(dir,mode?mode+'-'+descentLabel+'.json':movie?'world-movie-report.json':'world-report.json'),JSON.stringify(report,null,2));
    await H.stopChrome(chrome,cdp);cdp?.close();await H.closeServer(server);
    fs.rmSync(H.validateOwnedDirectory(owned,fs.realpathSync(tmp),/^world-profile-[A-Za-z0-9]+$/,'world'),{recursive:true,maxRetries:5});
  }

@@ -78,7 +78,7 @@ export class RocketScene{
       shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nvec3 center=uPlanetCenter-cameraPosition;vec3 ray=normalize(vStarWorld-cameraPosition);if(uCelestial>.5&&(discOffset(ray,uSunDisc)<uSunDisc.w||discOffset(ray,uMoonDisc)<uMoonDisc.w))discard;float along=dot(ray,center);float radius2=uPlanetRadius*uPlanetRadius;if(uOrbitSky<.5&&uPlanetRadius>0.0&&(dot(center,center)<radius2||(along>0.0&&dot(center,center)-along*along<radius2)))discard;');
     };
     this.stars.material.customProgramCacheKey=()=> 'rocket-painted-stars';
-    this.scene.add(this.relief,this.landscape,this.sky,this.earth,this.clouds,this.halo,this.oceanDepth,this.globalTerrain,this.contactGround,this.impacts,this.stars);
+    this.scene.add(this.relief,this.landscape,this.landscape.weather,this.sky,this.earth,this.clouds,this.halo,this.oceanDepth,this.globalTerrain,this.contactGround,this.impacts,this.stars);
     this.flightReady=true;
   }
   configureRenderer(){this.renderer.setClearColor('#dbece2');this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.15;this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=THREE.PCFShadowMap;}
@@ -657,7 +657,7 @@ export class RocketScene{
     this.environmentOpacity=localOpacity;this.planetOpacity.value=space?1:1-localOpacity;
     if(factory||!f&&!space)this.styleWorkshop();else this.scene.background=null;
     this.studio.visible=factory||local;this.landscape.visible=local;this.earth.visible=space||Boolean(f&&!factory);this.halo.visible=this.earth.visible&&this.planetOpacity.value>0;
-    const highClouds=space?1:THREE.MathUtils.smoothstep(altitude,11500,17000);
+    const highClouds=space?1:THREE.MathUtils.smoothstep(altitude,11500,31000);
     this.clouds.visible=this.earth.visible&&highClouds>0;
     this.clouds.material.uniforms.uOpacity.value=highClouds;Object.values(this.lines).forEach(l=>l.visible=space);
     fadeEnvironment(this.studio,factory||!f?1:localOpacity);fadeEnvironment(this.landscape,localOpacity);
@@ -946,9 +946,9 @@ export class RocketScene{
     this.studio.workshopFloor.visible=factory||!f;
     for(const mesh of this.studio.nearDetails)mesh.visible=factory||!f||padDetails;
     for(const mesh of this.landscape.nearDetails)mesh.visible=groundDetails;
-    for(const mesh of this.landscape.landmarks)mesh.visible=Boolean(f&&!space);
-    this.landscape.weather.material.opacity=.94*localOpacity;
-    this.landscape.weather.count=this.landscape.weather.userData.counts[this.quality];
+    const weather=this.landscape.weather;
+    weather.visible=Boolean(f&&!space&&!factory&&altitude<58000);
+    if(weather.visible)weather.update(theta,this.globalTerrain,daylight,altitude);
     for(const rocket of [this.rocket,this.assemblyPreview])for(const mesh of rocket?.microDetails||[])mesh.visible=pixelsPerUnit*this.rocket.scale.y>18&&this.quality<2;
     this.studio.workshopFixtures.visible=factory||!f;this.studio.launchFixtures.visible=padDetails;this.studio.apron.visible=!factory;this.studio.flameTrench.visible=this.studio.trenchGrates.visible=padDetails;if(!f?.separated)this.studio.launchTower.scale.y=Math.max(.3,height/26);this.siteSurface.uLaunchCut.value=Number(padDetails&&localOpacity>=.999);
     const atPad=Boolean(f&&this.data.live&&!factory&&['pad','flying'].includes(f.status)&&siteDistance<80&&agl<70);

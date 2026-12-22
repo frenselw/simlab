@@ -3,7 +3,7 @@ import {createTerrain,geographicGLSL,groundLight,orbitalLighting,terrainSlopeDet
 import {createGlobalTerrain} from './global-terrain.js';
 import {createTerrainDetail} from './terrain-detail.js';
 import {moonLighting} from './lunar-globe.js';
-import {createMeadow,paintSky,paintFloor,paintWorkshop} from './meadow.js';
+import {createMeadow,paintCloudAtlas,paintFloor,paintWorkshop} from './meadow.js';
 const P=window.RocketParts,cache=new Map(),canvasMaps=new Map(),lostCanvases=new Set();
 export const artRecovery=new EventTarget();
 export function artTexturesReady(){return lostCanvases.size===0&&[...canvasMaps.keys()].every(c=>!c.getContext('2d')?.isContextLost?.());}
@@ -189,12 +189,10 @@ float discOffset(vec3 ray, vec4 disc){
  return dot(ray,disc.xyz)>0.0 ? length(cross(ray,disc.xyz)) : 1.0;
 }`;
 export function createSky(){
- const horizon=canvasMap('horizon',compact?2048:4096,compact?256:512,paintSky);
- horizon.wrapS=THREE.RepeatWrapping;
  const sky=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
   uniforms:{uMap:{value:starMap},uSpace:{value:0},uOrbitSky:{value:0},uSkyTangent:{value:new THREE.Vector2()},uSkyBasis:{value:new THREE.Matrix3()},uDaylight:{value:1},uCelestial:{value:0},uSunDisc:{value:new THREE.Vector4()},uMoonDisc:{value:new THREE.Vector4()},uMoonLight:{value:new THREE.Vector3()},uObserver:{value:new THREE.Vector3()},uStarFrame:{value:new THREE.Matrix3()}},depthWrite:false,depthTest:false,
   vertexShader:`uniform mat3 uSkyBasis;uniform vec2 uSkyTangent;varying vec3 vDirection;void main(){vDirection=uSkyBasis*vec3(position.xy*uSkyTangent,-1.0);gl_Position=vec4(position.xy,1.0,1.0);}`,
-  fragmentShader:`uniform sampler2D uMap,uHorizon;
+  fragmentShader:`uniform sampler2D uMap;
 uniform float uElevation;
 uniform mat3 uSurfaceRotation;
 uniform sampler2D uWeather;
@@ -212,9 +210,8 @@ void main(){
  // The star field, twilight ribbon and painted cirrus are all world aligned.
  float twilight=(1.-smoothstep(.01,.27,abs(uElevation)))*(1.-uSpace);
  float zenith=smoothstep(.0,.8,ray.y);
- vec2 coord=vec2(.5+(atan(ray.x,-ray.z)-.29)*.15915494,.052+ray.y*1.45);
- vec3 day=texture2D(uHorizon,coord).rgb;
- day*=mix(vec3(.66,.89,1.),vec3(1.),smoothstep(.33,.72,day.r));
+ vec3 day=mix(vec3(.96,.89,.65),vec3(.30,.75,.89),smoothstep(-.035,.18,ray.y));
+ day=mix(day,vec3(.018,.26,.64),smoothstep(.14,.68,ray.y));
  day=mix(day,vec3(.017,.132,.42),.78*smoothstep(.46,.95,ray.y));
  float height=length(uObserver)-1.;
  vec3 air=mix(vec3(.40,.80,.88),vec3(.025,.215,.62),smoothstep(-.045,.56,ray.y));
@@ -236,6 +233,7 @@ void main(){
    vec3 p=transpose(uSurfaceRotation)*normalize(uObserver+ray*t);
    float cloud=textureLod(uWeather,geographicUv(geographicDirection(p)),0.).a;
    float cover=smoothstep(.17,.75,cloud)*smoothstep(.00004,.00038,t)*smoothstep(-.08,.18,ray.y);
+   cover*=1.-smoothstep(1.00153,1.0018,eyeRadius);
    day=mix(day,vec3(.63,.81,.90),.26*cover);
    groundNight+=vec3(.013,.022,.035)*cover;
  }
@@ -267,7 +265,6 @@ void main(){
  gl_FragColor.rgb=mix(gl_FragColor.rgb,day,paint);
 #include <colorspace_fragment>}`
  }));
- sky.material.uniforms.uHorizon={value:horizon};
  sky.material.uniforms.uElevation={value:1};
  sky.material.uniforms.uSurfaceRotation=surfaceUniforms.uSurfaceRotation;
  sky.material.uniforms.uWeather={value:weatherTexture};
@@ -301,11 +298,30 @@ void main(){
  vec3 color;
  if(uCloud>.5){
   vec4 tex=texture2D(uMap,geographicUv(normalize(geographicDirection(normalize(point)))));
-  vec2 w=point.xz+vec2(.39,-.51)*point.y;
-  float cloudDetail=1.-smoothstep(55.,380.,groundPixel(normalize(point)));
-  float tufts=texture2D(uSurfaceMap,w*61.).b;
-  tex.a=clamp(tex.a*(1.+.86*cloudDetail*(tufts-.5)),0.,1.);
-  vec3 cloud=mix(vec3(.35,.63,.82),vec3(1.34,1.31,1.21),smoothstep(.31,.51,tex.a));
+  // Break the coarse weather map into soft-edged, sunlit shelves only
+  // while individual banks resolve. The orbital map stays untouched.
+  float footprint=groundPixel(normalize(point));
+  float detail=1.-smoothstep(65.,530.,footprint);
+  vec2 p=(point.xz+vec2(.39,-.51)*point.y)*6371000.;
+  vec2 dx=dFdx(p),dy=dFdy(p);
+  float cover=tex.a;
+  if(detail>0.){
+    vec3 bank=textureGrad(uSurfaceMap,p/226000.,dx/226000.,dy/226000.).rgb;
+    mat2 turn=mat2(.8,.6,-.6,.8);
+    float tuft=textureGrad(uSurfaceMap,turn*p/59000.+.31*(bank.rg-.5),turn*dx/59000.,turn*dy/59000.).b;
+    float field=(bank.b-.5)*1.38+(tuft-.5)*1.14;
+    // Scallop the perimeter without stamping the same outline across
+    // the weather map. Fade the shortest strokes before they alias.
+    float curl=textureGrad(uSurfaceMap,p/24700.+vec2(tuft,bank.b)*.28,dx/24700.,dy/24700.).r;
+    field+=.72*(curl-.5)*(1.-smoothstep(95.,320.,footprint));
+    float density=smoothstep(.26,.72,field+.48*tex.a);
+    cover=mix(tex.a,tex.a*(.05+.76*density),detail);
+  }
+  vec3 cloud=mix(vec3(.35,.63,.82),vec3(1.34,1.31,1.21),smoothstep(.31,.51,cover));
+  vec3 painted=mix(vec3(.31,.58,.76),vec3(1.04,1.22,1.27),smoothstep(.37,.48,cover));
+  painted=mix(painted,vec3(1.55,1.49,1.30),smoothstep(.64,.73,cover));
+  cloud=mix(cloud,painted,detail);
+  tex.a=cover;
   color=cloud*terrainIrradiance(n,n,uSun);
   alpha=(.36*tex.a+.51*smoothstep(.15,.74,tex.a))*uOpacity;
  }else if(uOrbitalBlend>=1.0){
@@ -614,20 +630,116 @@ function createCapsuleHeadlights(group,lenses){
  return {halo,beam};
 }
 
-function cloudMaterial(){
- const m=new THREE.MeshLambertMaterial({transparent:true,depthWrite:false});
- m.onBeforeCompile=shader=>{
-   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-    float base=smoothstep(-.25,.10,(normal*mat3(viewMatrix)).y);
-    outgoingLight=mix(vec3(.32,.58,.74),vec3(1.38,1.36,1.18),base)*(.78+.24*outgoingLight);
-    diffuseColor.a*=smoothstep(.08,.85,length(vViewPosition))*(1.-smoothstep(28.,120.,length(vViewPosition)));
-    #include <opaque_fragment>`);
+// A fixed band around the flight path. Replace columns only outside the
+// visible radius, so ascent, descent and quality changes see the same banks.
+function createWeather(){
+ const atlas=canvasMap('cloud-banks',compact?1024:2048,compact?512:1024,paintCloudAtlas);
+ const geometry=new THREE.BufferGeometry();
+ // Two faces per bank: a vertical profile and a horizontal crown.
+ geometry.setAttribute('position',new THREE.Float32BufferAttribute(
+   [0,0,0,1,0,0,1,1,0,0,1,0,0,0,1,1,0,1,1,1,1,0,1,1],3));
+ geometry.setIndex([0,1,2,0,2,3,4,5,6,4,6,7]);
+ const styles=new THREE.InstancedBufferAttribute(new Float32Array(90*4),4);
+ geometry.setAttribute('profile',styles);
+ const material=new THREE.ShaderMaterial({
+   uniforms:{uBanks:{value:atlas},uLight:{value:1},uFade:{value:1}},
+   side:THREE.DoubleSide,forceSinglePass:true,transparent:true,depthWrite:false,toneMapped:false,
+   vertexShader:`
+     #include <common>
+     #include <logdepthbuf_pars_vertex>
+     attribute vec4 profile;
+     uniform float uFade;
+     varying vec2 vUv;
+     varying vec3 vWeather;
+     void main(){
+       vec3 center=(modelMatrix*instanceMatrix[3]).xyz;
+       vec3 offset=cameraPosition-center;
+       float d=max(.001,length(offset));
+       vec3 toward=offset/d,up=normalize(mat3(modelMatrix)*instanceMatrix[3].xyz);
+       float slope=dot(toward,up),crown=smoothstep(.42,.86,abs(slope));
+       float alpha=smoothstep(.7,4.,d)*(1.-smoothstep(47.,85.,d))*uFade;
+       bool top=position.z>.5;
+       alpha*=top?crown:1.-crown;
+       vec2 uv=position.xy;
+       if(profile.w<0.)uv.x=1.-uv.x;
+       float tile=top?profile.y:profile.x;
+       vUv=(vec2(mod(tile,4.),3.-floor(tile*.25))+uv)*.25;
+       vWeather=vec3(alpha,smoothstep(12.,90.,d),slope);
+       vec3 right=normalize(cross(up,toward)+vec3(.00001,0.,0.));
+       vec3 east=normalize(cross(up,modelMatrix[2].xyz));
+       vec3 axis=east*cos(profile.z)+cross(east,up)*sin(profile.z);
+       vec3 horizontal=top?axis:right;
+       vec3 vertical=top?cross(axis,up):cross(toward,right);
+       vec3 point=center+horizontal*((position.x-.5)*instanceMatrix[0].x*.001)
+           +vertical*((position.y-(top?.5:.59))*(top?instanceMatrix[2].z:instanceMatrix[1].y)*.001);
+       gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
+       if(alpha<.001)gl_Position=vec4(2.,2.,2.,1.);
+       #include <logdepthbuf_vertex>
+     }`,
+   fragmentShader:`
+     #include <logdepthbuf_pars_fragment>
+     uniform sampler2D uBanks;
+     uniform float uLight;
+     varying vec2 vUv;
+     varying vec3 vWeather;
+     void main(){
+       #include <logdepthbuf_fragment>
+       vec4 paint=texture2D(uBanks,vUv);
+       float a=paint.a*vWeather.x;
+       if(a<.006)discard;
+       vec3 cloud=paint.rgb*mix(vec3(.69,.85,1.),vec3(1.12,1.08,1.06),smoothstep(-.65,.4,vWeather.z));
+       cloud=mix(cloud,vec3(.62,.83,.93),vWeather.y*.65);
+       cloud*=mix(vec3(.02,.035,.09),vec3(1.),uLight);
+       gl_FragColor=vec4(cloud,a*(1.-.52*vWeather.y));
+       #include <tonemapping_fragment>
+       #include <colorspace_fragment>
+     }`
+ });
+ const mesh=new THREE.InstancedMesh(geometry,material,90);
+ mesh.name='painted-cloud-banks';mesh.frustumCulled=false;
+ const segments=1800,step=2*Math.PI/segments,spacing=step*P.R;
+ const transform=new THREE.Matrix4();
+ let column=null;
+ function fill(next){
+   column=next;
+   for(let i=-5;i<5;i++)for(let j=-4;j<=4;j++){
+     const cell=(column+i+segments)%segments,index=(cell%10)*9+j+4;
+     const rng=random(Math.imul(cell+17,374761393)^Math.imul(j+91,668265263));
+     const sector=cell>segments/2?cell-segments:cell;
+     let x=(sector+.5+(rng()-.5)*.74)*spacing,z=(j+(rng()-.5)*.86)*spacing;
+     let tile=Math.floor(rng()*12),width=(5900+8700*rng())*(tile%4===1?.78:1);
+     // Keep open sky behind the rocket with taller banks to either side
+     // of the launch corridor and flatter shelves along the coast.
+     if(sector===0&&j===-1){x=10000;z=-20900;tile=9;width=8900;}
+     if(sector===0&&j===-2){x=5100;z=-39100;tile=4;width=14800;}
+     if(sector===-1&&j===0){x=-11700;z=-10400;tile=6;width=8900;}
+     if(sector===-2&&j===-1){x=-23900;z=-29600;tile=0;width=13700;}
+     const kind=tile%4,h=width*[.49,.67,.37,.25][kind]*(.82+rng()*.38);
+     const altitude=2800+4200*rng()+(kind===3?1300:0);
+     if(Math.hypot(x,z)<5200+width*.5)x=Math.sign(x)*(5200+width*.5);
+     // Earth-fixed positions keep every shared bank exactly stationary at
+     // a column change, including the wrap across the antimeridian.
+     const radius=Math.sqrt((P.R+altitude)**2-z*z);
+     transform.makeScale(width,h,width*(.4+.36*rng())).setPosition(radius*Math.sin(x/P.R),radius*Math.cos(x/P.R),z);
+     mesh.setMatrixAt(index,transform);
+     styles.setXYZW(index,tile,12+Math.floor(4*rng()),rng()*Math.PI,rng()-.5);
+   }
+   mesh.instanceMatrix.needsUpdate=styles.needsUpdate=true;
+ }
+ fill(0);
+ mesh.update=(theta,earth,daylight,altitude)=>{
+   const next=Math.round(theta/step);
+   if(next!==column)fill(next);
+   mesh.scale.setScalar(.001);
+   mesh.quaternion.copy(earth.quaternion);
+   mesh.position.copy(earth.position);
+   material.uniforms.uLight.value=daylight;
+   material.uniforms.uFade.value=1-THREE.MathUtils.smoothstep(altitude,17000,58000);
  };
- return m;
+ return mesh;
 }
 export function createLandscape(){
  const group=new THREE.Group(),groundY=(x,z)=>Math.sqrt(P.R*P.R-x*x-z*z)-P.R+window.RocketSurface.heightAt(x/P.R,Math.sqrt(1-(x*x+z*z)/(P.R*P.R)),z/P.R);
- group.landmarks=[];
  group.meadow=createMeadow(random(3081));
  group.add(group.meadow);
  const plans=launchFacilities,links=launchRoads.slice(0,-1);
@@ -751,22 +863,8 @@ export function createLandscape(){
   tankFoundation.getMatrixAt(0,transform);transform.elements[5]=tank.current-tank.low;transform.elements[13]=(tank.current+tank.low)/2;
   tankFoundation.setMatrixAt(0,transform);tankFoundation.instanceMatrix.needsUpdate=true;tankFoundation.computeBoundingSphere();
  };
- const clouds=[],cloudCenters=[];for(let i=0;i<18;i++){
-  const a=i*2.399,r=i<6?9500+i*1600:30000+(i-6)*7000,cx=Math.cos(a)*r,cz=Math.sin(a)*r,h=4100+i%4*430;cloudCenters.push([cx,cz]);
-  for(const [j,dx,dy,dz]of [[0,-1200,0,0],[1,-520,280,-160],[2,150,440,100],[3,830,150,-100],[4,1400,-50,80]]){const scale=.85+i%3*.16;clouds.push([cx+dx*scale,groundY(cx+dx*scale,cz+dz)+h+dy*scale,cz+dz,(720+j%3*150)*scale,(290+j%3*60)*scale,(650+j%2*140)*scale,0,a,0]);}
- }
- // Small sunlit lobes break up the silhouette. Keep these in the same draw call.
- const tuft=random(998);
- const baseCount=clouds.length;
- for(const [x,y,z,w,h,d] of clouds.slice(0,30)){
-   for(let i=0;i<4;i++){
-     const a=i*1.57+tuft(),r=.32+tuft()*.36;
-     clouds.push([x+Math.cos(a)*w*.72,y+h*tuft()*.79,z+Math.sin(a)*d*.72,w*r,h*r*1.86,d*r,0,a,0]);
-   }
- }
- const weather=instances(group,new THREE.SphereGeometry(1,10,6),cloudMaterial(),clouds);group.landmarks.push(weather);group.weather=weather;
- weather.userData.counts=[clouds.length,(clouds.length+baseCount)>>1,baseCount];
- group.userData={clearRadius:300,treeMin,buildingMin,trees:trunks.length,buildings:plans.length,facilities,accessRoads:links,serviceRoads:links.length,tankBase,mountains:geography.ridges,river:false,coast:true,cloudClearRadius:5000,cloudCenters};return group;
+ group.weather=createWeather();
+ group.userData={clearRadius:300,treeMin,buildingMin,trees:trunks.length,buildings:plans.length,facilities,accessRoads:links,serviceRoads:links.length,tankBase,mountains:geography.ridges,river:false,coast:true,cloudClearRadius:5000};return group;
 }
 
 const hullAzimuth=-Math.PI/32;

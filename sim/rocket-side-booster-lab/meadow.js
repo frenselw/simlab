@@ -60,13 +60,52 @@ export function paintHorizon(ctx,w,h,rng,studio=false){
   }
 }
 
-// Wrap once around the full azimuth. Vary each bank, keep the centre strip
-// aligned with the original view and reserve the illustrated hills for indoors.
-export function paintSky(ctx,w,h,rng){
-  for(let i=0;i<3;i++){
-    ctx.save();ctx.translate(w*i/3,0);ctx.beginPath();ctx.rect(0,0,w/3,h);ctx.clip();
-    if(i===0){ctx.translate(w/3,0);ctx.scale(-1,1);}
-    paintHorizon(ctx,w/3,h,rng);
+// Twelve side profiles and four broken cloud tops. Keep the same texture
+// area as the old sky strip. Padding keeps neighbouring banks out of mipmaps.
+export function paintCloudAtlas(ctx,w,h,rng){
+  ctx.scale(w/1024,h/512);
+  function oval(x,y,a,b,color,angle=0){
+    ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(x,y,a,b,angle,0,2*Math.PI);ctx.fill();
+  }
+  for(let tile=0;tile<16;tile++){
+    const top=tile>=12,kind=tile%4;
+    ctx.save();ctx.translate((tile%4)*256,Math.floor(tile/4)*128);
+    ctx.beginPath();ctx.rect(6,6,244,116);ctx.clip();
+    const puffs=[],peaks=[];
+    const peak=52+148*rng(),width=kind===1?29:53;
+    const count=[11,9,14,7][kind];
+    for(let i=0;i<count;i++){
+      const t=i/(count-1),x=29+198*t+(rng()-.5)*10;
+      const mass=Math.exp(-(((x-peak)/width)**2));
+      const radius=(9+12*Math.sin(Math.PI*t)+mass*11)*(.69+rng()*.42);
+      const tall=kind===1?mass*35:kind===0?mass*20:kind===2?4:0;
+      const y=top?64+Math.sin(t*6+tile)*12+(rng()-.5)*29:89-tall-rng()*10;
+      const rx=radius*(kind===3?1.45:1),ry=radius*(top?1:kind===3?.29:kind===2?.54:1);
+      peaks.push([x,y,rx,ry]);
+      for(let k=0;k<10;k++){
+        const a=Math.PI*(top?rng()*2:1+rng()),d=.70+.25*rng(),r=.11+.35*rng();
+        puffs.push([x+Math.cos(a)*rx*d,y+Math.sin(a)*ry*d,rx*r,ry*r]);
+      }
+    }
+    if(!top){
+      for(let k=0;k<8;k++)oval(52+rng()*152,95+rng()*6,8+rng()*38,.35+1.05*rng(),'#d9f3ffae',-.02);
+      ctx.beginPath();ctx.rect(6,6,244,90);ctx.clip();
+    }
+    // Lay the shadow in as a connected mass, then paint lifted edges and
+    // individual, sun-facing shelves. Thin strokes trail the wind.
+    for(const [x,y,a,b] of peaks.concat(puffs)){
+      oval(x,y,a,b,top?'#c2daef':'#96bfdf');
+    }
+    for(const [x,y,a,b] of peaks){
+      oval(x+1,y-b*.19,a*.97,b*.89,'#c8e6f3');
+      oval(x+3,y-b*.36,a*.87,b*.72,'#f0fafb');
+      oval(x+6,y-b*.55,a*.72,b*.56,'#fffdeb');
+    }
+    for(const [x,y,a,b] of puffs){
+      oval(x+1,y-b*.14,a,b*.93,y>85&&!top?'#c5e3f2':'#edf9fc');
+      oval(x+2,y-b*.37,a*.82,b*.62,'#fffef3');
+    }
+    for(let i=0;i<10;i++)oval(38+rng()*180,(top?38:76)+rng()*(top?53:19),4+rng()*21,.4+rng()*1.2,'#faffff82',-.045);
     ctx.restore();
   }
 }
