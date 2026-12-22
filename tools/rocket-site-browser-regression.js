@@ -128,15 +128,37 @@ async function main(){
     report.transfers.push({width,initial,extra});
     assert.equal(extra.reduce((sum,r)=>sum+r[1],0),0);
     if(width===390||width===1280){
-      await click('#lunarOrbitStart');await check('!!window.__rocketApp.getState().flight?.lunar','moon');
+      if(width===390){
+        for(let i=0;i<3;i++){
+          await click('#padPreview');
+          await run('s.quality=2;s.draw();');
+          if(!i)await sample('economy');
+          await click('#returnWorkshop');
+          assert.deepEqual(await run('return c.state.craft'),complete);
+          await sample('return-'+i);
+        }
+        const counts=report.samples.slice(-3).map(({textures,programs,geometries})=>[textures,programs,geometries]);
+        assert.deepEqual(counts[0],counts[1]);assert.deepEqual(counts[1],counts[2]);
+        await run('s.quality=0;s.draw();');
+        await click('#lunarLandingLaunch');
+        await check('!!window.__rocketApp.getState().flight?.lunar','lunar departure');
+        const ready=await run('const end=f.lunar.sequence.at(-1)[0];c.play();for(let i=0;c.running&&!f.lunar.handoff&&f.t<end-1e-8&&i<4000;i++)c.tick(Math.min(1200,end-f.t),1600);c.pause();app.view("orbit",true);return f.lunar.handoff;');
+        assert.equal(ready,'ready');
+      }else{
+        // Freeze before the first 100x playback frame. The scripted manual
+        // pilot targets the reference orbit, not an arbitrary later longitude.
+        await run('const play=c.play;c.play=function(){c.play=play;play.call(c);c.pause();};');
+        await click('#lunarOrbitStart');await check('!!window.__rocketApp.getState().flight?.lunar','moon');
+      }
       await H.delay(1300);await sample('moon');
       const outcome=await run('c.pause();const render=c.render;try{c.render=()=>{};'+(width===390?
         'if(!c.command({type:"moon-auto-land"}))throw Error("auto");c.play();for(let i=0;c.running&&i<24000;i++)RocketRuntime.advanceFrame(c,.1,10000);return f.lunar.outcome;':
-        'return ('+pilot+')(c,RocketLunar).outcome;')+
+        'if(!c.command({type:"moon-takeover"}))throw Error("manual");c.play();c.tick(.1,1000);return ('+pilot+')(c,RocketLunar).outcome;')+
         '}finally{c.render=render;app.view("follow",true);c.emit();}');
       report.samples.push({width,outcome});
       await sample('touchdown');
       assert.equal(outcome,'moon-landed');
+      report.transfers.at(-1).lunar=(await network()).slice(initial.length+extra.length);
       await click('#returnWorkshop');assert.deepEqual(await run('return c.state.craft'),complete);
     }
     assert.deepEqual(errors,[]);
