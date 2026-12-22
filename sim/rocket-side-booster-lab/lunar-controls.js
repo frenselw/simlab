@@ -1,6 +1,6 @@
 const ephemerisFile=new URL('./assets/lunar-ephemeris.bin.gz',import.meta.url);
-const transferHint='由發射台自動起飛，飛掠月球後自由返回地球，開傘降落陸地。';
-const landingHint='由地球自動發射，穩定環月後可選自動或手動登月。';
+const transferHint='示範火箭飛掠月球後返回地球，開傘降落。';
+const landingHint='示範火箭自動升空，環月後可選自動或手動登月。';
 const orbitHint='從環月軌道開始，可觀察月球或立即選擇登月方式。';
 const landingPhases={deorbit:'自動離軌',coast:'滑向月面',brake:'主引擎制動',descent:'自動下降',
   survey:'懸停勘察落點',translate:'側向 RCS 避開隕石坑或斜坡',final:'垂直下降着陸'};
@@ -11,6 +11,12 @@ const outcomes={flyby:'已完成月球飛掠','lunar-pass':'已掠過月球，�
 export function installLunarControls(d,{controller,launchAllowed,command,setView,fmt}){
   const L=()=>window.RocketLunar;
   let loading=false,failure=null;
+  let editSerial=0;
+  const invalidate=event=>{
+    if(event.target.closest('#partsGrid,#partTools,#rocketGrip,#clearCraft,.assembly-slot,#cameraSurface'))editSerial++;
+  };
+  d.app.addEventListener('pointerdown',invalidate,true);
+  d.app.addEventListener('keydown',invalidate,true);
   const values=input=>input.valueAsNumber;
   async function loadModules(){
     await import('./celestial.js');
@@ -22,7 +28,8 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
     const orbit=type==='lunar-orbit-start';
     if(loading||(!loadout&&!launchAllowed()))return;
     if(type==='launch-lunar'&&!L()?.compatible(controller.state.craft))return;
-    const origin=controller.state;
+    const origin=controller.state,serial=editSerial;
+    const current=()=>controller.state===origin&&editSerial===serial;
     loading=true;
     failure=null;
     if(lunarLanding)d.lunarLandingHint.textContent='正在準備登月航線…';
@@ -31,7 +38,7 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
     d.lunarOrbitStart.disabled=d.lunarLandingLaunch.disabled=d.lunarReturn.disabled=d.lunarReturnShortcut.disabled=d.lunarTransfer.disabled=d.lunarLaunch.disabled=d.lunarLoadout.disabled=true;
     try{
       await loadModules();
-      if(controller.state!==origin)return;
+      if(!current())return;
       if(!loadout&&!controller.lunarTable){
         const response=await fetch(ephemerisFile);
         if(!response.ok)throw Error('Geometric ephemeris unavailable');
@@ -39,7 +46,7 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
         const raw=await RocketSurfaceCodec.gunzip(bytes,RocketCelestial.PACKED_BYTES,true);
         controller.lunarTable=RocketCelestial.ephemeris(raw.buffer);
       }
-      if(controller.state!==origin)return;
+      if(!current())return;
       if(!command({type}))throw Error('Lunar entry unavailable');
       if(!loadout){
         d.lunarMessage.textContent='';
@@ -47,7 +54,7 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
         setView(orbit||returning?'orbit':'follow',true);
         if(orbit||returning||groundReturn&&command({type:'ignite'}))controller.play();
       }
-    }catch(_){if(controller.state===origin)failure=type;}
+    }catch(_){if(current())failure=type;}
     finally{loading=false;controller.emit();}
   }
   d.lunarLandingLaunch.addEventListener('click',()=>prepare('lunar-landing-launch'));
@@ -63,7 +70,10 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
   d.lunarReturn.addEventListener('click',()=>prepare('lunar-return-launch'));
   d.lunarReturnShortcut.addEventListener('click',()=>prepare('lunar-return'));
   d.lunarTransfer.addEventListener('click',()=>prepare('lunar-transfer'));
-  d.lunarLoadout.addEventListener('click',()=>prepare('lunar-loadout'));
+  d.lunarLoadout.addEventListener('click',()=>{
+    if(!d.clearCraft.disabled&&!window.confirm('用月球飛掠示範火箭取代現有設計？'))return;
+    prepare('lunar-loadout');
+  });
   d.lunarLaunch.addEventListener('click',()=>prepare('launch-lunar'));
   // A manually assembled matching rocket can open the lunar tools without replacing it.
   d.lunarSetup.addEventListener('toggle',async()=>{

@@ -5,9 +5,10 @@ function direction(lon,lat,out){const a=lon*Math.PI/180,b=lat*Math.PI/180,v=[Mat
 const basis=[[1,0,0],[0,1,0],[0,0,1]].map(q=>{const [lon,lat]=S.geographic(...q).map(a=>a*Math.PI/180);return [Math.cos(lat)*Math.cos(lon),Math.sin(lat),Math.cos(lat)*Math.sin(lon)];});
 function treeGeometry(){
  const positions=[],colors=[];
- for(const [geometry,color]of [[new THREE.CylinderGeometry(.045,.065,.4,3),[.18,.12,.075]],[new THREE.ConeGeometry(.32,.85,5),[.10,.25,.13]]]){
+ for(const [geometry,color]of [[new THREE.CylinderGeometry(.045,.065,.4,3),[.18,.12,.075]],[new THREE.ConeGeometry(.32,.85,5),[.085,.30,.118]]]){
   const flat=geometry.toNonIndexed(),p=flat.attributes.position;
-  for(let i=0;i<p.count;i++){positions.push(p.getX(i),p.getY(i)+(geometry.type==='ConeGeometry'?.55:.2),p.getZ(i));colors.push(...color);}geometry.dispose();flat.dispose();
+  for(let i=0;i<p.count;i++){positions.push(p.getX(i),p.getY(i)+(geometry.type==='ConeGeometry'?.55:.2),p.getZ(i));const crown=geometry.type==='ConeGeometry'&&p.getY(i)>.1;
+    colors.push(...(crown?[.31,.51,.089]:color));}geometry.dispose();flat.dispose();
  }
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();return g;
 }

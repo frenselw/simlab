@@ -93,7 +93,7 @@ function command(action,options){
     warp=action.type==='launch-lunar'?1:action.type==='lunar-orbit-start'?100:RocketLunar.FAST_WARP;
     warpSeconds=warpElapsed=0;
   }
-  if(['launch','launch-lunar','lunar-transfer','lunar-return','lunar-return-launch','lunar-landing-launch','lunar-orbit-start','workshop'].includes(action.type)){
+  if(['launch','preview-pad','launch-lunar','lunar-transfer','lunar-return','lunar-return-launch','lunar-landing-launch','lunar-orbit-start','workshop'].includes(action.type)){
     d.controlPanel.scrollTop=0;trail=[];trailTime=-1;lastPaths=-Infinity;releaseReturnCamera();
     separationCamera=null;
     if(action.type==='lunar-return-launch')returnCamera='ascent';
@@ -204,6 +204,8 @@ function render(){
   d.notice.hidden=!controller.notice;d.notice.textContent=controller.notice;
   const invalidSky=Boolean(skyData&&departure()===null);
   d.skyDate.setAttribute('aria-invalid',String(invalidSky));d.skyTime.setAttribute('aria-invalid',String(invalidSky));d.skyError.hidden=!invalidSky;
+  d.padPreview.disabled=!launchAllowed();
+  d.designStatus.textContent=s?.flight?.preview?'示範試飛，保留原設計':'保留火箭設計';
   d.workshopPanel.hidden=!s||phase!=='workshop';d.flightPanel.hidden=!s||phase==='workshop';d.flightDeck.hidden=d.flightReadoutBar.hidden=d.flightPanel.hidden;if(d.flightDeck.hidden){closeWarpMenu();closeBodyMenu();}d.learningNotes.hidden=!s;
   d.toggleFlightControls.hidden=!s?.flight;
   if(d.toggleFlightControls.hidden&&d.controlPanel.hidden)setControlsCollapsed(false);
@@ -408,6 +410,11 @@ function positionTargets(workshop){
 
 function togglePlay(){if(controller.running)controller.pause();else if(!renderLost)controller.play();}
 function controls(key,value){command({type:'control',key,value});}
+d.padPreview.addEventListener('click',()=>{
+  if(!launchAllowed())return;
+  skyStart=Sky.DEFAULT_START;
+  if(command({type:'preview-pad'}))setView('follow',true);
+});
 d.launchButton.addEventListener('click',()=>{if(!launchAllowed())return;const utc=departure();if(skyData&&utc===null){d.skySettings.open=true;(d.skyDate.validity.valid&&d.skyDate.value?d.skyTime:d.skyDate).focus();return;}skyStart=utc??Sky.DEFAULT_START;if(command({type:'launch'})){setView('follow',true);toast('已到發射台。按「點火」，開始試飛。');}});d.returnWorkshop.addEventListener('click',()=>{if(command({type:'workshop'})){setView('factory');render();}});
 for(const input of [d.skyDate,d.skyTime])input.addEventListener('input',render);
 d.clearCraft.addEventListener('click',()=>{if(command({type:'clear-craft'})){selectedStage=0;selectedPart=null;assemblyHint('已拆除全部元件，可以重新組裝。');render();d.partsGrid.querySelector('[data-part="engine-0"]').focus({preventScroll:true});}});

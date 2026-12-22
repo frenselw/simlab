@@ -43,6 +43,7 @@ const registeredTests = [
   'sim/rocket-side-booster-lab/interaction.test.js',
   {file:'tools/rocket-side-booster-browser-regression.test.js',kind:'node',scope:'rocket-side-booster-lab'},
   {file:'tools/rocket-side-booster-browser-regression.js',kind:'browser',scope:'rocket-side-booster-lab'},
+  {file:'tools/rocket-site-browser-regression.js',kind:'browser',scope:'rocket-side-booster-lab'},
   'sim/centripetal-force-investigation-lab/model.test.js',
   'sim/centripetal-force-investigation-lab/scoring.test.js',
   'sim/centripetal-force-investigation-lab/persistence.test.js',
@@ -318,7 +319,7 @@ const tests = [...registeredTests, ...extraBrowserEntries];
 const extraBrowserTests=extraBrowserEntries.map(e=>e.file);
 
 const helpers = [
-  {file:"tools/rocket-lunar-landing-browser-cases.js",scope:"rocket-side-booster-lab",consumers:["tools/rocket-side-booster-browser-regression.js"]},
+  {file:"tools/rocket-lunar-landing-browser-cases.js",scope:"rocket-side-booster-lab",consumers:["tools/rocket-side-booster-browser-regression.js","tools/rocket-site-browser-regression.js"]},
   {file:"tools/rocket-sky-browser-cases.js",scope:"rocket-side-booster-lab",consumers:["tools/rocket-side-booster-browser-regression.js"]},
   {file:"tools/rocket-world-browser-cases.js",scope:"rocket-side-booster-lab",consumers:["tools/rocket-side-booster-browser-regression.js"]},
   {"file":"tools/circuit-ac-audit-browser-cases.js","scope":"circuit-family","consumers":["tools/circuit-ac-browser-regression.js"]},

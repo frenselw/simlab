@@ -1,5 +1,17 @@
 'use strict';
 const assert=require('node:assert/strict'),{Controller,advanceFrame,warpLimit}=require('./ui-runtime'),M=require('./model'),P=require('./parts'),O=require('./orbit'),T=require('./test-support');
+for(const input of [M.fresh(),M.change(M.fresh(),{type:'part',part:'engine',value:1,stage:0}),M.change(T.launched(),{type:'workshop'})]){
+  const preview=new Controller();
+  preview.state=P.clone(input);
+  assert(preview.command({type:'preview-pad'}));
+  assert.equal(preview.state.phase,'pad');assert(!preview.running);
+  assert(preview.state.flight.preview);assert(P.complete(preview.state.flight.craft));
+  assert.deepEqual(preview.state.craft,input.craft);
+  assert(preview.command({type:'ignite'}));preview.play();preview.tick(.1);
+  assert(preview.command({type:'workshop'}));assert.deepEqual(preview.state.craft,input.craft);
+  assert.equal(preview.state.flight,null);
+}
+assert(!new Controller(()=>{},()=>false).command({type:'preview-pad'}));
 let renders=0;const c=new Controller(()=>renders++);c.start();assert.deepEqual(Object.keys(c.state).sort(),['craft','flight','phase','variant']);assert.equal(c.state.phase,'workshop');assert.equal(c.submit,undefined);assert.equal(c.save,undefined);
 assert(!c.command({type:'control',key:'angle',value:10}));assert(!c.command(null));assert(c.notice);c.start();assert.equal(c.notice,'');
 c.state=T.launched();c.play();assert(c.running);assert(c.command({type:'stop'}));assert(c.running);const t=c.state.flight.t;c.tick(.1);assert(c.state.flight.t>t);c.pause();const paused=P.clone(c.state);assert.equal(c.tick(1),null);assert.deepEqual(c.state,paused);

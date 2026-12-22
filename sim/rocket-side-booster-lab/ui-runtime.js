@@ -37,6 +37,17 @@
     }
     command(action){
       try{
+        if(action.type==='preview-pad'){
+          if(this.state.phase!=='workshop'||!this.canLaunch())return false;
+          const preview=[{type:'part',stage:0,part:'engine',value:0},
+            {type:'part',stage:0,part:'large',value:3},{type:'boosters'},{type:'capsule'},{type:'launch'}]
+            .reduce((state,step)=>M.change(state,step),M.fresh());
+          if(!preview.flight)return false;
+          preview.flight.preview=true;
+          this.state={...this.state,phase:'pad',flight:preview.flight};
+          this.running=false;this.events=[];this.ignitionHold=0;this.notice='';
+          this.emit();return true;
+        }
         if(action.type==='lunar-loadout'&&this.state.phase==='workshop'){
           this.state.craft=lunar().preset();
           this.emit();

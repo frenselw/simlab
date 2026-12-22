@@ -3,7 +3,9 @@ import * as T from './vendor/three-0.185.1/three.module.min.js';
 export const moonLighting=`
   const float moonGray=.22;
   vec3 shadeMoon(float reflectance,float sunlight){
-    return vec3(reflectance*(.009+1.15*pow(max(0.0,sunlight),.72)));
+    float plane=.34*smoothstep(.0,.08,sunlight)+.40*smoothstep(.20,.27,sunlight)+.39*smoothstep(.54,.64,sunlight);
+    vec3 tint=mix(vec3(.59,.64,.91),vec3(1.08,1.00,.88),smoothstep(.015,.29,sunlight));
+    return reflectance*(vec3(.008,.010,.019)+tint*mix(1.15*pow(max(0.,sunlight),.72),plane,.58));
   }
 `;
 
@@ -37,7 +39,7 @@ export function createLunarEffects(){
       void main(){
         #include <logdepthbuf_fragment>
         float edge=1.-smoothstep(.12,.5,length(gl_PointCoord-.5));
-        vec3 gray=particleStyle.y>0.?vec3(.72,.68,.61):vec3(.48,.42,.35);
+        vec3 gray=particleStyle.y>0.?vec3(.89,.80,.70):vec3(.50,.49,.63);
         gl_FragColor=vec4(gray,edge*particleStyle.x);
       }`
   });
@@ -212,7 +214,7 @@ export function createLunarGround(){
   for(let i=0;i<data.length;i+=4){
     const x=i/4%size,z=Math.floor(i/4/size);
     const dust=17*dustAt(x,z,dustFields[0])+20*dustAt(x,z,dustFields[1])+13*dustAt(x,z,dustFields[2]);
-    const grain=Math.round(203+dust+(random()-.5)*35-(random()<.033?36:0));
+    const grain=Math.round(212+Math.round(dust*.125)*8+(random()-.5)*12-(random()<.018?28:0));
     data[i]=grain;data[i+1]=grain-1;data[i+2]=grain-3;data[i+3]=255;
   }
   const texture=new T.DataTexture(data,size,size);
@@ -248,6 +250,20 @@ export function createLunarGround(){
   const ground=new T.Mesh(geometry,new T.MeshLambertMaterial({map:texture,vertexColors:true}));
   ground.name='moon-plains-and-impact-craters';
   ground.frustumCulled=false;
+  // World coordinates are in kilometres. Project a soft contact shadow onto
+  // the real, sloping terrain, even with the mobile shadow map disabled.
+  const foot=ground.userData.contact={value:new T.Vector4()};
+  ground.material.customProgramCacheKey=()=>'lunar-regolith';
+  ground.material.onBeforeCompile=shader=>{
+    shader.uniforms.uFoot=foot;
+    shader.fragmentShader='uniform vec4 uFoot;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      #include <opaque_fragment>
+      vec3 towardFoot=(uFoot.xyz-vShadowWorld)*1000.;
+      float r=length(towardFoot.xz-uShadowSun.xz*max(0.,towardFoot.y)*.78);
+      float shade=(1.-smoothstep(.49,2.3,r))*uFoot.w;
+      float facet=smoothstep(.13,.28,dot(worldNormal,uShadowSun));
+      gl_FragColor.rgb*=mix(vec3(.75,.85,1.20),vec3(1.14,1.03,.94),facet)*(1.-shade*.66);`);
+  };
   let anchor,east,north,previousImpact;
   const relative=new T.Vector3(),direction=new T.Vector3(),appearance={shade:0};
   const rotate=(axis,basis)=>new T.Vector3().addScaledVector(basis[0],axis.x)
@@ -276,7 +292,8 @@ export function createLunarGround(){
       relative.copy(direction).multiplyScalar(radius+elevation);
       positions.set([relative.dot(east)*.001,(relative.dot(anchor)-radius)*.001,relative.dot(north)*.001],3*i);
       const gray=appearance.shade;
-      colors.set([gray,gray*.993,gray*.972],3*i);
+      const value=gray*.74+Math.round(gray*7)/7*.26;
+      colors.set([value*1.04,value,value*.94],3*i);
       uv.set([x/19+uvEast,z/19+uvNorth],2*i);
       if(Math.hypot(x,z)<750){low=Math.min(low,elevation);high=Math.max(high,elevation);}
     }
@@ -332,7 +349,8 @@ export function createLunarGlobe(){
         float gray=moonGray;
         if(detailBlend>0.0){
           float surface=texture2D(albedo,lunarUv).r;
-          gray+=(surface-.52)*.42*detailBlend;
+          float maria=mix(surface,.35+.31*smoothstep(.36,.58,surface),.43);
+          gray+=(maria-.52)*.44*detailBlend;
         }
         gl_FragColor=vec4(shadeMoon(gray,dot(n,light)),1.0);
         #include <tonemapping_fragment>

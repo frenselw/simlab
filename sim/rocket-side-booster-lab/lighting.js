@@ -34,7 +34,7 @@
    if(seen.has(material)||!(material.isMeshLambertMaterial||material.isMeshPhongMaterial))continue;seen.add(material);
    let visibility=shaded.get(material);
    if(!visibility){
-    visibility={value:bodyVisibility};shaded.set(material,visibility);const compile=material.onBeforeCompile,key=material.customProgramCacheKey;
+    visibility={value:bodyVisibility};shaded.set(material,visibility);const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
     material.onBeforeCompile=shader=>{compile.call(material,shader);Object.assign(shader.uniforms,uniforms,{uBodySunVisibility:visibility});shader.vertexShader='varying vec3 vShadowWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',`vec4 shadowPoint=vec4(transformed,1.0);
  #ifdef USE_INSTANCING
  shadowPoint=instanceMatrix*shadowPoint;
@@ -44,9 +44,17 @@
  if(uShadowEnabled>.5){solarVisibility=uBodySunVisibility;if(solarVisibility<0.0){vec3 point=vShadowWorld-uShadowPlanetCenter;float r=max(length(point),.000001);float horizon=-sqrt(max(0.0,1.0-pow(uShadowPlanetRadius/r,2.0)));solarVisibility=smoothstep(horizon-.005,horizon+.005,dot(point/r,uShadowSun));}}
  vec3 worldNormal=normalize(normal*mat3(viewMatrix));
  vec3 skyFill=vec3(.036,.056,.095)*uNightSkyFill*(.4+.6*max(0.0,worldNormal.y));
+ // Quantise the lit planes without losing occlusion, instrument lights or decals.
+ vec3 keyLight=uShadowEnabled>.5?uShadowSun:normalize(vec3(3.,4.,4.));
+ float incidence=dot(worldNormal,keyLight);
+ float plane=.82+.34*smoothstep(.035,.13,incidence)+.11*smoothstep(.65,.73,incidence);
+ vec3 tint=mix(vec3(.83,.98,1.16),vec3(1.08,1.025,.94),smoothstep(.01,.16,incidence));
+ float edge=1.-smoothstep(.045,.26,abs(dot(normal,normalize(vViewPosition))));
+ outgoingLight=(outgoingLight-totalEmissiveRadiance)*tint*plane+totalEmissiveRadiance;
+ outgoingLight+=edge*vec3(.13,.21,.24)*smoothstep(-.42,.18,incidence);
  outgoingLight=mix(diffuseColor.rgb*(vec3(.020,.028,.045)+skyFill)+totalEmissiveRadiance,outgoingLight,solarVisibility);
  outgoingLight+=diffuseColor.rgb*localIllumination(vShadowWorld,worldNormal,${material.userData?.vapour?'0.0':'1.0'});
- #include <opaque_fragment>`);};material.customProgramCacheKey=()=>key.call(material)+'-planet-shadow';material.needsUpdate=true;
+ #include <opaque_fragment>`);};material.customProgramCacheKey=()=>key+'-planet-shadow';material.needsUpdate=true;
    }
    visibility.value=bodyVisibility;
   }});

@@ -19,11 +19,24 @@ export const terrainSlopeDetail={value:1};
 // One periodic texture supplies both water normals and quiet land variation without another render pass.
 const surfacePixels=new Uint8Array(128*128*4),waves=[[3,1,.55],[1,-4,.3],[7,3,.17],[-5,8,.1],[11,-7,.06]];
 let landSeed=9127;
+// Periodic value noise in the existing blue channel. Independent octaves
+// break up crop-row artefacts without another texture or per-frame noise.
+function patch(x,y,period){
+ const scale=128/period;
+ const corner=(i,j)=>{
+   let n=Math.imul((i%period)+173*(j%period)+period*599,0x45d9f3b);
+   n=Math.imul(n^(n>>>16),0x45d9f3b);
+   return ((n^(n>>>16))>>>0)/4294967296-.5;
+ };
+ const i=Math.floor(x/scale),j=Math.floor(y/scale);
+ const ease=t=>t*t*(3-2*t),u=ease(x/scale-i),v=ease(y/scale-j);
+ return ((1-u)*corner(i,j)+u*corner(i+1,j))*(1-v)+((1-u)*corner(i,j+1)+u*corner(i+1,j+1))*v;
+}
 for(let y=0;y<128;y++)for(let x=0;x<128;x++){
  const u=x/128*Math.PI*2,v=y/128*Math.PI*2;let dx=0,dy=0;
  for(const [a,b,w]of waves){const c=Math.cos(a*u+b*v);dx+=a*w*c;dy+=b*w*c;}
  landSeed=(Math.imul(landSeed,1664525)+1013904223)>>>0;
- const i=(y*128+x)*4;surfacePixels[i]=Math.round(127.5+dx*17);surfacePixels[i+1]=Math.round(127.5+dy*17);surfacePixels[i+2]=Math.round(127.5+35*Math.sin(u+2*v)+22*Math.cos(3*u-v)+12*Math.sin(5*u+3*v));surfacePixels[i+3]=landSeed>>>24;
+ const i=(y*128+x)*4;surfacePixels[i]=Math.round(127.5+dx*17);surfacePixels[i+1]=Math.round(127.5+dy*17);surfacePixels[i+2]=Math.round(127.5+108*patch(x,y,5)+70*patch(x,y,11)+45*patch(x,y,23)+30*patch(x,y,54));surfacePixels[i+3]=landSeed>>>24;
 }
 const surfaceTexture=new THREE.DataTexture(surfacePixels,128,128);surfaceTexture.wrapS=surfaceTexture.wrapT=THREE.RepeatWrapping;surfaceTexture.magFilter=THREE.LinearFilter;surfaceTexture.minFilter=THREE.LinearMipmapLinearFilter;surfaceTexture.generateMipmaps=true;surfaceTexture.needsUpdate=true;
 export const surfaceTextureBytes=128*128*4*4/3;
@@ -115,18 +128,27 @@ float siteShadow(vec2 p,vec3 localSun){
 }
 `;
 export const surfaceUniforms={uWorldSurface:worldSurfaceTexture,uDetailEnabled:{value:0},uDetailAtlas:{value:null},uDetailLookup:{value:null},uRegionalSurface:regionalSurfaceTexture,uRegionalSurfaceReady:{value:0},uSurfaceMap:{value:surfaceTexture},uSurfaceTime:{value:0},uSurfaceDetail:{value:1},uSurfaceRotation:{value:new THREE.Matrix3()},uSurfaceStrength:{value:1},uOrbitalMap:{value:null},uOrbitalBlend:{value:0},uAerialDensity:{value:0}};
-export const groundLight=`
-uniform float uSlopeDetail,uSurfaceTime,uSurfaceDetail,uSurfaceStrength,uAerialDensity;
-uniform sampler2D uSurfaceMap,uRegionalSurface,uWorldSurface,uDetailAtlas,uDetailLookup;
-uniform float uDetailEnabled,uRegionalSurfaceReady;uniform mat3 uSurfaceRotation;
-float groundSunVisibility=1.0,siteShadowWeight=1.0;
-${launchSiteShader}
+surfaceUniforms.uGroveShade={value:null};
+surfaceUniforms.uLowMist={value:0};
+export const geographicGLSL=`
 vec3 geographicDirection(vec3 p){
  float lat=.605629,lon=-2.101376;
  vec3 up=vec3(cos(lat)*cos(lon),sin(lat),cos(lat)*sin(lon)),east=vec3(-sin(lon),0.0,cos(lon)),north=vec3(-sin(lat)*cos(lon),cos(lat),-sin(lat)*sin(lon));
  return east*p.x+up*p.y+north*p.z;
 }
 vec2 geographicUv(vec3 geo){return vec2(atan(geo.z,geo.x)/6.283185307+.5,asin(clamp(geo.y,-1.0,1.0))/3.141592654+.5);}
+`;
+export const groundLight=`
+uniform float uLowMist;
+#ifdef LAUNCH_LIGHTING
+uniform sampler2D uGroveShade;
+#endif
+uniform float uSlopeDetail,uSurfaceTime,uSurfaceDetail,uSurfaceStrength,uAerialDensity;
+uniform sampler2D uSurfaceMap,uRegionalSurface,uWorldSurface,uDetailAtlas,uDetailLookup;
+uniform float uDetailEnabled,uRegionalSurfaceReady;uniform mat3 uSurfaceRotation;
+float groundSunVisibility=1.0,siteShadowWeight=1.0;
+${launchSiteShader}
+${geographicGLSL}
 float regionalHeight(vec2 uv){return dot(texture2D(uRegionalSurface,(uv*2048.0+.5)/2049.0).rg,vec2(65280.0,255.0))*.1;}
 float worldHeight(vec2 uv){uv.x=fract(uv.x);uv.y=clamp(uv.y,0.0,1.0);return dot(texture2D(uWorldSurface,(uv*vec2(2048.0,1024.0)+.5)/vec2(2048.0,1025.0)).rg,vec2(65280.0,255.0));}
 vec4 detailEntry(vec2 cell){
@@ -156,10 +178,19 @@ vec3 terrainIrradiance(vec3 normal,vec3 radial,vec3 sun){
  vec3 sunColor=vec3(1.0,.96-.16*lowSun,.86-.27*lowSun);
  float incidence=dot(normal,sun);
  float slope=incidence-elevation;
+ // Use the same soft-edged sun and shadow planes from contact mesh to globe.
  float direct=max(0.0,incidence+.55*slope);
+ float planes=.30*smoothstep(.01,.10,direct)+.39*smoothstep(.30,.39,direct)+.32*smoothstep(.65,.74,direct);
+ direct=mix(direct,planes,.55);
+ ambient*=mix(vec3(.68,.89,1.15),vec3(1.04,1.03,.94),smoothstep(-.12,.06,slope));
  return ambient+sunColor*min(direct,1.1)*.94*smoothstep(-.03,.02,elevation)*groundSunVisibility;
 }
 vec3 aerialColor(vec3 color,vec3 radial,vec3 sun,float distanceKm){
+ if(uLowMist>.001){
+  float mist=1.0-exp(-max(0.0,distanceKm-.095)*1.7);
+  vec3 ridges=mix(vec3(.035,.24,.24),vec3(.43,.76,.86),smoothstep(.35,8.0,distanceKm));
+  color=mix(color,ridges,uLowMist*mist*.89*smoothstep(-.12,.18,dot(radial,sun)));
+ }
  if(uAerialDensity<=0.0||distanceKm<=1.0)return color;
  float day=smoothstep(-.12,.18,dot(radial,sun));
  float haze=uAerialDensity*.33*(1.0-exp(-(distanceKm-1.0)/38.0));
@@ -184,6 +215,10 @@ vec3 landSurfaceTint(vec3 point){
 vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 sun,float water){
  vec3 p=normalize(point);vec2 metres=p.xz*6371000.0;
  vec3 landTint=landSurfaceTint(p);
+ vec2 atlas=vec2(metres.x+.51*p.y*6371000.,metres.y-.29*p.y*6371000.);
+ float broad=texture2D(uSurfaceMap,atlas/295000.).b;
+ float wash=texture2D(uSurfaceMap,mat2(.86,-.50,.50,.86)*atlas/38000.+broad*.45).b;
+ float valley=smoothstep(.36,.58,broad*.46+wash*.54);
  if(water<.5){
   vec3 geo=normalize(geographicDirection(p));
   vec2 uv=geographicUv(geo),delta=vec2(1.0/2048.0,1.0/1024.0);
@@ -202,6 +237,43 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
  }
  vec2 dx=dFdx(metres),dy=dFdy(metres);
  float footprint=max(length(dx),length(dy)),detail=(1.0-smoothstep(12.0,110.0,footprint))*uSurfaceDetail;
+ if(water<.5){
+  // Broad colour masses survive minification and the lowest quality setting.
+  float lush=smoothstep(-.04,.09,base.g-base.r)*(1.-smoothstep(.35,.69,base.b));
+  float tone=dot(base,vec3(.27,.60,.13));
+  vec3 forest=mix(vec3(.017,.104,.082),vec3(.043,.245,.105),smoothstep(.11,.19,tone));
+  vec3 meadow=mix(forest,vec3(.28,.50,.095),smoothstep(.22,.34,tone));
+  vec3 rock=mix(vec3(.23,.165,.14),vec3(.65,.48,.245),smoothstep(.18,.46,tone));
+  rock=mix(rock,vec3(.83,.88,.92),smoothstep(.35,.67,base.b));
+  base=mix(base,mix(rock,meadow,lush),.68);
+  float canopy=valley*lush*(1.-smoothstep(.27,.47,tone));
+  base=mix(base,vec3(.016,.135,.086),canopy*.73);
+  base*=.8+.29*smoothstep(.34,.49,wash)+.09*smoothstep(.55,.63,wash);
+  if(footprint<210.0){
+  // Reuse the filtered ground texture for broad patches and short brush marks.
+  // Explicit gradients keep mip selection defined at shorelines and LOD edges.
+  vec2 field=vec2(.0013,.0024),stroke=vec2(.003,.007),fine=vec2(.016,.014);
+  vec2 brushPoint=metres+vec2(wash,broad)*620.;
+  float cloud=textureGrad(uSurfaceMap,brushPoint*field*.28,dx*field*.28,dy*field*.28).b;
+  float clump=textureGrad(uSurfaceMap,brushPoint*field+cloud*.41,dx*field,dy*field).b;
+  float grain=textureGrad(uSurfaceMap,metres*stroke,dx*stroke,dy*stroke).a;
+  float blade=textureGrad(uSurfaceMap,metres*fine,dx*fine,dy*fine).a;
+  float value=clump*.46+cloud*.28+grain*.18+blade*.08;
+  vec3 grass=mix(vec3(.012,.169,.079),vec3(.09,.365,.052),smoothstep(.29,.49,value));
+  grass=mix(grass,vec3(.42,.64,.068),smoothstep(.50,.71,value));
+  grass*=.78+blade*.42;
+  #ifdef LAUNCH_LIGHTING
+  if(p.y>.99&&uSurfaceDetail>.0)grass*=1.0-.86*textureGrad(uGroveShade,metres/1600.0+.5,dx/1600.0,dy/1600.0).a;
+  #endif
+  float grove=p.y>.99?1.-smoothstep(520.,3500.,length(metres)):0.;
+  float brush=1.-smoothstep(10.,210.,footprint);
+  base=mix(base,grass,brush*mix(.36*lush*(1.-canopy*.84),1.,grove));
+  base*=1.+brush*(smoothstep(.41,.57,value)-.5)*.24*(1.-grove);
+  }
+ }else{
+  float shelf=smoothstep(.15,.28,base.g+.078*(.5-broad)+.036*(.5-wash));
+  base=mix(base,mix(vec3(.005,.061,.181),vec3(.004,.257,.304),shelf),.85);
+ }
  if(water<.5&&p.y>.99&&footprint<10.0){
   vec2 sitePoint=point.xz*6371000.0;
   base=siteRoadColor(base,sitePoint,max(.035,.55*footprint));
@@ -214,8 +286,7 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
    vec3 launchLight=vec3(0.0);
  #endif
  vec3 toEye=cameraPosition-world;
- if(uSurfaceStrength<=0.0)return aerialColor(color+launchLight,radial,sun,length(toEye));
- if(water>.5){
+ if(uSurfaceStrength>0.0&&water>.5){
   vec3 n=radial;
   if(detail>.001){
    mat2 rotation=mat2(.8,.6,-.6,.8);
@@ -230,11 +301,12 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
   vec3 waterColor=base*terrainIrradiance(radial,radial,sun);
   float skyHeight=smoothstep(-.15,.6,dot(reflect(-eye,n),radial));
   vec3 skyColor=mix(vec3(.31,.49,.59),vec3(.11,.28,.48),skyHeight)*day;
-  waterColor=mix(waterColor,skyColor,min(.58,fresnel*.62));
+  waterColor=mix(waterColor,skyColor,min(.44,fresnel*.50));
   float highlight=max(0.0,dot(n,normalize(sun+eye+vec3(.000001))));
-  float glint=(.13*pow(highlight,23.0)+.26*detail*pow(highlight,95.0))*smoothstep(-.03,.06,elevation)*groundSunVisibility;
+  float glint=(.055*pow(highlight,37.0)+.26*detail*pow(highlight,95.0))*smoothstep(-.03,.06,elevation)*groundSunVisibility;
+  glint+=.34*detail*smoothstep(.985,.995,highlight)*smoothstep(-.03,.06,elevation)*groundSunVisibility;
   color=mix(color,waterColor+vec3(1.0,.93,.78)*glint,uSurfaceStrength);
- }else{
+ }else if(uSurfaceStrength>0.0){
   float regional=p.y>0.0?1.0-smoothstep(175000.0,239000.0,length(metres)):0.0;
   float variation=texture2D(uSurfaceMap,metres/2800.0).b-.5;
   vec3 regionalTint=vec3(1.0)+variation*vec3(.18,.035,-.10)*detail*uSurfaceStrength;

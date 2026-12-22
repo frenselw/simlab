@@ -169,7 +169,7 @@
    content:'';position:absolute;inset:4px 0;z-index:-1;border-radius:6px;
    background:var(--button-face,var(--paper));border:1px solid var(--button-edge,var(--line))
  }
- .flight-toolbar #igniteButton{--button-face:var(--teal);--button-edge:var(--teal)}
+ .flight-toolbar #igniteButton{--button-face:#f9b951;--button-edge:#b17221}
  .flight-toolbar #separateButton{--button-face:#fff9ef;--button-edge:#dfc5a4}
  .flight-toolbar #chuteArm{--button-face:#f0f6fa;--button-edge:#9bb9ca}
  .sim-app:not(.controls-collapsed) .workspace:has(.stage.is-flight){grid-template-rows:minmax(0,1fr) minmax(132px,.45fr)}
@@ -262,7 +262,7 @@
  }
  .stage.is-flight .camera-controls [data-camera-view][aria-pressed=true]::before{
    content:'';position:absolute;inset:7px 3px;z-index:-1;pointer-events:none;
-   border-radius:5px;background:#dcece4
+   border-radius:5px;background:#1b615f
  }
  .stage.is-flight .camera-lock-menu{width:min(252px,calc(100vw - 80px));min-width:0}
  .stage.is-flight .direction-legend{font-size:10px;gap:1px;padding:3px 4px}
@@ -289,3 +289,34 @@
 .local-file-help{max-width:38rem;margin:clamp(1rem,8vh,5rem) auto;padding:1.25rem;color:var(--ink);background:#fffefa;border:1px solid var(--line);border-radius:12px;line-height:1.6}
 .local-file-help a{color:var(--teal);font-weight:650}
 .local-file-help pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem}
+
+/* Flight instruments and enamel workshop panels */
+:root{--ink:#183f49;--teal:#106b64;--line:#c3d6c9;--muted:#48666a;--paper:#fffbef;--wash:#eef4e4}
+.sim-app .sim-header{background:linear-gradient(105deg,#fff8df,#f7f7e9 52%,#e6f3e8);border-bottom:2px solid #c5a86e}
+.identity h1{color:#174f55;letter-spacing:.055em}
+.identity h1:before,.mission-heading:before{content:"✦";color:#bd7923;margin-right:.35em}
+.sim-app .control-panel{background:linear-gradient(150deg,#fcfaed 0,#eef5ea 60%,#fffbef);scrollbar-color:#8eafa6 transparent}
+#workshopPanel .workshop-heading{gap:4px;margin:0 0 5px}
+.workshop-heading h2,.mission-heading{font-size:17px;color:#194f51;white-space:nowrap}
+#workshopPanel .workshop-heading button{font-size:12px;padding:5px 6px}
+#padPreview{margin-left:auto;background:#e2f1e9;border-color:#88afa2;color:#135c58}
+#workshopPanel>.small-copy:first-of-type{margin:0 0 10px;font-size:13px}
+.mission-heading{margin:18px 0 1px;padding:14px 0 0;border-top:1px solid #bdcdbb}
+#partsGrid button{border-color:#a6c5b6;box-shadow:inset 0 2px #fff,0 2px 0 #284b4520;background:linear-gradient(150deg,#fffef6,#f0f5e9);color:#214a50}
+#partsGrid button:hover:enabled,#partsGrid button[aria-pressed=true]{background:#fff0c9;border-color:#b57c2b}
+.part-diagram{filter:drop-shadow(0 2px 0 #284b452a)}
+.parts-grid .part-drag{background:#deece2;border-color:#95b6a7;color:#215951}
+@media(max-width:959px){.flight-toolbar #igniteButton:enabled{color:#452f14;background:transparent;border-color:transparent;box-shadow:none}}
+#launchButton:enabled,#igniteButton:enabled{background:#f9b951;border-color:#b17221;color:#452f14;box-shadow:inset 0 2px #ffdb88}
+.sim-app button.primary:not(#launchButton,#igniteButton):enabled{background:#116d66;color:#fffefa}
+.flight-readouts .telemetry>.flight-metrics,.flight-readouts .telemetry>.fuel-metrics,.sim-app .camera-controls,.time-warp-menu,.sound-menu,.sim-app .part-tools,.sim-app .flight-event{background:#fffcedf5;border-color:#c7c69e;backdrop-filter:none}
+.sim-app .camera-controls button[aria-pressed=true]{color:#fffef1;background:#1b615f}
+.sim-app .fuel-track>span{background:linear-gradient(90deg,#126c69,#369e83)}
+.sim-app .metric-value,.design-summary b,.deck-readouts b{color:#154e53}
+.factory-link{display:flex;align-items:center;gap:10px;font-size:13px;color:#496463;margin:0 0 6px}
+#returnWorkshop{background:#e4efe4;border-color:#8baea2;color:#104e53;min-height:44px;margin:0;width:auto}
+.sim-app .learning-notes,.sim-app .design-summary{border-color:#b4c6b5}
+@media(max-width:359px){.workshop-heading h2{font-size:15px}#workshopPanel .workshop-heading button{padding:4px}#workshopPanel>.small-copy:first-of-type{font-size:12px}}
+
+@media(max-width:440px){#partsGrid{grid-template-columns:repeat(3,minmax(0,1fr))}#partsGrid small{font-size:13px}}
+@media(max-width:340px){#partsGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
