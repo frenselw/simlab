@@ -198,71 +198,176 @@ function createLunarRelief(image){
   return geometry;
 }
 
-export function createLunarGround(){
-  const C=window.RocketCelestial,radius=C.MOON_RADIUS;
-  const size=128,data=new Uint8Array(size*size*4);
+// One unpacked, mip-filtered relief field for the intermediate scales. Its
+// craters are shading only. Collision and foot placement use moonTerrain().
+let rockMap;
+function regolithMap(){
+  if(rockMap)return rockMap;
+  const size=512,mask=size-1,data=new Uint8Array(size*size*4);
+  const heights=new Float32Array(size*size),tints=new Float32Array(size*size);
   let seed=1972;
   const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-  const dustFields=[5,17,41].map(count=>({count,values:Float32Array.from({length:count*count},random)}));
-  const dustAt=(x,z,{count,values})=>{
-    const dx=x*count/size,dz=z*count/size,col=Math.floor(dx),row=Math.floor(dz);
-    const u=dx-col,v=dz-row,fx=u*u*(3-2*u),fz=v*v*(3-2*v);
-    const next=(col+1)%count,bottom=((row+1)%count)*count,top=row*count;
-    return T.MathUtils.lerp(T.MathUtils.lerp(values[top+col],values[top+next],fx),
-      T.MathUtils.lerp(values[bottom+col],values[bottom+next],fx),fz)-.5;
-  };
-  for(let i=0;i<data.length;i+=4){
-    const x=i/4%size,z=Math.floor(i/4/size);
-    const dust=17*dustAt(x,z,dustFields[0])+20*dustAt(x,z,dustFields[1])+13*dustAt(x,z,dustFields[2]);
-    const grain=Math.round(212+Math.round(dust*.125)*8+(random()-.5)*12-(random()<.018?28:0));
-    data[i]=grain;data[i+1]=grain-1;data[i+2]=grain-3;data[i+3]=255;
+  const at=(x,y)=>(y&mask)*size+(x&mask);
+  // Soft, irregular material variations without a regular line spectrum.
+  const fields=[7,19,49,131].map(n=>({n,v:Float32Array.from({length:n*n},random)}));
+  function noise(x,y,{n,v}){
+    const u=x*n/size,w=y*n/size,i=Math.floor(u),j=Math.floor(w);
+    const a=T.MathUtils.smoothstep(u-i,0,1),b=T.MathUtils.smoothstep(w-j,0,1);
+    const row=k=>T.MathUtils.lerp(v[k*n+i],v[k*n+(i+1)%n],a);
+    return T.MathUtils.lerp(row(j),row((j+1)%n),b)-.5;
   }
-  const texture=new T.DataTexture(data,size,size);
-  texture.colorSpace=T.SRGBColorSpace;
-  texture.wrapS=texture.wrapT=T.RepeatWrapping;
-  texture.generateMipmaps=true;
-  texture.minFilter=T.LinearMipmapLinearFilter;
-  texture.magFilter=T.LinearFilter;
-  texture.anisotropy=4;
-  texture.needsUpdate=true;
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const i=at(x,y);
+    const rock=noise(x,y,fields[0])*.44+noise(x,y,fields[1])*.31+
+      noise(x,y,fields[2])*.22+noise(x,y,fields[3])*.18;
+    heights[i]=rock*.95;
+    data[4*i+3]=Math.round(T.MathUtils.clamp(128+rock*270+(random()-.5)*43,0,255));
+  }
+  for(let i=0;i<440;i++){
+    const cx=random()*size,cy=random()*size,r=2.4+Math.pow(random(),5)*25;
+    const strength=.48+.52*random(),phase=random()*6.28;
+    for(let y=Math.floor(cy-r*1.6);y<=cy+r*1.6;y++)for(let x=Math.floor(cx-r*1.6);x<=cx+r*1.6;x++){
+      const dx=(x-cx)/r,dy=(y-cy)/r,d=Math.sqrt(dx*dx+dy*dy);
+      if(d>1.5)continue;
+      const a=Math.atan2(dy,dx);
+      const q=d*(1+.055*Math.cos(3*a+phase)+.032*Math.sin(7*a+phase));
+      const bowl=1-T.MathUtils.smoothstep(q,.16,.94);
+      const rim=1-T.MathUtils.smoothstep(Math.abs(q-.96),.015,.35);
+      const idx=at(x,y);
+      heights[idx]+=strength*r*(.044*rim-.16*bowl);
+      tints[idx]+=strength*(.13*rim-.16*bowl);
+    }
+  }
+  const encode=n=>Math.round(255*T.MathUtils.clamp(.5+n,0,1));
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const i=at(x,y);
+    data[4*i]=encode((heights[at(x-1,y)]-heights[at(x+1,y)])*.5);
+    data[4*i+1]=encode((heights[at(x,y-1)]-heights[at(x,y+1)])*.5);
+    data[4*i+2]=encode(tints[i]);
+  }
+  rockMap=new T.DataTexture(data,size,size);
+  rockMap.wrapS=rockMap.wrapT=T.RepeatWrapping;
+  rockMap.generateMipmaps=true;
+  rockMap.minFilter=T.LinearMipmapLinearFilter;
+  rockMap.magFilter=T.LinearFilter;
+  rockMap.needsUpdate=true;
+  return rockMap;
+}
 
-  // Close grid lines resolve even small rims. Wider spacing carries the sphere to the horizon.
-  const offsets=[0];
-  for(let m=4;m<=112;m+=4)offsets.push(m);
-  for(let m=120;m<=480;m+=12)offsets.push(m);
-  for(let m=530;m<78000;m*=1.16)offsets.push(m);
-  offsets.push(78000);
-  const mirrored=values=>[...values.slice(1).reverse().map(m=>-m),...values];
-  const coordinates=mirrored(offsets),width=coordinates.length;
-  const impactCoordinates=mirrored([0,...Array.from({length:12},(_,i)=>(i+1)*.5),
-    ...Array.from({length:10},(_,i)=>i+7),32,48,64,80,96,112,...offsets.slice(29)]);
-  const positions=new Float32Array(width*width*3),colors=new Float32Array(positions.length),uv=new Float32Array(width*width*2);
-  const index=[];
-  for(let row=0;row<width-1;row++)for(let col=0;col<width-1;col++){
-    const a=row*width+col,b=a+1,c=a+width,d=c+1;
-    index.push(a,c,b,b,c,d);
+// Use the same Moon-fixed chart for both meshes. One revolution in longitude
+// spans an integer number of tiles. Each octave retires before it can tile
+// across the view. All sampling stays in linear space until the final pass.
+const lunarSurface=`
+  uniform sampler2D albedo,uRegolith;
+  uniform float detailBlend;
+  uniform vec3 uFixedSun;
+  vec3 paintedMoon(vec2 chart, float incidence){
+    vec2 dx=dFdx(chart),dy=dFdy(chart);
+    float span=max(length(dx),length(dy));
+    vec2 uv=chart*vec2(1.,2.)+vec2(.5);
+    float surface=textureGrad(albedo,uv,dx*vec2(1.,2.),dy*vec2(1.,2.)).r;
+    float maria=mix(surface,.35+.31*smoothstep(.36,.58,surface),.43);
+    float gray=moonGray+(maria-.52)*.44*detailBlend;
+    float close=1.-smoothstep(.00009,.0004,span);
+    if(close>0.){
+      vec4 wide=textureGrad(uRegolith,chart*26.,dx*26.,dy*26.)-.5;
+      vec4 middle=textureGrad(uRegolith,chart.yx*207.+vec2(.37,.61),dx.yx*207.,dy.yx*207.)-.5;
+      vec4 fine=textureGrad(uRegolith,chart*1531.+vec2(.63,.43),dx*1531.,dy*1531.)-.5;
+      float a=1.-smoothstep(.000010,.000079,span);
+      float b=1.-smoothstep(.0000015,.0000075,span);
+      vec4 rock=wide*(.87-.50*a)+middle.yxzw*(.77*a-.36*b)+fine*.68*b;
+      vec2 angle=chart*6.283185307;
+      vec3 east=vec3(sin(angle.x),0.,cos(angle.x));
+      vec3 north=vec3(-cos(angle.x)*sin(angle.y),cos(angle.y),sin(angle.x)*sin(angle.y));
+      vec2 sunlight=vec2(dot(east,uFixedSun),dot(north,uFixedSun));
+      float weight=close*detailBlend;
+      gray*=1.+weight*(rock.b+rock.a*.68);
+      incidence+=weight*dot(rock.rg,sunlight)*smoothstep(-.04,.25,incidence)*.72;
+    }
+    return shadeMoon(gray,incidence);
   }
+`;
+
+// Nested squares keep the two sides of every terrain cell comparable.
+// Weld adjacent rings, collapsing odd outer vertices onto the coarser edge.
+function landingGrid(){
+  const half=28,points=[],index=[],known=new Map();
+  for(let step=.5;step<=4096;step*=2){
+    const vertex=(i,j)=>{
+      if(step<4096){
+        if(Math.abs(i)===half&&j%2)j--;
+        if(Math.abs(j)===half&&i%2)i--;
+      }
+      const x=i*step,z=j*step,key=(x*2+250000)*500000+z*2;
+      if(known.has(key))return known.get(key);
+      const id=points.length;
+      points.push([x,z]);known.set(key,id);return id;
+    };
+    const face=(i,j,k)=>{if(i!==j&&i!==k&&k!==j)index.push(i,j,k);};
+    for(let j=-half;j<half;j++)for(let i=-half;i<half;i++){
+      if(step>.5&&Math.max(Math.abs(i+.5),Math.abs(j+.5))<half/2)continue;
+      const a=vertex(i,j),b=vertex(i+1,j),c=vertex(i,j+1),d=vertex(i+1,j+1);
+      // The last cell has two collapsed neighbours. Its other diagonal
+      // would pass through the inner vertex and leave a zero-area face.
+      if(((i+j)&1)||(i===half-1&&j===half-1)){face(a,c,d);face(a,d,b);}
+      else{face(a,c,b);face(b,c,d);}
+    }
+  }
+  return {points,index};
+}
+
+export function createLunarGround(globe){
+  const C=window.RocketCelestial,radius=C.MOON_RADIUS;
+  const {points,index}=landingGrid(),count=points.length;
+  const positions=new Float32Array(count*3),colors=new Float32Array(count*3);
+  const uv=new Float32Array(count*2),chart=new Float32Array(count*2);
   const geometry=new T.BufferGeometry();
   geometry.setIndex(index);
   geometry.setAttribute('position',new T.BufferAttribute(positions,3));
   geometry.setAttribute('color',new T.BufferAttribute(colors,3));
   geometry.setAttribute('uv',new T.BufferAttribute(uv,2));
-  const ground=new T.Mesh(geometry,new T.MeshLambertMaterial({map:texture,vertexColors:true}));
+  geometry.setAttribute('chart',new T.BufferAttribute(chart,2));
+  const ground=new T.Mesh(geometry,new T.MeshLambertMaterial({vertexColors:true}));
   ground.name='moon-plains-and-impact-craters';
   ground.frustumCulled=false;
   // World coordinates are in kilometres. Project a soft contact shadow onto
   // the real, sloping terrain, even with the mobile shadow map disabled.
   const foot=ground.userData.contact={value:new T.Vector4()};
-  ground.material.customProgramCacheKey=()=>'lunar-regolith';
+  const localBlend=ground.userData.localBlend={value:0};
+  const {albedo,uRegolith,detailBlend,uFixedSun}=globe.material.uniforms;
+  ground.material.customProgramCacheKey=()=>'lunar-regolith-v2';
   ground.material.onBeforeCompile=shader=>{
-    shader.uniforms.uFoot=foot;
-    shader.fragmentShader='uniform vec4 uFoot;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+    Object.assign(shader.uniforms,{albedo,uRegolith,detailBlend,uFixedSun,uFoot:foot,uLocalBlend:localBlend});
+    const vary='varying vec2 vChart,vMetres;varying vec3 vUp;\n';
+    shader.vertexShader=vary+'attribute vec2 chart;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      vChart=chart;vMetres=uv;
+      vUp=mat3(modelMatrix)*(position+vec3(0.,${(radius/1000).toFixed(3)},0.));`);
+    shader.fragmentShader=vary+moonLighting+lunarSurface+
+      'uniform vec4 uFoot;uniform float uLocalBlend;\n'+shader.fragmentShader
+      .replace('#include <map_fragment>',`
+        // Local metre coordinates retain sub-metre precision. Warp the dust
+        // by larger, rotated fields and integrate away unresolved grains.
+        float pixel=max(length(dFdx(vMetres)),length(dFdy(vMetres)));
+        mat2 turn=mat2(.8,.6,-.6,.8);
+        vec4 stone=texture2D(uRegolith,vMetres/1536.);
+        vec2 mixed=turn*vMetres/192.+vec2(.011,.018)*stone.a;
+        vec4 chips=texture2D(uRegolith,mixed);
+        float sand=texture2D(uRegolith,vMetres/24.+chips.ag*.028).a;
+        float mottling=(stone.a-.5)*.48+(stone.b-.5)*.53;
+        mottling+=((chips.a-.5)*.74+(chips.b-.5)*.47)*(1.-smoothstep(.58,2.3,pixel));
+        mottling+=(sand-.5)*.74*(1.-smoothstep(.08,.45,pixel));
+        diffuseColor.rgb*=.78*(1.+mottling);
+      `).replace('#include <opaque_fragment>',`
       #include <opaque_fragment>
       vec3 towardFoot=(uFoot.xyz-vShadowWorld)*1000.;
       float r=length(towardFoot.xz-uShadowSun.xz*max(0.,towardFoot.y)*.78);
       float shade=(1.-smoothstep(.49,2.3,r))*uFoot.w;
       float facet=smoothstep(.13,.28,dot(worldNormal,uShadowSun));
-      gl_FragColor.rgb*=mix(vec3(.75,.85,1.20),vec3(1.14,1.03,.94),facet)*(1.-shade*.66);`);
+      vec3 local=gl_FragColor.rgb*mix(vec3(.75,.85,1.20),vec3(1.14,1.03,.94),facet)*(1.-shade*.66);
+      vec3 distant=paintedMoon(vChart,dot(normalize(vUp),uShadowSun));
+      float blend=uLocalBlend*(1.-smoothstep(300.,3000.,length(towardFoot.xz)));
+      gl_FragColor.rgb=mix(distant,local,blend);`);
   };
   let anchor,east,north,previousImpact;
   const relative=new T.Vector3(),direction=new T.Vector3(),appearance={shade:0};
@@ -274,14 +379,25 @@ export function createLunarGround(){
     if(east.lengthSq()<.5)east.set(0,0,1);
     north=new T.Vector3().crossVectors(east,anchor).normalize();
     const [tileEast,tileNorth]=C.moonMap(anchor.toArray());
-    const uvEast=(tileEast*Math.hypot(anchor.x,anchor.z)%19)/19,uvNorth=(tileNorth%19)/19;
+    const circumference=2*Math.PI*radius;
+    // Keep fine detail fixed to the Moon as the geometry recentres. Subtract
+    // whole common periods before conversion to Float32 for sub-metre UVs.
+    const originEast=tileEast-tileEast%7680,originNorth=tileNorth-tileNorth%7680;
     const crater=impact?lunarImpactSize(impact):0;
-    const grid=impact?impactCoordinates:coordinates;
+
     let low=0,high=0;
-    for(let row=0;row<width;row++)for(let col=0;col<width;col++){
-      const i=row*width+col,x=grid[col],z=grid[row];
+    for(let i=0;i<count;i++){
+      const [x,z]=points[i];
       direction.copy(anchor).addScaledVector(east,x/radius).addScaledVector(north,z/radius).normalize();
-      let elevation=C.moonTerrain(...C.moonMap(direction.toArray()),appearance);
+      const [longitude,latitude]=C.moonMap(direction.toArray());
+      const wraps=Math.round((longitude-tileEast)/circumference);
+      chart[2*i]=wraps-longitude/circumference;
+      chart[2*i+1]=latitude/circumference;
+      // Remove unresolved bumps from the distant rings, not from the
+      // simulation or the terrain beneath the feet.
+      const weight=1-T.MathUtils.smoothstep(Math.hypot(x,z),520,1850);
+      appearance.shade=.28;
+      let elevation=weight?weight*C.moonTerrain(longitude,latitude,appearance):0;
       const range=crater?Math.hypot(x,z)/crater:Infinity;
       if(range<1.2){
         const bowl=1-T.MathUtils.smoothstep(range,.12,.84);
@@ -291,18 +407,19 @@ export function createLunarGround(){
       }
       relative.copy(direction).multiplyScalar(radius+elevation);
       positions.set([relative.dot(east)*.001,(relative.dot(anchor)-radius)*.001,relative.dot(north)*.001],3*i);
-      const gray=appearance.shade;
+      const gray=.28+(appearance.shade-.28)*weight;
       const value=gray*.74+Math.round(gray*7)/7*.26;
       colors.set([value*1.04,value,value*.94],3*i);
-      uv.set([x/19+uvEast,z/19+uvNorth],2*i);
+      uv.set([longitude-wraps*circumference-originEast,latitude-originNorth],2*i);
       if(Math.hypot(x,z)<750){low=Math.min(low,elevation);high=Math.max(high,elevation);}
     }
     for(const attribute of Object.values(geometry.attributes))attribute.needsUpdate=true;
     geometry.computeVertexNormals();
-    ground.userData.relief={low,high,vertices:width*width};
+    ground.userData.relief={low,high,vertices:count};
     ground.userData.impactCrater=crater||null;
   }
   ground.userData.update=(up,basis,center,altitude,impact)=>{
+    localBlend.value=1-T.MathUtils.smoothstep(altitude,180,3800);
     if(impact)up=new T.Vector3(...impact.point);
     if(!anchor||impact!==previousImpact||anchor.distanceTo(up)*radius>Math.min(625,Math.max(35,altitude*.35))){
       rebuild(up,impact);
@@ -318,8 +435,9 @@ export function createLunarGround(){
 export function createLunarGlobe(){
   const light={value:new T.Vector3()},albedo={value:null},detailBlend={value:0},reliefBlend={value:0};
   const terrainCut={value:new T.Vector4(0,0,0,2)};
+  const uFixedSun={value:new T.Vector3()},inverse=new T.Quaternion();
   const material=new T.ShaderMaterial({
-    uniforms:{light,albedo,detailBlend,terrainCut,reliefBlend},
+    uniforms:{light,albedo,detailBlend,terrainCut,reliefBlend,uFixedSun,uRegolith:{value:regolithMap()}},
     vertexShader:`
       uniform float reliefBlend;
       attribute vec4 terrain;
@@ -335,24 +453,17 @@ export function createLunarGlobe(){
       }`,
     fragmentShader:`
       uniform vec3 light;
-      uniform sampler2D albedo;
-      uniform float detailBlend;
       uniform vec4 terrainCut;
       varying vec3 lunarNormal;
       varying vec2 lunarUv;
       #include <logdepthbuf_pars_fragment>
       ${moonLighting}
+      ${lunarSurface}
       void main(){
         #include <logdepthbuf_fragment>
         vec3 n=normalize(lunarNormal);
         if(dot(n,terrainCut.xyz)>terrainCut.w)discard;
-        float gray=moonGray;
-        if(detailBlend>0.0){
-          float surface=texture2D(albedo,lunarUv).r;
-          float maria=mix(surface,.35+.31*smoothstep(.36,.58,surface),.43);
-          gray+=(maria-.52)*.44*detailBlend;
-        }
-        gl_FragColor=vec4(shadeMoon(gray,dot(n,light)),1.0);
+        gl_FragColor=vec4(paintedMoon((lunarUv-.5)*vec2(1.,.5),dot(n,light)),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -393,6 +504,7 @@ export function createLunarGlobe(){
     const z=x.clone().cross(north).normalize(),y=z.clone().cross(x);
     globe.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z));
     light.value.copy(sun).normalize();
+    uFixedSun.value.copy(light.value).applyQuaternion(inverse.copy(globe.quaternion).invert());
     globe.visible=true;
     detailBlend.value=albedo.value?
       (1-T.MathUtils.smoothstep(moonAltitude,20000000,maxDetailAltitude))*
@@ -401,7 +513,7 @@ export function createLunarGlobe(){
     // Let the established landing mesh take over as the spacecraft approaches touchdown.
     reliefBlend.value=detailBlend.value*T.MathUtils.smoothstep(moonAltitude,8000,50000)*
       (1-T.MathUtils.smoothstep(moonAltitude,850000,2500000));
-    globe.geometry=reliefBlend.value>0?relief:sphere;
+    globe.geometry=relief&&(reliefBlend.value>0||moonAltitude<=8000)?relief:sphere;
     if(requested)return;
     if(moonAltitude>=maxDetailAltitude||pixels<minDetailPixels||!new T.Frustum().setFromProjectionMatrix(
       new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)

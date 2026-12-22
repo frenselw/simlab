@@ -13,6 +13,9 @@ const owned=fs.mkdtempSync(path.join(tmp,'world-profile-'));
 const dist=path.join(owned,'dist'),server=H.createServer(dist);
 let chrome,cdp;
 const movie=process.argv.includes('--movie');
+const descent=process.argv.includes('--descent');
+const distant=process.argv.includes('--distant');
+const descentLabel=process.argv.includes('--baseline')?'baseline':'verified';
 const report={errors:[],samples:[],transfers:[]};
 async function main(){
  try{
@@ -33,10 +36,10 @@ async function main(){
   cdp.on('Runtime.consoleAPICalled',e=>{if(e.type==='error')errors.push(e.args.map(a=>a.value||a.description).join(' '));});
   cdp.on('Log.entryAdded',e=>{if(e.entry.level==='error'&&!e.entry.url?.endsWith('favicon.ico'))errors.push(e.entry.text+' '+e.entry.url);});
   const check=async (code,label)=>H.waitForCondition(()=>ev(code),label,25000);
-  for(const [width,height] of movie?[[390,844]]:[[390,844],[1280,800],[320,568],[844,390],[768,1024]]){
+  for(const [width,height] of movie||descent||distant?[[390,844]]:[[390,844],[1280,800],[320,568],[844,390],[768,1024]]){
     console.log('Sites',width,height);
     const touch=width<960;
-    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:touch});
+    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:descent||distant?2:1,mobile:touch});
     await send('Emulation.setTouchEmulationEnabled',{enabled:touch,maxTouchPoints:2});
     await send('Page.navigate',{url:'about:blank'});await H.delay(120);
     await send('Network.clearBrowserCache');
@@ -57,6 +60,120 @@ async function main(){
       await shot(name+'-'+width);
       report.samples.push(await run('const d=s.diagnostics();return {name:'+JSON.stringify(name)+',width:innerWidth,phase:c.state.phase,quality:d.quality,draws:d.drawCalls,triangles:d.triangles,textures:d.textures,textureBytes:d.textureBytes,programs:d.programs,geometries:d.geometries};'));
     };
+    if(distant){
+      const capsule=M.change(T.reachOrbit(),{type:'capsule-separate'});
+      await run('c.state='+JSON.stringify(capsule)+';app.view("follow",true);c.emit();');
+      for(const [km,zoom] of [[15019,1],[15019,1.38],[15019,1.8],[15019,1.15],[32000,.9],[80000,1],[385000,1]]){
+        const {image,...stats}=await run(`
+          const a=.47,x=Math.cos(a),y=Math.sin(a),r=RocketParts.R+${km}*1000;
+          f.state=[r*x,r*y,0,672.4*x-228.8*y,672.4*y+228.8*x,0];f.t=4623.2;f.attitude=a;
+          f.upperStage.status="escaped";f.upperStage.controls.lit=false;f.orbit=RocketOrbit.elements(f.state);
+          c.emit();s.pitch=1.45;s.zoom=${zoom};s.orbitOrientation=null;s.followFrame=null;s.draw();
+          const renderer=s.renderer,cam=s.camera,gl=renderer.getContext(),w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+          const image=renderer.domElement.toDataURL('image/png'),near=cam.near,far=cam.far;
+          const other=s.scene.children.filter(o=>o!==s.earth&&o.visible);
+          const read=()=>{
+            renderer.render(s.scene,cam);
+            const pixels=new Uint8Array(w*h*4);
+            gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+            return pixels;
+          };
+          try{
+            other.forEach(o=>o.visible=false);
+            renderer.setClearColor(0xff00ff);
+            const test=read();
+            cam.near=10;cam.updateProjectionMatrix();
+            const reference=read();
+            let holes=0,covered=0;
+            for(let i=0;i<test.length;i+=4){
+              if(reference[i]===255&&reference[i+1]===0&&reference[i+2]===255)continue;
+              covered++;
+              if(test[i]===255&&test[i+1]===0&&test[i+2]===255)holes++;
+            }
+            return {image,near,far,covered,holes};
+          }finally{
+            other.forEach(o=>o.visible=true);renderer.setClearColor('#dbece2');
+            cam.near=near;cam.updateProjectionMatrix();
+          }`);
+        console.log({km,zoom,...stats});
+        report.samples.push({km,zoom,...stats});
+        fs.writeFileSync(path.join(dir,'distant-'+descentLabel+'-'+km+'-'+zoom+'.png'),Buffer.from(image.split(',')[1],'base64'));
+      }
+      if(descentLabel==='verified')assert(report.samples.every(x=>x.covered>100&&x.holes===0));
+      assert.deepEqual(errors,[]);break;
+    }
+    if(descent){
+      const capture=async(name)=>{
+        const {image,...stats}=await run(`
+          s.draw();
+          const d=s.diagnostics(),ground=s.moonGround;
+          return {height:f.moon?.surface?.height??RocketSurface.clearance(f.state),t:f.t,
+            local:!!ground?.visible,vertices:ground?.userData.relief?.vertices,draws:d.drawCalls,
+            triangles:d.triangles,programs:d.programs,image:s.renderer.domElement.toDataURL('image/png')};
+        `);
+        console.log(name,stats.height.toFixed(1));
+        report.samples.push({name,...stats});
+        fs.writeFileSync(path.join(dir,'descent-'+descentLabel+'-'+name+'.png'),Buffer.from(image.split(',')[1],'base64'));
+      };
+      await run('const play=c.play;c.play=function(){c.play=play;play.call(c);c.pause();};');
+      await click('#lunarOrbitStart');
+      await check('!!window.__rocketApp.getState().flight?.lunar','moon');
+      await run('app.view("follow",true);s.pitch=.65;s.draw();');
+      await check('window.__rocketApp.getScene().moonGlobe?.userData.detailBlend.value===1','moon image');
+      await capture('orbit');
+      await run('if(!c.command({type:"moon-auto-land"}))throw Error("auto")');
+      for(const h of [50000,20000,8100,7900,4300,4000,2200,1990,1790,1200,650,300,150,80,25,4,0]){
+        const outcome=await run(`const render=c.render,stop=${h};
+          try{
+            c.render=()=>{};c.play();
+            for(let i=0;c.running&&i<24000&&(!stop||f.moon.surface.height>stop);i++)RocketRuntime.advanceFrame(c,.1,10000);
+            c.pause();
+          }finally{c.render=render;c.emit();}
+          s.pitch=.65;return f.lunar.outcome;`);
+        await capture('moon-'+h);
+        if(h===150){
+          if(descentLabel==='verified'){
+            // Check the projected mesh including all joins between resolution levels.
+            const worst=await run(`
+              const g=s.moonGround.geometry,p=g.attributes.position,index=g.index.array;
+              const length=(a,b)=>Math.hypot(p.getX(a)-p.getX(b),p.getZ(a)-p.getZ(b));
+              let max=0;
+              for(let i=0;i<index.length;i+=3){
+                const a=index[i],b=index[i+1],c=index[i+2];
+                const area=(p.getZ(b)-p.getZ(a))*(p.getX(c)-p.getX(a))-(p.getX(b)-p.getX(a))*(p.getZ(c)-p.getZ(a));
+                if(area<=0)throw Error('Invalid lunar terrain triangle '+i/3);
+                max=Math.max(max,Math.max(length(a,b),length(b,c),length(c,a))**2/area);
+              }
+              return max;`);
+            assert(worst<6,'Stretched lunar terrain cells: '+worst);
+            report.maxAspect=worst;
+          }
+          await run("s.setCameraLock('moon');s.draw()");
+          await capture('locked-150');
+          await run("s.setCameraLock(null);s.pitch=.31;s.draw()");
+          await capture('shallow-150');
+          await run('s.pitch=.65;s.draw()');
+        }
+        if(!h)assert.equal(outcome,'moon-landed');
+      }
+      if(descentLabel==='verified'){
+        const samples=report.samples.filter(row=>row.name.startsWith('moon-'));
+        const above=samples.find(row=>row.name==='moon-1990'),below=samples.find(row=>row.name==='moon-1790');
+        assert(above.height>1800&&below.height<1800&&above.local&&below.local);
+        assert(samples.filter(row=>row.local).every(row=>row.vertices<40000));
+        assert(report.samples.find(row=>row.name==='locked-150').triangles<100000);
+      }
+      await click('#returnWorkshop');await click('#padPreview');
+      for(const [name,x] of [['land',2900],['sea',-50000]]){
+        for(const h of [2450,1800,610,590,150,25,4]){
+          await run(`const a=${x}/RocketParts.R,r=RocketParts.R+${h}+RocketSurface.height([Math.cos(a),Math.sin(a),0]);
+            f.state=[r*Math.cos(a),r*Math.sin(a),0,-5,0,0];f.status="flying";c.state.phase="coast";f.orbit=RocketOrbit.elements(f.state);
+            c.emit();s.pitch=.65;`);
+          await capture(name+'-'+h);
+        }
+      }
+      assert.deepEqual(errors,[]);break;
+    }
     if(movie){
       await click('#padPreview');await run('app.command({type:"ignite"});c.pause();');
       const frames=[];
@@ -194,7 +311,7 @@ async function main(){
   report.completed=true;
  }finally{
    console.log(report.errors.slice(0,2).map(x=>x.slice(0,650)));
-   fs.writeFileSync(path.join(dir,movie?'world-movie-report.json':'world-report.json'),JSON.stringify(report,null,2));
+   fs.writeFileSync(path.join(dir,distant?'distant-'+descentLabel+'.json':descent?'descent-'+descentLabel+'.json':movie?'world-movie-report.json':'world-report.json'),JSON.stringify(report,null,2));
    await H.stopChrome(chrome,cdp);cdp?.close();await H.closeServer(server);
    fs.rmSync(H.validateOwnedDirectory(owned,fs.realpathSync(tmp),/^world-profile-[A-Za-z0-9]+$/,'world'),{recursive:true,maxRetries:5});
  }

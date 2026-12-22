@@ -804,7 +804,7 @@ export class RocketScene{
       .multiplyScalar(space?3000/P.R:1).add(this.earth.position):null;
     const moonPosition=lunar?this.moonTarget:null;
     let moonBasis=null;
-    if(moonLocal&&f.moon.height<1800){
+    if(moonLocal&&f.moon.height<4000){
       const prime=this.earth.position.clone().sub(moonPosition).normalize();
       const north=new THREE.Vector3(...skyFrame.moonNorth).applyQuaternion(worldRotation);
       const east=prime.clone().cross(north).normalize();
@@ -877,7 +877,18 @@ export class RocketScene{
     this.camera.near=space?.05:factory||!f?.1:Math.max(.0001,Math.min(distance*.05,cameraClearance*.25));
     this.camera.far=space?Math.max(150,distance*4):factory||!f?500:Math.max(20000,this.camera.position.distanceTo(this.earth.position)+this.halo.scale.x);
     if(moonPosition)this.camera.far=Math.max(this.camera.far,this.camera.position.distanceTo(moonPosition)+moonRadius+1);
-    this.camera.lookAt(target);this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld();
+    this.camera.lookAt(target);
+    // At metre-to-planet distances the Float32 perspective coefficient can
+    // round past -1 and clip entire faces before logarithmic depth runs.
+    // Project with a distant finite plane (rounds to -1 on the GPU). Keep
+    // the real range for log depth, sky scale and scene distance checks.
+    const far=this.camera.far;
+    if(this.camera.isPerspectiveCamera&&far>this.camera.near*1e6){
+      this.camera.far=Math.max(far,this.camera.near*2**26);
+    }
+    this.camera.updateProjectionMatrix();
+    this.camera.far=far;
+    this.camera.updateMatrixWorld();
     const tanHalfFov=Math.tan(THREE.MathUtils.degToRad(this.perspectiveCamera.fov)/2);
     if(moonPosition){
       if(!this.moonGlobe){this.moonGlobe=createLunarGlobe();this.scene.add(this.moonGlobe);}
@@ -890,7 +901,7 @@ export class RocketScene{
     }else if(this.moonGlobe)this.moonGlobe.visible=false;
     if(moonBasis){
       if(!this.moonGround){
-        this.moonGround=createLunarGround();
+        this.moonGround=createLunarGround(this.moonGlobe);
         this.scene.add(this.moonGround);
       }
       const up=new THREE.Vector3(...moonBasis.map(axis=>-moonPosition.dot(axis))).normalize();
@@ -905,9 +916,24 @@ export class RocketScene{
       }
       const radial=this.moonGround.position.clone().sub(moonPosition).normalize();
       this.moonGlobe.userData.terrainCut.value.set(radial.x,radial.y,radial.z,Math.cos(61000/RocketLunar.MOON_RADIUS));
+      // Skip the 512×256 globe only when the entire view falls within the
+      // landing patch. Leave a margin for curvature, relief and recentering.
+      const eye=this.camera.position.clone().sub(this.moonGround.position);
+      const normalHeight=eye.dot(radial);
+      const slant=eye.addScaledVector(radial,-normalHeight).length();
+      const tilt=this.camera.getWorldDirection(eye).angleTo(radial.negate());
+      const cone=tilt+Math.atan(tanHalfFov*Math.hypot(1,this.camera.aspect));
+      this.moonGlobe.material.visible=cone>=Math.PI/2||slant+(Math.abs(normalHeight)+1.2)*Math.tan(cone)>55;
+      if(!this.moonGlobe.material.visible){
+        // The landing patch also obscures the Earth in a downward view.
+        this.earth.visible=this.clouds.visible=this.halo.visible=this.oceanDepth.visible=false;
+      }
     }else{
       if(this.moonGround)this.moonGround.visible=false;
-      if(this.moonGlobe)this.moonGlobe.userData.terrainCut.value.w=2;
+      if(this.moonGlobe){
+        this.moonGlobe.userData.terrainCut.value.w=2;
+        this.moonGlobe.material.visible=true;
+      }
     }
     this.lunarEffects?.update(f,moonBasis,moonPosition,this.rocket,this.reducedMotion,this.quality);
     this.drawSky(skyFrame,space,worldRotation);
