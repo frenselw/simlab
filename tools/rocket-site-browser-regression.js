@@ -100,7 +100,35 @@ async function main(){
         await run('const a='+x+'/RocketParts.R,r=RocketParts.R+'+h+'+RocketSurface.height([Math.cos(a),Math.sin(a),0]);f.state=[r*Math.cos(a),r*Math.sin(a),0,1000,2300,0];f.status="flying";c.state.phase="coast";f.orbit=RocketOrbit.elements(f.state);c.emit();s.pitch=.18;s.draw();');
         await sample(name);
       }
-      await run("app.view('orbit',true);s.draw();");await sample('globe');
+      await run('f.t=59;f.state=[RocketParts.R+30500,0,0,1150,971.5,0];f.orbit=RocketOrbit.elements(f.state);c.emit();app.view("orbit",true);s.draw();');
+      await sample('globe');
+      // A globe-sized Earth must be independent of the repeating local brush
+      // and ripple texture, including when the high cloud shell is visible.
+      const globe=await run(`
+        const renderer=s.renderer,gl=renderer.getContext(),w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+        const map=s.earth.material.uniforms.uSurfaceMap.value,original=map.image.data;
+        const read=()=>{
+          renderer.render(s.scene,s.camera);
+          const pixels=new Uint8Array(w*h*4);
+          gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+          return pixels;
+        };
+        const before=read();
+        try{
+          map.image.data=new Uint8Array(original.length).fill(128);
+          map.needsUpdate=true;
+          const after=read();
+          let changed=0,lit=0;
+          for(let i=0;i<before.length;i+=4){
+            if(before[i+1]>64)lit++;
+            if(before[i]!==after[i]||before[i+1]!==after[i+1]||before[i+2]!==after[i+2])changed++;
+          }
+          return {width:innerWidth,w,h,lit,changed,earth:s.earth.visible,clouds:s.clouds.visible};
+        }finally{map.image.data=original;map.needsUpdate=true;s.draw();}
+      `);
+      report.samples.push({name:'globe-local-texture',...globe});
+      assert(globe.earth&&globe.clouds&&globe.lit>globe.w*globe.h*.01);
+      assert.equal(globe.changed,0,'Local textures leaked into the globe view');
       if(width===390){
         const capsule=M.change(T.reachOrbit(),{type:'capsule-separate'});
         await run('c.state='+JSON.stringify(capsule)+';app.view("follow",true);c.emit();');

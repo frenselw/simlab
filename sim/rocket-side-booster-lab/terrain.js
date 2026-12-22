@@ -17,14 +17,14 @@ export function setTerrainNormals(geometry,origin,landOnly=false,first=0,last=ge
 }
 export const terrainSlopeDetail={value:1};
 // One periodic texture supplies both water normals and quiet land variation without another render pass.
-const surfacePixels=new Uint8Array(128*128*4),waves=[[3,1,.55],[1,-4,.3],[7,3,.17],[-5,8,.1],[11,-7,.06]];
+const surfacePixels=new Uint8Array(128*128*4);
 let landSeed=9127;
 // Periodic value noise in the existing blue channel. Independent octaves
 // break up crop-row artefacts without another texture or per-frame noise.
-function patch(x,y,period){
+function patch(x,y,period,seed=0){
  const scale=128/period;
  const corner=(i,j)=>{
-   let n=Math.imul((i%period)+173*(j%period)+period*599,0x45d9f3b);
+   let n=Math.imul((i%period)+173*(j%period)+period*599+seed,0x45d9f3b);
    n=Math.imul(n^(n>>>16),0x45d9f3b);
    return ((n^(n>>>16))>>>0)/4294967296-.5;
  };
@@ -32,11 +32,15 @@ function patch(x,y,period){
  const ease=t=>t*t*(3-2*t),u=ease(x/scale-i),v=ease(y/scale-j);
  return ((1-u)*corner(i,j)+u*corner(i+1,j))*(1-v)+((1-u)*corner(i,j+1)+u*corner(i+1,j+1))*v;
 }
+// Independent roughness on each axis avoids coherent rows of specular peaks.
+function ripple(x,y,seed){
+ return Math.round(127.5+108*patch(x,y,9,seed)+85*patch(x,y,23,seed)+60*patch(x,y,51,seed));
+}
 for(let y=0;y<128;y++)for(let x=0;x<128;x++){
- const u=x/128*Math.PI*2,v=y/128*Math.PI*2;let dx=0,dy=0;
- for(const [a,b,w]of waves){const c=Math.cos(a*u+b*v);dx+=a*w*c;dy+=b*w*c;}
  landSeed=(Math.imul(landSeed,1664525)+1013904223)>>>0;
- const i=(y*128+x)*4;surfacePixels[i]=Math.round(127.5+dx*17);surfacePixels[i+1]=Math.round(127.5+dy*17);surfacePixels[i+2]=Math.round(127.5+108*patch(x,y,5)+70*patch(x,y,11)+45*patch(x,y,23)+30*patch(x,y,54));surfacePixels[i+3]=landSeed>>>24;
+ const i=(y*128+x)*4;
+ surfacePixels[i]=ripple(x,y,45893);surfacePixels[i+1]=ripple(x,y,76141);
+ surfacePixels[i+2]=Math.round(127.5+108*patch(x,y,5)+70*patch(x,y,11)+45*patch(x,y,23)+30*patch(x,y,54));surfacePixels[i+3]=landSeed>>>24;
 }
 const surfaceTexture=new THREE.DataTexture(surfacePixels,128,128);surfaceTexture.wrapS=surfaceTexture.wrapT=THREE.RepeatWrapping;surfaceTexture.magFilter=THREE.LinearFilter;surfaceTexture.minFilter=THREE.LinearMipmapLinearFilter;surfaceTexture.generateMipmaps=true;surfaceTexture.needsUpdate=true;
 export const surfaceTextureBytes=128*128*4*4/3;
@@ -196,11 +200,15 @@ vec3 aerialColor(vec3 color,vec3 radial,vec3 sun,float distanceKm){
  float haze=uAerialDensity*.33*(1.0-exp(-(distanceKm-1.0)/38.0));
  return mix(color,vec3(.29,.48,.62),haze*day);
 }
-vec3 landSurfaceTint(vec3 point){
+// Measure on the sphere before projecting to a texture chart. The chart
+// collapses along some sightlines, particularly near the limb of the globe.
+float groundPixel(vec3 p){
+ return 6371000.*max(length(dFdx(p)),length(dFdy(p)));
+}
+vec3 landSurfaceTint(vec3 point,float footprint){
  vec3 metres=normalize(point)*6371000.0;
  vec2 chart=vec2(metres.x+.37*metres.y,metres.z-.63*metres.y);
  vec2 dx=dFdx(chart),dy=dFdy(chart);
- float footprint=max(length(dx),length(dy));
  if(footprint>=220.0||uSurfaceStrength<=0.0)return vec3(1.0);
  float broad=textureGrad(uSurfaceMap,chart/38000.0,dx/38000.0,dy/38000.0).a-.5;
  float tint=broad*.32*(1.0-smoothstep(50.0,220.0,footprint));
@@ -214,10 +222,22 @@ vec3 landSurfaceTint(vec3 point){
 }
 vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 sun,float water){
  vec3 p=normalize(point);vec2 metres=p.xz*6371000.0;
- vec3 landTint=landSurfaceTint(p);
+ float footprint=groundPixel(p);
+ vec3 landTint=landSurfaceTint(p,footprint);
  vec2 atlas=vec2(metres.x+.51*p.y*6371000.,metres.y-.29*p.y*6371000.);
- float broad=texture2D(uSurfaceMap,atlas/295000.).b;
- float wash=texture2D(uSurfaceMap,mat2(.86,-.50,.50,.86)*atlas/38000.+broad*.45).b;
+ // Retire each local pigment layer before the same tile spans many
+ // regions on screen. At planet scale the geographic map owns the colour.
+ vec2 ax=dFdx(atlas),ay=dFdy(atlas);
+ float broad=.5,wash=.5;
+ if(footprint<900.){
+  vec3 bank=textureGrad(uSurfaceMap,atlas/295000.,ax/295000.,ay/295000.).rgb;
+  broad+=(bank.b-.5)*(1.-smoothstep(120.,900.,footprint));
+  if(footprint<140.){
+   mat2 turn=mat2(.86,-.50,.50,.86);
+   vec2 pigment=turn*atlas/38000.+(bank.rg-.5)*.57;
+   wash+=(textureGrad(uSurfaceMap,pigment,turn*ax/38000.,turn*ay/38000.).b-.5)*(1.-smoothstep(18.,140.,footprint));
+  }
+ }
  float valley=smoothstep(.36,.58,broad*.46+wash*.54);
  if(water<.5){
   vec3 geo=normalize(geographicDirection(p));
@@ -236,7 +256,7 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
   vec3 biome=mix(vec3(.24,.37,.22),vec3(.075,.19,.12),trees*.6);biome=mix(biome,vec3(.43,.37,.25),dry*.4);biome=mix(biome,vec3(.34,.32,.26),rock);base=mix(base,biome,weight);
  }
  vec2 dx=dFdx(metres),dy=dFdy(metres);
- float footprint=max(length(dx),length(dy)),detail=(1.0-smoothstep(12.0,110.0,footprint))*uSurfaceDetail;
+ float detail=(1.0-smoothstep(12.0,110.0,footprint))*uSurfaceDetail;
  if(water<.5){
   // Broad colour masses survive minification and the lowest quality setting.
   float lush=smoothstep(-.04,.09,base.g-base.r)*(1.-smoothstep(.35,.69,base.b));
@@ -254,8 +274,9 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
   // Explicit gradients keep mip selection defined at shorelines and LOD edges.
   vec2 field=vec2(.0013,.0024),stroke=vec2(.003,.007),fine=vec2(.016,.014);
   vec2 brushPoint=metres+vec2(wash,broad)*620.;
-  float cloud=textureGrad(uSurfaceMap,brushPoint*field*.28,dx*field*.28,dy*field*.28).b;
-  float clump=textureGrad(uSurfaceMap,brushPoint*field+cloud*.41,dx*field,dy*field).b;
+  vec3 fieldMap=textureGrad(uSurfaceMap,brushPoint*field*.28,dx*field*.28,dy*field*.28).rgb;
+  float cloud=fieldMap.b;
+  float clump=textureGrad(uSurfaceMap,brushPoint*field+(fieldMap.rg-.5)*.48,dx*field,dy*field).b;
   float grain=textureGrad(uSurfaceMap,metres*stroke,dx*stroke,dy*stroke).a;
   float blade=textureGrad(uSurfaceMap,metres*fine,dx*fine,dy*fine).a;
   float value=clump*.46+cloud*.28+grain*.18+blade*.08;
@@ -266,7 +287,7 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
   if(p.y>.99&&uSurfaceDetail>.0)grass*=1.0-.86*textureGrad(uGroveShade,metres/1600.0+.5,dx/1600.0,dy/1600.0).a;
   #endif
   float grove=p.y>.99?1.-smoothstep(520.,3500.,length(metres)):0.;
-  float brush=1.-smoothstep(10.,210.,footprint);
+  float brush=1.-smoothstep(1.5,15.,footprint);
   base=mix(base,grass,brush*mix(.36*lush*(1.-canopy*.84),1.,grove));
   base*=1.+brush*(smoothstep(.41,.57,value)-.5)*.24*(1.-grove);
   }
@@ -288,12 +309,14 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
  vec3 toEye=cameraPosition-world;
  if(uSurfaceStrength>0.0&&water>.5){
   vec3 n=radial;
-  if(detail>.001){
+  float waveDetail=detail*(1.-smoothstep(.35,4.5,footprint));
+  if(waveDetail>.001){
    mat2 rotation=mat2(.8,.6,-.6,.8);
-   vec2 a=textureGrad(uSurfaceMap,metres/110.0+vec2(.012,-.007)*uSurfaceTime,dx/110.0,dy/110.0).rg*2.0-1.0;
-   vec2 crossWave=rotation*metres/61.0+vec2(-.009,.011)*uSurfaceTime+.14*a;
+   vec2 drift=textureGrad(uSurfaceMap,metres/837.,dx/837.,dy/837.).rg-.5;
+   vec2 a=textureGrad(uSurfaceMap,metres/110.0+drift*.56+vec2(.012,-.007)*uSurfaceTime,dx/110.0,dy/110.0).rg*2.0-1.0;
+   vec2 crossWave=rotation*metres/61.0+vec2(-.009,.011)*uSurfaceTime+.12*a-drift.yx*.31;
    vec2 b=transpose(rotation)*(textureGrad(uSurfaceMap,crossWave,rotation*dx/61.0,rotation*dy/61.0).rg*2.0-1.0);
-   vec3 east=normalize(cross(abs(p.z)<.9?vec3(0.0,0.0,1.0):vec3(0.0,1.0,0.0),p)),north=cross(p,east);vec2 slope=(a+b*.55)*(.19*detail);
+   vec3 east=normalize(cross(abs(p.z)<.9?vec3(0.0,0.0,1.0):vec3(0.0,1.0,0.0),p)),north=cross(p,east);vec2 slope=(a+b*.55)*(.19*waveDetail);
    n=normalize(radial+uSurfaceRotation*(east*slope.x+north*slope.y));
   }
   vec3 eye=normalize(toEye);float elevation=dot(radial,sun),day=smoothstep(-.12,.18,elevation);
@@ -303,12 +326,12 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
   vec3 skyColor=mix(vec3(.31,.49,.59),vec3(.11,.28,.48),skyHeight)*day;
   waterColor=mix(waterColor,skyColor,min(.44,fresnel*.50));
   float highlight=max(0.0,dot(n,normalize(sun+eye+vec3(.000001))));
-  float glint=(.055*pow(highlight,37.0)+.26*detail*pow(highlight,95.0))*smoothstep(-.03,.06,elevation)*groundSunVisibility;
-  glint+=.34*detail*smoothstep(.985,.995,highlight)*smoothstep(-.03,.06,elevation)*groundSunVisibility;
+  float glint=(.055*pow(highlight,37.0)+.26*waveDetail*pow(highlight,95.0))*smoothstep(-.03,.06,elevation)*groundSunVisibility;
+  glint+=.34*waveDetail*smoothstep(.985,.995,highlight)*smoothstep(-.03,.06,elevation)*groundSunVisibility;
   color=mix(color,waterColor+vec3(1.0,.93,.78)*glint,uSurfaceStrength);
  }else if(uSurfaceStrength>0.0){
   float regional=p.y>0.0?1.0-smoothstep(175000.0,239000.0,length(metres)):0.0;
-  float variation=texture2D(uSurfaceMap,metres/2800.0).b-.5;
+  float variation=textureGrad(uSurfaceMap,metres/2800.0+vec2(wash,broad),dx/2800.,dy/2800.).b-.5;
   vec3 regionalTint=vec3(1.0)+variation*vec3(.18,.035,-.10)*detail*uSurfaceStrength;
   color*=mix(landTint,regionalTint,regional);
  }

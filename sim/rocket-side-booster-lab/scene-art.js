@@ -302,8 +302,9 @@ void main(){
  if(uCloud>.5){
   vec4 tex=texture2D(uMap,geographicUv(normalize(geographicDirection(normalize(point)))));
   vec2 w=point.xz+vec2(.39,-.51)*point.y;
+  float cloudDetail=1.-smoothstep(55.,380.,groundPixel(normalize(point)));
   float tufts=texture2D(uSurfaceMap,w*61.).b;
-  tex.a=clamp(tex.a*(.57+.86*tufts),0.,1.);
+  tex.a=clamp(tex.a*(1.+.86*cloudDetail*(tufts-.5)),0.,1.);
   vec3 cloud=mix(vec3(.35,.63,.82),vec3(1.34,1.31,1.21),smoothstep(.31,.51,tex.a));
   color=cloud*terrainIrradiance(n,n,uSun);
   alpha=(.36*tex.a+.51*smoothstep(.15,.74,tex.a))*uOpacity;
