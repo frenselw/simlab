@@ -54,12 +54,26 @@ export async function createRegionalSurfaceTexture(signal){
    const e=(x/(size-1)*2-1)*extent/R,u=Math.sqrt(1-e*e-n*n);
    const height=surface.heightAt(e,u,n),h=Math.round(height*10),i=(y*size+x)*4;
    pixels[i]=h>>>8;pixels[i+1]=h&255;
-   pixels[i+2]=Math.round(255*surface.forestAt(e,u,n,height));pixels[i+3]=255;
+   pixels[i+2]=Math.round(255*surface.forestAt(e,u,n,height));
+   // Pack an approximate distance from dry ground into the spare alpha
+   // channel. The gradient is a colour cue, never a water-depth reading.
+   pixels[i+3]=h>0?0:Math.min(255,
+     x?pixels[i-1]+10:255,y?pixels[i-4*size+3]+10:255,
+     x&&y?pixels[i-4*size-1]+14:255,y&&x<size-1?pixels[i-4*size+7]+14:255);
   }
   if(y%8===7){
    await yieldTerrainTask();
    if(signal.aborted)return null;
   }
+ }
+ for(let y=size-1;y>=0;y--){
+  for(let x=size-1;x>=0;x--){
+   const i=(y*size+x)*4+3;
+   if(pixels[i])pixels[i]=Math.min(pixels[i],x<size-1?pixels[i+4]+10:255,
+     y<size-1?pixels[i+4*size]+10:255,y<size-1&&x?pixels[i+4*size-4]+14:255,
+     y<size-1&&x<size-1?pixels[i+4*size+4]+14:255);
+  }
+  if(y%128===0){await yieldTerrainTask();if(signal.aborted)return null;}
  }
  const texture=new THREE.DataTexture(pixels,size,size);
  texture.minFilter=texture.magFilter=THREE.LinearFilter;
@@ -134,6 +148,8 @@ float siteShadow(vec2 p,vec3 localSun){
 export const surfaceUniforms={uWorldSurface:worldSurfaceTexture,uDetailEnabled:{value:0},uDetailAtlas:{value:null},uDetailLookup:{value:null},uRegionalSurface:regionalSurfaceTexture,uRegionalSurfaceReady:{value:0},uSurfaceMap:{value:surfaceTexture},uSurfaceTime:{value:0},uSurfaceDetail:{value:1},uSurfaceRotation:{value:new THREE.Matrix3()},uSurfaceStrength:{value:1},uOrbitalMap:{value:null},uOrbitalBlend:{value:0},uAerialDensity:{value:0}};
 surfaceUniforms.uGroveShade={value:null};
 surfaceUniforms.uLowMist={value:0};
+// Contact point in scene kilometres, age in seconds, impact strength.
+surfaceUniforms.uSplashdown={value:[new THREE.Vector4(),new THREE.Vector4()]};
 export const geographicGLSL=`
 vec3 geographicDirection(vec3 p){
  float lat=.605629,lon=-2.101376;
@@ -144,6 +160,7 @@ vec2 geographicUv(vec3 geo){return vec2(atan(geo.z,geo.x)/6.283185307+.5,asin(cl
 `;
 export const groundLight=`
 uniform float uLowMist;
+uniform vec4 uSplashdown[2];
 #ifdef LAUNCH_LIGHTING
 uniform sampler2D uGroveShade;
 #endif
@@ -308,27 +325,111 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
  #endif
  vec3 toEye=cameraPosition-world;
  if(uSurfaceStrength>0.0&&water>.5){
-  vec3 n=radial;
-  float waveDetail=detail*(1.-smoothstep(.35,4.5,footprint));
-  if(waveDetail>.001){
-   mat2 rotation=mat2(.8,.6,-.6,.8);
-   vec2 drift=textureGrad(uSurfaceMap,metres/837.,dx/837.,dy/837.).rg-.5;
-   vec2 a=textureGrad(uSurfaceMap,metres/110.0+drift*.56+vec2(.012,-.007)*uSurfaceTime,dx/110.0,dy/110.0).rg*2.0-1.0;
-   vec2 crossWave=rotation*metres/61.0+vec2(-.009,.011)*uSurfaceTime+.12*a-drift.yx*.31;
-   vec2 b=transpose(rotation)*(textureGrad(uSurfaceMap,crossWave,rotation*dx/61.0,rotation*dy/61.0).rg*2.0-1.0);
-   vec3 east=normalize(cross(abs(p.z)<.9?vec3(0.0,0.0,1.0):vec3(0.0,1.0,0.0),p)),north=cross(p,east);vec2 slope=(a+b*.55)*(.19*waveDetail);
-   n=normalize(radial+uSurfaceRotation*(east*slope.x+north*slope.y));
+  vec3 eye=normalize(toEye);
+  float elevation=dot(radial,sun),day=smoothstep(-.12,.18,elevation);
+  float nearWater=1.-smoothstep(48.,420.,footprint);
+  float coast=0.;
+  float breakers=0.;
+  if(nearWater>0.&&p.y>.99&&uRegionalSurfaceReady>.5){
+    vec2 uv=metres/480000.+.5;
+    float edge=1.-smoothstep(198000.,235000.,max(abs(metres.x),abs(metres.y)));
+    float shore=texture2D(uRegionalSurface,(uv*2048.+.5)/2049.).a;
+    float shallow=max(0.,shore+(.5-wash)*.19+(.5-broad)*.26);
+    coast=edge*(1.-smoothstep(.0,.89,shallow));
+    breakers=edge*(1.-smoothstep(.01,.071,shallow))*smoothstep(.33,.62,wash);
   }
-  vec3 eye=normalize(toEye);float elevation=dot(radial,sun),day=smoothstep(-.12,.18,elevation);
-  float fresnel=.02+.98*pow(1.0-max(0.0,dot(n,eye)),5.0);
-  vec3 waterColor=base*terrainIrradiance(radial,radial,sun);
-  float skyHeight=smoothstep(-.15,.6,dot(reflect(-eye,n),radial));
-  vec3 skyColor=mix(vec3(.31,.49,.59),vec3(.11,.28,.48),skyHeight)*day;
-  waterColor=mix(waterColor,skyColor,min(.44,fresnel*.50));
-  float highlight=max(0.0,dot(n,normalize(sun+eye+vec3(.000001))));
-  float glint=(.055*pow(highlight,37.0)+.26*waveDetail*pow(highlight,95.0))*smoothstep(-.03,.06,elevation)*groundSunVisibility;
-  glint+=.34*waveDetail*smoothstep(.985,.995,highlight)*smoothstep(-.03,.06,elevation)*groundSunVisibility;
-  color=mix(color,waterColor+vec3(1.0,.93,.78)*glint,uSurfaceStrength);
+  // Broad pools of colour remain at medium altitude and on economy mode.
+  float pool=smoothstep(.18,.82,broad*.67+wash*.33);
+  vec3 deep=mix(vec3(.003,.059,.174),vec3(.006,.191,.283),pool);
+  vec3 lagoon=mix(vec3(.008,.36,.37),vec3(.086,.59,.51),pool);
+  vec3 pigment=mix(deep,lagoon,coast);
+  vec3 tint=mix(base,pigment,nearWater);
+  vec3 waterColor=tint*terrainIrradiance(radial,radial,sun);
+  float facing=clamp(dot(radial,eye),0.,1.);
+  float fresnel=pow(1.-facing,4.);
+  vec3 sky=mix(vec3(.49,.79,.91),vec3(.033,.28,.63),smoothstep(.03,.66,facing));
+  sky=mix(vec3(.95,.66,.36),sky,smoothstep(-.06,.29,elevation));
+  waterColor=mix(waterColor,sky*day,(.025+.54*fresnel)*mix(.43,1.,nearWater));
+
+  // Advect long swells and short wind ripples separately. Filter each
+  // before its painted edges become smaller than a screen pixel.
+  float chop=1.-smoothstep(.9,5.,footprint);
+  float small=1.-smoothstep(.08,.65,footprint);
+  float sparkle=0.;
+  mat2 wind=mat2(.96,.28,-.28,.96);
+  if(footprint<56.){
+    vec2 bankScale=vec2(1./7160.,1./3820.);
+    vec3 bank=textureGrad(uSurfaceMap,(wind*metres)*bankScale+vec2(broad,wash)*.64,
+        (wind*dx)*bankScale,(wind*dy)*bankScale).rgb;
+    float depth=(1.-smoothstep(7.,56.,footprint))*(1.-.85*chop);
+    float patchLight=smoothstep(.39,.65,bank.g*.67+bank.b*.33);
+    float line=smoothstep(.62,.72,bank.r)*smoothstep(.43,.64,bank.b);
+    waterColor=mix(waterColor,waterColor*(.83+.29*patchLight)+day*
+          (vec3(.001,.031,.038)*patchLight+vec3(.066,.12,.14)*line),depth);
+  }
+  if(chop>0.){
+    vec2 sea=wind*metres,sx=wind*dx,sy=wind*dy;
+    float t=uSurfaceTime;
+    vec3 drift=textureGrad(uSurfaceMap,sea/1470.,sx/1470.,sy/1470.).rgb-.5;
+    vec2 scale=vec2(1./384.,1./227.);
+    vec3 swell=textureGrad(uSurfaceMap,sea*scale+drift.rg*.57+vec2(.001,-.006)*t,sx*scale,sy*scale).rgb-.5;
+    float body=swell.b*2.4+swell.r*.55+drift.b*.86;
+    float plane=smoothstep(-.13,.03,body)*.56+smoothstep(.16,.32,body)*.44;
+    float crest=smoothstep(.42,.60,body);
+    float silver=0.;
+    if(small>0.){
+      vec2 rippleScale=vec2(1./68.,1./26.);
+      vec2 uv=sea*rippleScale+vec2(.009,-.024)*t+drift.gr*.75+swell.rg*.21;
+      vec3 ripple=textureGrad(uSurfaceMap,uv,sx*rippleScale,sy*rippleScale).rgb-.5;
+      float wave=ripple.r*1.74+ripple.b*.85+swell.g*.55;
+      float filterWidth=mix(.24,.095,small);
+      float lightEdge=smoothstep(.27-filterWidth,.27+filterWidth,wave);
+      float fleck=lightEdge*(1.-smoothstep(.36,.69,wave))*smoothstep(.01,.24,ripple.g+swell.b*.44);
+      silver=fleck*small;
+      plane+=small*(.28*smoothstep(-.11,.16,wave)-.14);
+      crest+=lightEdge*small*.32;
+      if(uSurfaceDetail>.0&&footprint<.18){
+        vec2 fineScale=vec2(1./19.,1./7.5);
+        vec2 streak=textureGrad(uSurfaceMap,sea*fineScale+vec2(-.007,.045)*t+ripple.gr*.23+drift.rg*.77,sx*fineScale,sy*fineScale).rg-.5;
+        float edge=smoothstep(.17,.29,streak.x)*smoothstep(-.015,.15,streak.y+ripple.r*.67);
+        silver+=edge*uSurfaceDetail*(1.-smoothstep(.018,.18,footprint));
+      }
+    }
+    float illumination=day*(.42+.58*groundSunVisibility);
+    waterColor*=1.+chop*(plane-.5)*.42;
+    waterColor+=chop*illumination*(vec3(.002,.035,.055)*plane+
+          vec3(.005,.047,.064)*crest+vec3(.115,.28,.27)*silver);
+    sparkle=chop*(.145*crest+.8*silver);
+  }
+  vec3 halfVector=normalize(sun+eye+vec3(.000001));
+  float alignment=clamp(dot(radial,halfVector),0.,1.);
+  float path=pow(alignment,38.);
+  float glint=(.043*path+sparkle*(.012+.82*path))*smoothstep(-.03,.09,elevation)*groundSunVisibility;
+  waterColor+=vec3(1.,.94,.75)*glint;
+  waterColor=mix(waterColor,vec3(.58,.94,.92),breakers*day*.53);
+  // Paint the wake in the water itself so the capsule occludes its far
+  // edge. The bow washes out first, leaving a broken collar of foam.
+  for(int i=0;i<2;i++){
+    vec4 wakeSource=uSplashdown[i];
+    if(wakeSource.w<=0.||footprint>=.65)continue;
+    vec2 offset=(world.xz-wakeSource.xy)*1000.;
+    float radius=length(offset);
+    if(radius<19.){
+      float age=wakeSource.z;
+      vec2 wake=textureGrad(uSurfaceMap,offset/18.+vec2(.014,-.011)*age,dx/18.,dy/18.).rg-.5;
+      float r=radius+dot(wake,vec2(.78,.42));
+      float front=1.32+3.85*log(1.+age*1.5);
+      float band=abs(r-front);
+      float arc=1.-smoothstep(.045,.28+age*.05,band);
+      float trail=1.-smoothstep(.0,.34,abs(r-(front*.72+.18)));
+      float bubbles=smoothstep(-.15,.17,wake.x+wake.y);
+      float foam=(arc*(.24+.76*bubbles)+trail*bubbles*.56)*exp(-age*.59)*wakeSource.w;
+      foam+=bubbles*(1.-smoothstep(1.35,2.23,r))*(.34+.76*exp(-age));
+      waterColor*=1.-.56*(1.-smoothstep(1.27,2.4,radius));
+      waterColor=mix(waterColor,vec3(.86,1.14,1.18)*(.02+.98*day),min(1.,foam));
+    }
+  }
+  color=mix(color,waterColor,uSurfaceStrength);
  }else if(uSurfaceStrength>0.0){
   float regional=p.y>0.0?1.0-smoothstep(175000.0,239000.0,length(metres)):0.0;
   float variation=textureGrad(uSurfaceMap,metres/2800.0+vec2(wash,broad),dx/2800.,dy/2800.).b-.5;

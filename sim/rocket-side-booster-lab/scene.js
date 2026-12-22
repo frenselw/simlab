@@ -442,7 +442,13 @@ export class RocketScene{
     if(!primary)rocket.position.addScaledVector(normal,-before*rocket.scale.y);
     const floor=rocket.position.clone().addScaledVector(normal,before*rocket.scale.y);motion.plane=new THREE.Plane().setFromNormalAndCoplanarPoint(normal,floor);motion.pose=pose;motion.appliedAngle=pose.angle;
     rocket.rotation.z=base+pose.angle;rocket.position.addScaledVector(normal,(before-support(rocket.rotation.z)+pose.heave)*rocket.scale.y);rocket.updateMatrixWorld(true);
-    let ripple=rocket.userData.landingRipple;if(!ripple){ripple=new THREE.Mesh(new THREE.TorusGeometry(3,.06,8,48),new THREE.MeshBasicMaterial({color:motion.water?'#83bfcc':'#b5a276',transparent:true,opacity:.35,depthWrite:false}));ripple.userData.recoveryDecoration=true;rocket.add(ripple);rocket.userData.landingRipple=ripple;}
+    if(motion.water){
+      const point=motion.plane.projectPoint(rocket.position,new THREE.Vector3());
+      const strength=THREE.MathUtils.clamp(Math.abs(motion.hit.normal)/5,.35,1.4);
+      surfaceUniforms.uSplashdown.value[primary?0:1].set(point.x,point.z,this.reducedMotion?8:Math.min(8,motion.age),strength);
+      return;
+    }
+    let ripple=rocket.userData.landingRipple;if(!ripple){ripple=new THREE.Mesh(new THREE.TorusGeometry(3,.06,8,48),new THREE.MeshBasicMaterial({color:'#b5a276',transparent:true,opacity:.35,depthWrite:false}));ripple.userData.recoveryDecoration=true;rocket.add(ripple);rocket.userData.landingRipple=ripple;}
     const point=motion.plane.projectPoint(rocket.position,new THREE.Vector3()).addScaledVector(normal,.02*rocket.scale.y);ripple.position.copy(rocket.worldToLocal(point));ripple.quaternion.copy(rocket.quaternion).invert().multiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),normal));ripple.material.opacity=.35*Math.exp(-motion.age*.7);ripple.visible=ripple.material.opacity>.015;
   }
   drawParachute(rocket,f,space){
@@ -701,6 +707,7 @@ export class RocketScene{
     if(space||factory||!f)this.followFrame=null;
     if(f&&!factory&&!space&&agl<500){const blend=1-THREE.MathUtils.smoothstep(agl,200,500),minimum=hullMinimum(this.rocket,this.rocket.rotation.z);let offset=-minimum*this.rocket.scale.y*blend+Math.max(0,-agl)/1000;if(agl<10&&!lunar){const key=[f.t,f.attitude,this.rocket.scale.y].join(',');if(this.rocket.contactKey!==key){this.rocket.contactKey=key;this.rocket.contactOffset=(Math.max(0,agl)-hullClearance(this.rocket,f,this.rocket.rotation.z))/1000;}offset=this.rocket.contactOffset;}this.rocket.position.y+=offset;}
     const landingTarget=f?.status==='landed'&&!space?this.rocket.userData.partBounds.getCenter(new THREE.Vector3()).multiplyScalar(this.rocket.scale.y).applyQuaternion(this.rocket.quaternion).add(this.rocket.position):null;
+    for(const source of surfaceUniforms.uSplashdown.value)source.w=0;
     this.flightOrigin=this.rocket.position.clone();if(!lunar)this.drawLandingPose(this.rocket,f,space,true);
     const legs=this.rocket.userData.lunarLegs,contact=lunar?.touchdown;
     if(contact!==this.lunarContact){

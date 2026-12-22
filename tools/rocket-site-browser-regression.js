@@ -16,6 +16,7 @@ const movie=process.argv.includes('--movie');
 const descent=process.argv.includes('--descent');
 const distant=process.argv.includes('--distant');
 const clouds=process.argv.includes('--clouds');
+const ocean=process.argv.includes('--ocean');
 const descentLabel=process.argv.includes('--baseline')?'baseline':'verified';
 const report={errors:[],samples:[],transfers:[]};
 async function main(){
@@ -37,10 +38,10 @@ async function main(){
   cdp.on('Runtime.consoleAPICalled',e=>{if(e.type==='error')errors.push(e.args.map(a=>a.value||a.description).join(' '));});
   cdp.on('Log.entryAdded',e=>{if(e.entry.level==='error'&&!e.entry.url?.endsWith('favicon.ico'))errors.push(e.entry.text+' '+e.entry.url);});
   const check=async (code,label)=>H.waitForCondition(()=>ev(code),label,25000);
-  for(const [width,height] of movie||descent||distant||clouds?[[390,844]]:[[390,844],[1280,800],[320,568],[844,390],[768,1024]]){
+  for(const [width,height] of movie||descent||distant||clouds||ocean?[[390,844]]:[[390,844],[1280,800],[320,568],[844,390],[768,1024]]){
     console.log('Sites',width,height);
     const touch=width<960;
-    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:descent||distant||clouds?2:1,mobile:touch});
+    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:descent||distant||clouds||ocean?2:1,mobile:touch});
     await send('Emulation.setTouchEmulationEnabled',{enabled:touch,maxTouchPoints:2});
     await send('Page.navigate',{url:'about:blank'});await H.delay(120);
     await send('Network.clearBrowserCache');
@@ -61,6 +62,84 @@ async function main(){
       await shot(name+'-'+width);
       report.samples.push(await run('const d=s.diagnostics();return {name:'+JSON.stringify(name)+',width:innerWidth,phase:c.state.phase,quality:d.quality,draws:d.drawCalls,triangles:d.triangles,textures:d.textures,textureBytes:d.textureBytes,programs:d.programs,geometries:d.geometries};'));
     };
+    if(ocean){
+      const capsule=M.change(T.reachOrbit(),{type:'capsule-separate'});
+      await run('c.state='+JSON.stringify(capsule)+';app.view("follow",true);s.followManual=true;s.orbitOrientation=null;c.emit();');
+      const frame=async (name,h,pitch,yaw=.55,x=-50000,time=2,quality=0)=>{
+        const {image,...stats}=await run(`
+          if(${h}>0){
+            const a=${x}/RocketParts.R,r=RocketParts.R+${h};
+            f.state=[r*Math.cos(a),r*Math.sin(a),0,-5.2*Math.cos(a),-5.2*Math.sin(a),0];
+            f.t=0;f.attitude=a;f.controls.lit=false;f.capsule.chute={armed:true,phase:"main",since:-10};
+            f.upperStage.status="impact";f.upperStage.controls.lit=false;f.upperStage.auto.mode="done";f.upperStage.t=0;
+            f.orbit=RocketOrbit.elements(f.state);
+          }
+          s.pitch=${pitch};s.yaw=${yaw};s.quality=${quality};
+          s.earth.material.uniforms.uSurfaceTime.value=${time};c.emit();
+          if(s.rocket.userData.landingMotion)s.rocket.userData.landingMotion.age=${time};
+          s.followFrame=null;s.draw();
+          const d=s.diagnostics();
+          return {status:f.status,sea:RocketSurface.isWater(f.state),triangles:d.triangles,draws:d.drawCalls,
+            wake:s.earth.material.uniforms.uSplashdown?.value[0].toArray(),
+            bytes:d.surface.textureBytes,image:s.renderer.domElement.toDataURL()};
+        `);
+        report.samples.push({name,...stats});
+        fs.writeFileSync(path.join(dir,'ocean-'+descentLabel+'-'+name+'.png'),Buffer.from(image.split(',')[1],'base64'));
+      };
+      const probe=()=>run(`
+        const renderer=s.renderer,gl=renderer.getContext(),uniforms=s.earth.material.uniforms;
+        const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight,time=uniforms.uSurfaceTime.value;
+        const read=()=>{
+          renderer.render(s.scene,s.camera);
+          const pixels=new Uint8Array(w*h*4);
+          gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+          return pixels;
+        };
+        s.rocket.visible=false;
+        try{
+          const a=read();
+          uniforms.uSurfaceTime.value=time+2;
+          const b=read();
+          let sum=0,squared=0,moving=0,white=0,n=0;
+          for(let y=0;y<h*.55;y++)for(let x=0;x<w;x++){
+            const i=(y*w+x)*4,v=a[i+1];
+            sum+=v;squared+=v*v;n++;
+            if(Math.abs(v-b[i+1])>4)moving++;
+            if(a[i]>215&&v>215&&a[i+2]>215)white++;
+          }
+          return {variation:Math.sqrt(squared/n-(sum/n)**2),moving:moving/n,white:white/n};
+        }finally{s.rocket.visible=true;uniforms.uSurfaceTime.value=time;s.draw();}
+      `);
+      await frame('coast',2400,.65,-1.3,-22600);
+      await frame('shelf',3600,.86,-1.3,-24300);
+      await frame('high',2400,.55);
+      await frame('canopy',450,.35);
+      await frame('glare',150,.65);
+      const glare=await probe();
+      await frame('low',20,.45);
+      const low=await probe();
+      await frame('swell',20,.45,.55,-50000,6);
+      await frame('economy',20,.45,.55,-50000,2,2);
+      const economy=await probe();
+      report.sea={glare,low,economy};
+      await frame('cross',12,.27,2.3);
+      await frame('down',12,1.3);
+      await frame('near',4,.22);
+      await frame('contact',.35,.25);
+      await run('c.play();c.tick(.2,20000);c.pause()');
+      await frame('impact',0,.38,.55,-50000,.7);
+      const wake=report.samples.at(-1).wake;
+      await frame('float',0,.25,.55,-50000,3);
+      assert(report.samples.at(-1).sea&&report.samples.at(-1).status==='landed');
+      if(descentLabel==='verified'){
+        assert(low.moving>.05&&economy.variation>4&&glare.white<.08,JSON.stringify(report.sea));
+        assert(wake[3]>0&&wake[2]===.7,JSON.stringify(wake));
+        assert(report.samples.every(row=>row.bytes<90000));
+        await click('#returnWorkshop');await click('#padPreview');
+        assert(await run('return s.earth.material.uniforms.uSplashdown.value.every(v=>v.w===0)'));
+      }
+      assert.deepEqual(errors,[]);break;
+    }
     if(clouds){
       await click('#padPreview');
       await run('app.view("follow",true);s.followManual=true;s.orbitOrientation=null;');
@@ -251,7 +330,14 @@ async function main(){
         let previous=0;
         for(let i=0;i<count;i++){
           const t=at(i/(count-1)),dt=t-previous;
-          const frame=await run('c.running=true;c.tick('+dt+',20000);c.running=false;c.emit();s.draw();return {height:RocketSurface.clearance(f.state),t:f.t,status:f.status,image:s.renderer.domElement.toDataURL("image/jpeg",.93)};');
+          const frame=await run(`
+            if(f.status!=='landed'){c.running=true;c.tick(${dt},20000);c.running=false;c.emit();}
+            // Sample the visual clock at playback speed, even when the
+            // physical simulation has finished and the capsule is afloat.
+            s.earth.material.uniforms.uSurfaceTime.value=${i/16};
+            if(s.rocket.userData.landingMotion)s.rocket.userData.landingMotion.age=Math.max(0,${t}-f.t);
+            s.draw();
+            return {height:RocketSurface.clearance(f.state),t:f.t,status:f.status,image:s.renderer.domElement.toDataURL("image/jpeg",.93)};`);
           const {image,...stats}=frame;
           fs.writeFileSync(path.join(owned,'frame-'+String(i).padStart(3,'0')+'.jpg'),Buffer.from(image.split(',')[1],'base64'));
           frames.push({name,...stats});
@@ -267,7 +353,10 @@ async function main(){
       const capsule=M.change(T.reachOrbit(),{type:'capsule-separate'});
       await run('c.state='+JSON.stringify(capsule)+';');
       await run('const a=-50000/RocketParts.R,x=Math.cos(a),y=Math.sin(a),r=RocketParts.R+460;f.state=[r*x,r*y,0,-5.2*x,-5.2*y,0];f.t=0;f.attitude=a;f.controls.lit=false;f.capsule.chute={armed:true,phase:"main",since:-10};f.upperStage.status="impact";f.upperStage.controls.lit=false;f.upperStage.auto.mode="done";f.upperStage.t=0;app.view("follow",true);s.pitch=.3;c.emit();');
-      await record('splashdown',80,k=>.01+90*(1-Math.pow(1-k,1.7)));
+      await record('splashdown',160,k=>{
+        const t=159*k/16;
+        return .01+t+80.5*(1-Math.max(0,1-t/4)**2);
+      });
       fs.writeFileSync(path.join(dir,'world-frames.json'),JSON.stringify(frames,null,2));
       assert.deepEqual(errors,[]);
       break;
@@ -381,7 +470,7 @@ async function main(){
   report.completed=true;
  }finally{
    console.log(report.errors.slice(0,2).map(x=>x.slice(0,650)));
-   const mode=clouds?'clouds':distant?'distant':descent?'descent':null;
+   const mode=ocean?'ocean':clouds?'clouds':distant?'distant':descent?'descent':null;
    fs.writeFileSync(path.join(dir,mode?mode+'-'+descentLabel+'.json':movie?'world-movie-report.json':'world-report.json'),JSON.stringify(report,null,2));
    await H.stopChrome(chrome,cdp);cdp?.close();await H.closeServer(server);
    fs.rmSync(H.validateOwnedDirectory(owned,fs.realpathSync(tmp),/^world-profile-[A-Za-z0-9]+$/,'world'),{recursive:true,maxRetries:5});

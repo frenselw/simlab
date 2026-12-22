@@ -2,7 +2,16 @@
 
 2026-12-22 · 適用於 `sim/rocket-side-booster-lab/`，分支 `codex/rocket-explorer-art-and-performance`。第二稿經四項審核後實作。下列為本次結果，第 1 至 10 節保留設計、原先問題與完整驗收目標。
 
-## 飛行雲層及高度過渡（2026-12-22）
+## 海面及太空艙濺落（2026-12-22）
+
+[私人 Sites](https://simlab-meadow-launch.ieyp.chatgpt.site) 來源 `066062b5`，48 個檔案共 6,713,403 bytes。保留原本組裝入口和私人權限。
+
+- 深海、近岸及天空反光按視線與日照調色。區域貼圖的透明度通道暫存至鄰近高於海平面地形的近似距離，作為淺海色帶的依據。這是視覺近似，不代表實測水深。沿用 128×128 表面貼圖，以不同方向、速度與尺度疊加大浪、細波及碎光。按每像素覆蓋的米數淡出細節，省電畫質保留大浪與細波形狀，沿用原有的暫停水面動畫策略。
+- 水面着色器依照接觸位置、撞擊速度和時間繪製兩道漸散的碎浪及艙邊泡沫。沿用降落及浮動模型，減少動態模式只顯示平靜水線。低空海面依舊是平面上的光影模擬，沒有為海浪增加碰撞幾何或第二次場景渲染。
+- 已登記的 `node tools/rocket-site-browser-regression.js --ocean` 於 390×844、像素比 2 抽查 14 張近岸、海面及濺落畫面，核對反光、時間變化、省電畫質、水面接觸及返廠後清除波紋。接觸後 0.7 秒整幀由 41 次繪製及 43,868 個三角形降至 40 次及 43,100 個。前後對照及影片在 `output/playwright/rocket-side-booster-lab/ocean-compare.png`、`world-splashdown.mp4`。影片加速前段下降，接近海面時回復正常速度。
+- 五種視窗的 Sites 本機 Chrome 測試、手動和自動登月、火箭 Node 測試、獨立 ZIP、`npm run check:tests` 均通過。全景移除局部貼圖對照在 390 和 1,280 像素寬均為 0 像素差異。未量度實體手機幀率。提交後選取預覽在 `output/reports/rocket-ocean-selection.log`。
+
+## 飛行雲層及高度過渡（2026-12-22，歷史版本）
 
 [私人 Sites](https://simlab-meadow-launch.ieyp.chatgpt.site) 已部署來源 `61ba87e5`。封裝共 48 個檔案、6,708,297 bytes，沿用原有權限及組裝入口。
 
