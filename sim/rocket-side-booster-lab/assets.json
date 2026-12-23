@@ -32,6 +32,7 @@
     "rocket-side-booster-lab/vendor/geotiff-3.0.5/LICENSE.txt",
     "rocket-side-booster-lab/assets/precise-terrain-index.bin",
     "rocket-side-booster-lab/global-terrain.js",
+    "rocket-side-booster-lab/flight-deck.js",
     "rocket-side-booster-lab/main.js",
     "rocket-side-booster-lab/audio.js",
     "rocket-side-booster-lab/vendor/three-0.185.1/three.module.min.js",

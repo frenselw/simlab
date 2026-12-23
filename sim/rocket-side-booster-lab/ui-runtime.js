@@ -37,6 +37,35 @@
     }
     command(action){
       try{
+        if(action.type==='orbit-practice'||action.type==='stage-practice'){
+          if(this.state.phase!=='workshop'||!this.canLaunch())return false;
+          // Fly a disposable two-stage craft. Never replace the workshop design.
+          let demo=M.fresh();
+          for(const stage of [0,1]){
+            if(stage)demo=M.change(demo,{type:'separator'});
+            demo=M.change(demo,{type:'part',stage,part:'engine',value:stage});
+            demo=M.change(demo,{type:'part',stage,part:'large',value:stage?1:4});
+          }
+          for(const type of ['capsule','launch','ignite'])demo=M.change(demo,{type});
+          for(let i=0;i<1800&&demo.phase!=='ended';i++){
+            const f=demo.flight;
+            if(!f.separated&&f.fuel[0]===0){
+              if(action.type==='stage-practice')break;
+              demo=M.change(M.change(demo,{type:'separate'}),{type:'ignite'});
+            }
+            demo=M.change(demo,{type:'control',key:'angle',value:Math.min(95,Math.max(0,(f.t-5)/175*95))});
+            M.advance(demo,.5);
+            const o=O.elements(demo.flight.state);
+            if(o.hp>=200000&&o.ha<=400000&&o.e<=.03)break;
+          }
+          const flight=demo.flight;
+          if(demo.phase==='ended'||(action.type==='orbit-practice'?!O.safe(flight.state):flight.fuel[0]!==0))return false;
+          if(flight.controls.lit)demo=M.change(demo,{type:'stop'});
+          demo.flight.preview=true;
+          this.state={...this.state,phase:demo.phase,flight:demo.flight};
+          this.running=false;this.events=[];this.ignitionHold=0;this.notice='';
+          this.emit();return true;
+        }
         if(action.type==='preview-pad'){
           if(this.state.phase!=='workshop'||!this.canLaunch())return false;
           const preview=[{type:'part',stage:0,part:'engine',value:0},

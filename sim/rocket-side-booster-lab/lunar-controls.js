@@ -32,6 +32,8 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
     const current=()=>controller.state===origin&&editSerial===serial;
     loading=true;
     failure=null;
+    d.quickStatus.hidden=!groundReturn&&!orbit;
+    d.quickStatus.textContent=orbit?'正在準備環月軌道…':'正在準備自由返回航線…';
     if(lunarLanding)d.lunarLandingHint.textContent='正在準備登月航線…';
     if(orbit)d.lunarOrbitHint.textContent='正在準備環月軌道…';
     else if(!lunarLanding)(groundReturn?d.lunarTransferHint:d.lunarPreparation).textContent=groundReturn||returning?'正在準備自由返回航線…':'正在準備月球飛掠…';
@@ -55,10 +57,21 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
         if(orbit||returning||groundReturn&&command({type:'ignite'}))controller.play();
       }
     }catch(_){if(current())failure=type;}
-    finally{loading=false;controller.emit();}
+    finally{
+      loading=false;
+      d.quickStatus.hidden=!failure||!groundReturn&&!orbit;
+      if(!d.quickStatus.hidden)d.quickStatus.textContent='航線未能載入，請重試。';
+      controller.emit();
+    }
   }
   d.lunarLandingLaunch.addEventListener('click',()=>prepare('lunar-landing-launch'));
   d.lunarOrbitStart.addEventListener('click',()=>prepare('lunar-orbit-start'));
+  d.interruptLanding.addEventListener('click',()=>{
+    if(command({type:'moon-interrupt'}))controller.pause();
+  });
+  d.resumeLanding.addEventListener('click',()=>{
+    if(command({type:'moon-resume'}))controller.play();
+  });
   d.lunarTakeover.addEventListener('click',()=>{if(command({type:'moon-takeover'}))controller.play();});
   d.lunarAutoLand.addEventListener('click',()=>{
     if(command({type:'moon-auto-land'}))controller.play();
@@ -151,6 +164,8 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
       const offset=l.auto?.phase==='translate'?' · 距落點 '+distance(l.auto.offset):'';
       d.lunarLandingTelemetry.textContent=readout+offset;
       d.lunarAutoLand.hidden=d.lunarTakeover.hidden=!ready;
+      d.interruptLanding.hidden=ended||l.handoff!=='auto';
+      d.resumeLanding.hidden=ended||!manual||!l.auto||l.auto.phase==='no-site'||f.capsule.fuel<=0;
       d.lunarOrientation.hidden=!manual||ended;
       for(const button of d.lunarOrientation.querySelectorAll('button'))button.setAttribute('aria-pressed',String(f.controls.mode===button.dataset.moonMode));
       d.lunarManual.hidden=d.lunarBearingRow.hidden=d.lunarForecast.hidden=true;

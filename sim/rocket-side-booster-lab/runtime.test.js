@@ -12,6 +12,17 @@ for(const input of [M.fresh(),M.change(M.fresh(),{type:'part',part:'engine',valu
   assert.equal(preview.state.flight,null);
 }
 assert(!new Controller(()=>{},()=>false).command({type:'preview-pad'}));
+for(const type of ['orbit-practice','stage-practice']){
+  const demo=new Controller();
+  demo.command({type:'part',part:'engine',value:2,stage:0});
+  const design=structuredClone(demo.state.craft);
+  assert(demo.command({type}));
+  assert(!demo.running&&demo.state.flight.preview);
+  if(type==='orbit-practice')assert(O.safe(demo.state.flight.state)&&demo.state.flight.separated);
+  else assert(demo.command({type:'separate'})&&demo.state.flight.separated);
+  assert(demo.command({type:'workshop'}));
+  assert.deepEqual(demo.state.craft,design);
+}
 let renders=0;const c=new Controller(()=>renders++);c.start();assert.deepEqual(Object.keys(c.state).sort(),['craft','flight','phase','variant']);assert.equal(c.state.phase,'workshop');assert.equal(c.submit,undefined);assert.equal(c.save,undefined);
 assert(!c.command({type:'control',key:'angle',value:10}));assert(!c.command(null));assert(c.notice);c.start();assert.equal(c.notice,'');
 c.state=T.launched();c.play();assert(c.running);assert(c.command({type:'stop'}));assert(c.running);const t=c.state.flight.t;c.tick(.1);assert(c.state.flight.t>t);c.pause();const paused=P.clone(c.state);assert.equal(c.tick(1),null);assert.deepEqual(c.state,paused);

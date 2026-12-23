@@ -10,14 +10,14 @@ async function run({base,label,P,T,H,cdp,call,viewport,open,wait,shot,click,poin
     await call(`app.controller.state.craft=${JSON.stringify(T.launched().craft)};app.controller.emit();`);
     await click('#launchButton');
     assert.equal(await call('return app.getState().phase;'),'pad');
-    assert.equal(await call('return d.getElementById("cameraFollowLabel").textContent;'),'跟隨');
+    assert.equal(await call('return d.getElementById("cameraFollowLabel").textContent;'),'近景');
     assert(await call('return d.querySelector("[data-camera-view=factory]").hidden;'));
     await click('#cameraFollow');
     const geometry=await call(`const buttons=[...d.querySelectorAll('[data-camera-view]:enabled:not([hidden])')].map(b=>b.getBoundingClientRect().toJSON());
       return {buttons,stage:d.getElementById('stage').getBoundingClientRect().toJSON()};`);
     assert.equal(geometry.buttons.length,3);
     for(const b of geometry.buttons)assert(b.width>=44&&b.height>=44&&b.left>=geometry.stage.left&&b.right<=geometry.stage.right);
-    assert.equal(await call('return d.getElementById("cameraFollowLabel").textContent;'),'鎖定');
+    assert.equal(await call('return d.getElementById("cameraFollowLabel").textContent;'),'近景');
     await click('#cameraFollow');
     const menu=await call('return d.getElementById("cameraLockMenu").getBoundingClientRect().toJSON();');
     assert(menu.width>0&&menu.top>=geometry.stage.top&&menu.bottom<=geometry.stage.bottom&&menu.left>=geometry.stage.left&&menu.right<=geometry.stage.right);
@@ -56,7 +56,7 @@ async function run({base,label,P,T,H,cdp,call,viewport,open,wait,shot,click,poin
       await wait(()=>call('return app.getScene().followManual;'),'keyboard rotates the unlocked follow camera');
     }
     await click('[data-camera-view="orbit"]');
-    assert.equal(await call('return d.getElementById("cameraFollowLabel").textContent;'),'跟隨');
+    assert.equal(await call('return d.getElementById("cameraFollowLabel").textContent;'),'近景');
     await click('#cameraFollow');
     assert(await call('return app.getScene().view==="follow"&&d.getElementById("cameraLockMenu").hidden;'));
     report.flows.push({label,case:'follow-lock-layout',width,height,buttons:geometry.buttons.length});

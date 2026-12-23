@@ -1,3 +1,4 @@
+import {installFlightDeck} from './flight-deck.js';
 import {installLunarControls} from './lunar-controls.js';
 const P=window.RocketParts,M=window.RocketModel,O=window.RocketOrbit,Sky=window.RocketSky;
 const d=Object.fromEntries([...document.querySelectorAll('[id]')].map(e=>[e.id,e])),fmt=(n,digits=1)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits}):'—';
@@ -23,6 +24,7 @@ let returnCamera=null,separationCamera=null,forecastJob=null,markerFrame=-1,last
 let skyData=null,skyStart=Sky.DEFAULT_START;
 const cameraLockLabels={sun:'太陽',moon:'月球',earth:'地球'};
 let followLockReady=false;
+let autoView=true;
 const departure=()=>Sky.departure(d.skyDate.value,d.skyTime.value);
 let assemblyWarningTimer=null,dialGesture=null;
 let scene=null,view='factory',flightView='follow',selectedPart=null,selectedStage=0,assemblyDrag=null,selectedInstalled=null,lastPaths=-Infinity,lastHud=0,lastFrame=0,physicsTime=0,warp=1,actualWarp=1,warpSeconds=0,warpElapsed=0,trail=[],trailTime=-1,renderLost=false,renderMessage='',interaction=null,frameCount=0,targetFrame=-1,targetUpdates=0;
@@ -85,17 +87,17 @@ function command(action,options){
   if(!controller.command(action,options))return false;
   if(!separationTypes.has(action.type))sound.action(action,before,controller.state);
   if(action.type==='capsule-separate')lastPaths=-Infinity;
-  if(action.type==='moon-takeover'||action.type==='manual'){
-    releaseReturnCamera();warp=actualWarp=1;warpSeconds=warpElapsed=0;render();
+  if(action.type==='moon-takeover'||action.type==='moon-interrupt'||action.type==='manual'){
+    if(action.type==='manual')releaseReturnCamera();warp=actualWarp=1;warpSeconds=warpElapsed=0;render();
   }
   if(action.type==='select-body'){d.controlPanel.scrollTop=0;trail=[];trailTime=-1;lastPaths=-Infinity;}
   if(['launch-lunar','lunar-transfer','lunar-return','lunar-return-launch','lunar-landing-launch','lunar-orbit-start'].includes(action.type)){
     warp=action.type==='launch-lunar'?1:action.type==='lunar-orbit-start'?100:RocketLunar.FAST_WARP;
     warpSeconds=warpElapsed=0;
   }
-  if(['launch','preview-pad','launch-lunar','lunar-transfer','lunar-return','lunar-return-launch','lunar-landing-launch','lunar-orbit-start','workshop'].includes(action.type)){
+  if(['orbit-practice','stage-practice','launch','preview-pad','launch-lunar','lunar-transfer','lunar-return','lunar-return-launch','lunar-landing-launch','lunar-orbit-start','workshop'].includes(action.type)){
     d.controlPanel.scrollTop=0;trail=[];trailTime=-1;lastPaths=-Infinity;releaseReturnCamera();
-    separationCamera=null;
+    separationCamera=null;autoView=true;deck.reset();
     if(action.type==='lunar-return-launch')returnCamera='ascent';
     else if(action.type==='lunar-return')returnCamera='outbound';
   }
@@ -105,8 +107,10 @@ function setView(next,reset=false,lock=null){interaction?.resetPan();if(['orbit'
   const f=controller.state?.flight;
   if(f?.lunar?.landingMission)renderLunar(currentForecast(f));
 }
-function releaseReturnCamera(){returnCamera=null;if(separationCamera)separationCamera.restore=false;}
+function releaseReturnCamera(){autoView=false;deck.closeDiagram();deck.updateViews();returnCamera=null;if(separationCamera)separationCamera.restore=false;}
 function directReturnCamera(f){
+  if(!f)return;
+  if(autoView&&f.lunar?.landingMission&&f.lunar.handoff==='auto'&&view!=='follow')setView('follow',true);
   if(f?.lunar?.landingMission){
     if(f.lunar.handoff==='ready'&&lastLunarHandoff!==f){
       lastLunarHandoff=f;cancelDial();closeWarpMenu();
@@ -114,8 +118,9 @@ function directReturnCamera(f){
       d.lunarAutoLand.focus({preventScroll:true});
       d.lunarAutoLand.scrollIntoView({block:'nearest'});
     }
-    return;
+    if(f.lunar.handoff)return;
   }
+  if(!autoView)return;
   if(f&&controller.state.phase!=='ended'&&RocketRuntime.separationPlayback(f).active){
     if(!separationCamera){
       separationCamera={view,lock:scene?.cameraLock,restore:view!=='follow'||Boolean(scene?.cameraLock)};
@@ -126,11 +131,16 @@ function directReturnCamera(f){
   if(separationCamera){
     const camera=separationCamera;
     separationCamera=null;
-    if(camera.restore&&f&&controller.state.phase!=='ended')setView(camera.view,true,camera.lock);
+    if(camera.restore&&autoView&&f&&controller.state.phase!=='ended')setView(camera.view,true,camera.lock);
+  }
+  if(!f.lunar&&f.status==='flying'){
+    const coasting=!f.capsule.detached&&!f.controls.lit&&O.safe(f.state);
+    if(coasting&&view!=='plane')setView('plane',true);
+    else if(!coasting&&view==='plane')setView('follow',true);
   }
   if(!returnCamera||!scene||!f?.lunar?.freeReturn)return;
   if(f.lunar.manual){releaseReturnCamera();return;}
-  if(f.lunar.entry){releaseReturnCamera();setView('follow',true);}
+  if(f.lunar.entry){returnCamera=null;setView('follow',true);}
   else if(returnCamera==='ascent'&&f.capsule.detached&&!RocketLunar.guidanceLocked(f)){returnCamera='outbound';setView('orbit',true);}
   else if(returnCamera==='outbound'&&f.moon.height<22000000&&!f.lunar.returning){returnCamera='moon';setView('follow',true,'moon');}
   else if((returnCamera==='moon'||returnCamera==='outbound')&&f.lunar.returning){returnCamera='earth';setView('orbit',true);}
@@ -171,10 +181,10 @@ function updateNavigationMarkers(){
   const place=(element,point)=>{element.style.left=point.x+'px';element.style.top=point.y+'px';};
   for(const [i,label] of [d.mapMoon,d.mapEncounter].entries()){
     const point=markers[i];
-    label.hidden=!point?.visible;
+    label.hidden=!point?.visible||i===0&&Boolean(controller.state?.flight?.lunar?.moonTrail);
     if(!label.hidden){
       const x=Math.max(54,Math.min(d.stage.clientWidth-54,point.x));
-      label.dataset.above=String(point.y>d.stage.clientHeight-95);
+      label.dataset.above=String(point.y>d.stage.clientHeight-175);
       label.style.setProperty('--label-tick',point.x-x+'px');
       place(label,{x,y:point.y});
     }
@@ -193,9 +203,12 @@ function transfer(source,to,at){if(!source)return;selectedStage=to??source.stage
 
 function setControlsCollapsed(collapsed){
   d.app.classList.toggle('controls-collapsed',collapsed);
+  if(!collapsed)d.controlPanel.scrollTop=0;
   d.controlPanel.hidden=collapsed;
+  if(collapsed)d.missionActions.append(d.igniteButton);
+  else d.exactButton.before(d.igniteButton);
   d.toggleFlightControls.setAttribute('aria-expanded',String(!collapsed));
-  d.toggleFlightControls.textContent=collapsed?'顯示控制':'收起控制';
+  d.toggleFlightControls.textContent=collapsed?'顯示控制':'專注';
 }
 
 function render(){
@@ -204,7 +217,7 @@ function render(){
   d.notice.hidden=!controller.notice;d.notice.textContent=controller.notice;
   const invalidSky=Boolean(skyData&&departure()===null);
   d.skyDate.setAttribute('aria-invalid',String(invalidSky));d.skyTime.setAttribute('aria-invalid',String(invalidSky));d.skyError.hidden=!invalidSky;
-  d.padPreview.disabled=!launchAllowed();
+  d.practiceStages.disabled=d.practiceOrbit.disabled=d.padPreview.disabled=!launchAllowed();
   d.designStatus.textContent=s?.flight?.preview?'示範試飛，保留原設計':'保留火箭設計';
   d.workshopPanel.hidden=!s||phase!=='workshop';d.flightPanel.hidden=!s||phase==='workshop';d.flightDeck.hidden=d.flightReadoutBar.hidden=d.flightPanel.hidden;if(d.flightDeck.hidden){closeWarpMenu();closeBodyMenu();}d.learningNotes.hidden=!s;
   d.toggleFlightControls.hidden=!s?.flight;
@@ -256,7 +269,7 @@ function render(){
 
 
   }
-  renderFlightEvents();renderRecovery();renderScene();renderLunar(currentForecast(s?.flight));directReturnCamera(s?.flight);
+  renderFlightEvents();renderRecovery();renderScene();renderLunar(currentForecast(s?.flight));directReturnCamera(s?.flight);deck.sync();
 }
 
 function renderRecovery(){const f=controller.state?.flight,c=f?.capsule,detached=c?.detached,body=RocketRecovery.selected(f),editable=controller.editable;
@@ -332,7 +345,7 @@ function displayMission(){return Boolean(controller.state?.flight?.upperStage);}
 function renderScene(){
   const s=controller.state,f=selectedFlight(),workshop=controller.editable&&EDIT_PHASE()==='workshop',space=['orbit','plane'].includes(view),other=displayMission()?(f===s.flight?s.flight.upperStage:s.flight):null;d.stage.classList.toggle('is-flight',Boolean(f));d.stage.classList.toggle('is-space',space||Boolean(f&&(f.orbit||O.elements(f.state)).height>70000));d.flightReadouts.hidden=d.telemetry.hidden=!f;d.directionLegend.hidden=!f;d.orbitLegend.hidden=!f||!space||renderLost;d.cameraSurface.hidden=renderLost||!s;d.renderFault.hidden=!renderMessage;d.renderFault.textContent=renderMessage;
   document.querySelectorAll('[data-camera-view]').forEach(b=>{const key=b.dataset.cameraView;b.hidden=key==='factory'&&!workshop;b.disabled=renderLost||(key==='factory'?!workshop:key==='follow'?!f:!scene?.flightReady);b.setAttribute('aria-pressed',String(view===key));});d.scaleNote.textContent=space?'飛船圖示非同比例':workshop?'3D 裝配間':'跟隨鏡頭 · 同比例近景';
-  renderCameraLock(f);
+  renderCameraLock(f);deck?.updateViews();
   d.skyReadout.hidden=!f||!skyData&&!f.lunar;
   if(!d.skyReadout.hidden){const value=new Date(f.lunar?RocketLunar.flightUtc(f):skyStart+s.flight.t*1000).toISOString().slice(0,19).replace('T',' ')+' UTC';if(d.skyUtc.textContent!==value)d.skyUtc.textContent=value;}
   if(f){
@@ -369,6 +382,7 @@ function renderScene(){
         !f?.lunar&&other?.status==='flying'?O.path(other.state):[],f?.lunar,forecast,localMoon);
       lastPaths=performance.now();lastLunarTrailSize=lunarTrail?.length??0;
     }
+    scene.autoFrame=autoView;
     scene.setData({craft:workshop?s.craft:f?.craft||s?.craft||P.emptyCraft(s?.variant||0),flight:f,other,workshop,mission:s?.flight,skyStart,skyData,running:controller.running,live:controller.editable});positionTargets(workshop);
   }
   d.otherOrbitLegend.hidden=!space||!displayMission()||Boolean(f?.lunar);
@@ -421,6 +435,30 @@ function positionTargets(workshop){
   const grip=assembling&&!renderLost?scene.gripRect():null;d.rocketGrip.hidden=!grip;if(grip){for(const key of ['left','top','width','height'])d.rocketGrip.style[key]=grip[key]+'px';}
 }
 
+const deck=installFlightDeck(d,{
+  controller,forecast:currentForecast,command,controls,flightControlAllowed,selectedFlight,currentAngle,fmt,
+  view:()=>view,scene:()=>scene,auto:()=>autoView,
+  restore(){
+    const f=controller.state.flight;
+    if(!f)return;
+    autoView=true;separationCamera=null;returnCamera=null;
+    const l=f.lunar;
+    if(l?.freeReturn&&!l.entry&&!l.manual){
+      returnCamera=!f.capsule.detached||RocketLunar.guidanceLocked(f)?'ascent':
+        l.returning?'earth':f.moon.height<22000000?'moon':'outbound';
+    }
+    const map=returnCamera==='outbound'||returnCamera==='earth'||l?.handoff==='ready'||(!l&&O.safe(f.state)&&!f.controls.lit);
+    setView(map?'orbit':'follow',true,returnCamera==='moon'?'moon':null);
+    directReturnCamera(f);
+  },
+  practice(type){
+    if(!launchAllowed()||!command({type}))return;
+    warp=actualWarp=1;
+    setView(type==='orbit-practice'?'plane':'follow',true);
+    render();
+    toast(type==='orbit-practice'?'已入軌，按「繼續」觀察飛行。':'一級燃料已耗盡，可分離後按「繼續」。');
+  }
+});
 function togglePlay(){if(controller.running)controller.pause();else if(!renderLost)controller.play();}
 function controls(key,value){command({type:'control',key,value});}
 d.padPreview.addEventListener('click',()=>{
@@ -459,6 +497,34 @@ d.pitchDial.addEventListener('pointerup',e=>{if(dialGesture?.id!==e.pointerId)re
 for(const event of ['pointercancel','lostpointercapture'])d.pitchDial.addEventListener(event,cancelDial);
 document.addEventListener('pointerdown',e=>{if(dialGesture&&e.pointerId!==dialGesture.id)cancelDial();},true);
 d.pitchDial.addEventListener('keydown',e=>{if(e.key==='Escape'&&dialGesture){e.preventDefault();cancelDial();return;}if(!flightControlAllowed('angle'))return;const delta={ArrowRight:10,ArrowUp:10,ArrowLeft:-10,ArrowDown:-10,PageUp:10,PageDown:-10}[e.key];if(delta===undefined&&!['Home','End'].includes(e.key))return;e.preventDefault();cancelDial();controls('angle',e.key==='Home'?0:e.key==='End'?350:((delta>0?Math.floor(currentAngle()/10)+1:Math.ceil(currentAngle()/10)-1)*10+360)%360);});
+// A 10% drag on the compact range can be shorter than native touch slop.
+let sliderPointer=null;
+const throttleTarget=()=>[controller.state.flight?.controlled,selectedFlight()?.active,selectedFlight()?.capsule?.detached].join("/");
+function dragThrottle(e){
+  if(!flightControlAllowed('throttle'))return;
+  const r=d.throttleSlider.getBoundingClientRect();
+  const fraction=Math.max(0,Math.min(1,(r.bottom-9-e.clientY)/(r.height-18)));
+  const steps=selectedFlight()?.lunar?.landingMission?100:10;
+  const value=Math.round(fraction*steps)/steps;
+  if(value!==selectedFlight().controls.throttle)controls('throttle',value);
+}
+d.throttleSlider.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='mouse'||!e.isPrimary||!flightControlAllowed('throttle'))return;
+  e.preventDefault();
+  d.throttleSlider.setPointerCapture(e.pointerId);
+  const r=d.throttleSlider.getBoundingClientRect();
+  const thumb=r.bottom-9-selectedFlight().controls.throttle*(r.height-18);
+  sliderPointer={id:e.pointerId,y:e.clientY,drag:Math.abs(thumb-e.clientY)>9,body:throttleTarget()};
+  if(sliderPointer.drag)dragThrottle(e);
+});
+for(const type of ['pointermove','pointerup'])d.throttleSlider.addEventListener(type,e=>{
+  if(sliderPointer?.id!==e.pointerId)return;
+  if(sliderPointer.body!==throttleTarget()){sliderPointer=null;return}
+  sliderPointer.drag||=Math.abs(e.clientY-sliderPointer.y)>=3;
+  if(sliderPointer.drag)dragThrottle(e);
+  if(type==='pointerup')sliderPointer=null;
+});
+d.throttleSlider.addEventListener('lostpointercapture',()=>{sliderPointer=null});
 // Native step=1 keeps values from the fine-adjustment buttons representable.
 d.throttleSlider.addEventListener('input',()=>{if(!flightControlAllowed('throttle'))return;const value=selectedFlight()?.lunar?.landingMission?Number(d.throttleSlider.value):Math.round(Number(d.throttleSlider.value)/10)*10;d.throttleSlider.value=value;d.throttleSlider.style.setProperty('--level',value+'%');controls('throttle',value/100);});
 d.throttleSlider.addEventListener('keydown',e=>{if(!flightControlAllowed('throttle'))return;const direction={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:1,PageDown:-1}[e.key];if(direction===undefined&&!['Home','End'].includes(e.key))return;e.preventDefault();const value=Number(d.throttleSlider.value),next=e.key==='Home'?0:e.key==='End'?100:(direction>0?Math.floor(value/10)+1:Math.ceil(value/10)-1)*10;controls('throttle',Math.max(0,Math.min(100,next))/100);});
@@ -494,7 +560,7 @@ function closeCameraLockMenu(focus=false){
 }
 function renderCameraLock(f){
   const ready=view==='follow'&&followLockReady&&Boolean(f)&&!renderLost,target=ready?scene?.cameraLock:null;
-  const label=ready?'鎖定':'跟隨';
+  const label=target?cameraLockLabels[target]:'近景';
   if(d.cameraFollowLabel.textContent!==label)d.cameraFollowLabel.textContent=label;
   d.cameraLockCaret.hidden=!ready;
   d.cameraFollow.setAttribute('aria-label',target?'已鎖定'+cameraLockLabels[target]:ready?'鎖定天體':'跟隨火箭');
@@ -528,7 +594,7 @@ window.addEventListener('resize',()=>closeCameraLockMenu());window.addEventListe
 d.toggleFlightControls.addEventListener('click',()=>{interaction?.cancel();setControlsCollapsed(!d.controlPanel.hidden);});
 document.querySelectorAll('[data-camera-view]').forEach(b=>b.addEventListener('click',event=>{
   interaction?.cancel();
-  const next=b.dataset.cameraView;
+  const next=b.dataset.cameraView;deck.closeDiagram();
   if(next==='follow'&&view==='follow'&&followLockReady){
     if(!d.cameraLockMenu.hidden){closeCameraLockMenu();return;}
     closeBodyMenu();closeWarpMenu();closeSound();
@@ -551,7 +617,7 @@ fetch(new URL('./assets/sky-ephemeris.json',import.meta.url)).then(response=>{
   d.skyAvailability.textContent='天文資料暫不可用。飛行仍可使用固定光照。';
 });
 try{const {RocketScene}=await import('./scene.js');scene=new RocketScene(d.sceneHost,fault=>{interaction?.cancel();renderLost=fault!=='restored';renderMessage=renderLost?'3D 圖像暫時中斷，飛行已暫停。恢復後請按繼續。':'';controller.pause();render();});scene.setView(view);}catch(_){renderLost=true;renderMessage='3D 圖像或本地材質未能載入。請重新整理頁面再試。';}
-interaction=RocketInteraction.install(d,{allowed:kind=>!renderLost&&Boolean(scene)&&(kind==='camera'?Boolean(controller.state):controller.editable&&(['part','installed'].includes(kind)&&controller.state.phase==='workshop')),select:(part,source)=>{selectedInstalled=null;assemblyWarning();selectedPart=part;assemblyDrag={part,source};if(view!=='factory')setView('factory');assemblyHint('已選'+stageName(part)+'。');render();},label:stageName,pickPart:(x,y,touch)=>scene?.pickPart(x,y,touch),slots:(part,source)=>scene?.slotPoints(part,source)||[],attach,transfer,selectedInstalled:chooseInstalled,missed:()=>{assemblyHint('無法安裝：請對準相容接點；已有引擎或四箱已滿時須先取出零件。');assemblyWarning('無法安裝：位置不合適或已滿，零件已放回原位。');},drag:(part,x,y,snap,source,returning)=>{assemblyDrag=part?{part,source,snap}:null;const invalid=part&&snap===null&&!returning&&x>=0&&y>=0&&x<=d.stage.clientWidth&&y<=d.stage.clientHeight;assemblyWarning(invalid?'無法安裝：請對準相容且未滿的接點。':'',true);const target=part&&snap!==null?scene.slotPoints(part,source)[snap]:null,craft=target?M.change(controller.state,source?{type:'transfer',from:source.stage,to:target.stage,part,ordinal:source.ordinal,at:target.at}:partAction(part,target.stage,target.at)).craft:null;scene?.dragPart(part,x,y,snap,source,craft);if(part)assemblyHint(returning?'可放回元件箱。':snap!==null?'可安裝。':'尚未對準接點。');positionTargets(controller.state?.phase==='workshop');},rotate:(dx,dy,turn)=>{if(scene?.rotate(dx,dy,false,turn))releaseReturnCamera();},zoom:value=>value===undefined?scene.zoom:scene.setZoom(value),canTwist:()=>view==='follow'&&!scene?.cameraLock,canPan:()=>view==='orbit'||view==='plane',transformOrbit:(factor,from,to)=>{const moved=scene?.transformOrbit(factor,from,to);if(moved)releaseReturnCamera();return moved;},resetCamera:()=>setView(view,true,scene?.cameraLock),preview:(x,y,label)=>{const r=d.stage.getBoundingClientRect(),width=parseFloat(getComputedStyle(d.touchPreview).width)||144;if(d.touchPreview.hidden||((parseFloat(d.touchPreview.style.left)||0)<x&&x<(parseFloat(d.touchPreview.style.left)||0)+width))d.touchPreview.style.left=(x>r.width/2?12:r.width-width-12)+'px';d.touchPreview.style.right='auto';d.touchPreview.hidden=false;d.previewLabel.textContent=label;scene?.magnify(d.previewCanvas,x,y);},end:()=>{assemblyDrag=null;renderScene();}});
+interaction=RocketInteraction.install(d,{allowed:kind=>!renderLost&&Boolean(scene)&&(kind==='camera'?Boolean(controller.state):controller.editable&&(['part','installed'].includes(kind)&&controller.state.phase==='workshop')),select:(part,source)=>{selectedInstalled=null;assemblyWarning();selectedPart=part;assemblyDrag={part,source};if(view!=='factory')setView('factory');assemblyHint('已選'+stageName(part)+'。');render();},label:stageName,pickPart:(x,y,touch)=>scene?.pickPart(x,y,touch),slots:(part,source)=>scene?.slotPoints(part,source)||[],attach,transfer,selectedInstalled:chooseInstalled,missed:()=>{assemblyHint('無法安裝：請對準相容接點；已有引擎或四箱已滿時須先取出零件。');assemblyWarning('無法安裝：位置不合適或已滿，零件已放回原位。');},drag:(part,x,y,snap,source,returning)=>{assemblyDrag=part?{part,source,snap}:null;const invalid=part&&snap===null&&!returning&&x>=0&&y>=0&&x<=d.stage.clientWidth&&y<=d.stage.clientHeight;assemblyWarning(invalid?'無法安裝：請對準相容且未滿的接點。':'',true);const target=part&&snap!==null?scene.slotPoints(part,source)[snap]:null,craft=target?M.change(controller.state,source?{type:'transfer',from:source.stage,to:target.stage,part,ordinal:source.ordinal,at:target.at}:partAction(part,target.stage,target.at)).craft:null;scene?.dragPart(part,x,y,snap,source,craft);if(part)assemblyHint(returning?'可放回元件箱。':snap!==null?'可安裝。':'尚未對準接點。');positionTargets(controller.state?.phase==='workshop');},rotate:(dx,dy,turn)=>{if(scene?.rotate(dx,dy,false,turn))releaseReturnCamera();},zoom:value=>{if(value===undefined)return scene.zoom;releaseReturnCamera();return scene.setZoom(value)},canTwist:()=>view==='follow'&&!scene?.cameraLock,canPan:()=>view==='orbit'||view==='plane',transformOrbit:(factor,from,to)=>{const moved=scene?.transformOrbit(factor,from,to);if(moved)releaseReturnCamera();return moved;},resetCamera:()=>setView(view,true,scene?.cameraLock),preview:(x,y,label)=>{const r=d.stage.getBoundingClientRect(),width=parseFloat(getComputedStyle(d.touchPreview).width)||144;if(d.touchPreview.hidden||((parseFloat(d.touchPreview.style.left)||0)<x&&x<(parseFloat(d.touchPreview.style.left)||0)+width))d.touchPreview.style.left=(x>r.width/2?12:r.width-width-12)+'px';d.touchPreview.style.right='auto';d.touchPreview.hidden=false;d.previewLabel.textContent=label;scene?.magnify(d.previewCanvas,x,y);},end:()=>{assemblyDrag=null;renderScene();}});
 // Read the control after scene construction in case the browser restores its value.
 const updateGraphicsQuality=()=>scene?.setHighQuality(d.graphicsQuality.value==='high');
 d.graphicsQuality.addEventListener('change',updateGraphicsQuality);

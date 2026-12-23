@@ -428,6 +428,25 @@ for(const hover of [false,true]){
   console.log('Lunar landing',JSON.stringify({handoffTime,hover,held,fuel,touchdown}));
 }
 const verifiedOrbit=launchLander(580).controller.state;
+// Interrupt an actual low descent, exercise a reversible throttle trim, then finish.
+{
+  const c=new Controller();c.lunarTable=table;
+  assert(c.command({type:'lunar-orbit-start'}));
+  assert(!c.command({type:'moon-resume'}));
+  assert(c.command({type:'moon-auto-land'}));c.play();
+  const f=c.state.flight;
+  for(let i=0;i<24000&&f.moon.surface.height>150;i++)c.tick(f.lunar.auto.phase==='coast'?25:.3,200);
+  assert(f.moon.surface.height>145&&f.moon.surface.height<=150);
+  const before=structuredClone([f.eci,f.t,f.capsule.fuel,f.controls.throttle,f.controls.lit]);
+  assert(c.command({type:'moon-interrupt'}));c.pause();
+  assert.deepEqual([f.eci,f.t,f.capsule.fuel,f.controls.throttle,f.controls.lit],before);
+  assert(c.command({type:'control',key:'throttle',value:.15}));
+  assert(c.command({type:'moon-resume'}));
+  assert.deepEqual([f.eci,f.t,f.capsule.fuel],before.slice(0,3));
+  c.play();
+  for(let i=0;c.running&&i<2000;i++)c.tick(.1,200);
+  assert.equal(f.lunar.outcome,'moon-landed');
+}
 const landingCoverage=new Set();
 for(const wait of [0,600,1200,1800,2400,3000,3600,4200,4800,5400,6000,6600,7100,12000,84000]){
   const controller=new Controller();

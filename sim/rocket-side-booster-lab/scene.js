@@ -689,7 +689,10 @@ export class RocketScene{
       }
       const size=this.rocket.userData.partBounds.getSize(new THREE.Vector3()),width=Math.max(size.x,size.z,f.capsule?.detached&&this.lastChutePhase!=='stowed'?14:0);
       if(this.cameraLock)rocketRadius=size.length()*.0005;
-      const framing=.001/(2*Math.tan(Math.PI/9)*.36),goal=Math.max(.025,displayHeight*framing,width*framing/this.camera.aspect);
+      // Leave room for the departing stage, then ease back to the active craft.
+      const tail=this.autoFrame&&!this.cameraLock?Math.min(1,Math.max(0,((this.data.mission?.separationUntil||f.separationUntil||0)-f.t)/2)):0;
+      const framing=.001/(2*Math.tan(Math.PI/9)*.36);
+      const goal=Math.max(.025,displayHeight*framing,width*framing/this.camera.aspect)*(1+tail*.7);
       if(!this.followFrame||this.followFrame.aspect!==this.camera.aspect)this.followFrame={distance:goal,goal,aspect:this.camera.aspect};
       this.followFrame.goal=goal;distance=this.followFrame.distance;
       this.rocket.scale.setScalar(.001);this.rocket.position.set(0,0,0);this.rocket.rotation.z=theta-f.attitude;
