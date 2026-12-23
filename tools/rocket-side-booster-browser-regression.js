@@ -1909,8 +1909,11 @@ async function lunarLanding(base,label){
     assert(await call(`return !d.getElementById('lunarTakeover').hidden&&app.diagnostics().view==='orbit';`));
     await shot(label+'-lunar-direct-orbit-landscape');
     await viewport(width,height);
+    // Wait for the portrait compositor to accept input at the new button position.
+    await H.evaluate(cdp,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
   }
   await click('#returnWorkshop',mobile);
+  await wait(()=>call('return app.getState().phase==="workshop"&&!app.getState().flight;'),'return from direct lunar orbit');
   assert.deepEqual(await call('return app.getState().craft;'),design);
   await call(`const c=app.controller,render=c.render;
     d.getElementById('lunarLandingLaunch').addEventListener('click',e=>{window.launchTrusted=e.isTrusted;});

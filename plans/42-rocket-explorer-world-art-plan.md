@@ -12,6 +12,8 @@
 - 手機畫面更新先推進特效再繪製，鏡頭與發射臂同時移動的測例單獨更新繪製一次，交由主迴圈統一處理時不另繪。五種視窗的本機 Sites 封裝測試均通過。17 項火箭 Node 測試、測試登記檢查通過。驗證來自本機 Chrome 和模型測試，未量度實體手機幀率。
 - 圖片和報告保留在 `output/playwright/rocket-side-booster-lab/`，包括 `lunar-review-compare.png`（上舊下新）、`ocean-remote-compare.png`（左舊右新）、`world-report.json`、`descent-verified.json` 和 `ocean-verified.json`。提交後選測預覽見 `output/reports/rocket-review-selection.log`。
 
+原有[私人預覽](https://simlab-meadow-launch.ieyp.chatgpt.site)已部署成功。原始碼瀏覽器測試分段通過組裝、佈局、控制、飛行、返航、特效、地表、接地、手動及自動登月。首次長測在轉回直屏後立即點按返廠，仍停留在環月畫面。測試改為等候轉屏繪製並確認返廠，單獨重跑 `lunar-landing source`，通過任務重開、正常着陸、硬着陸和撞擊測例。前段記錄見 `rocket-review-through-manual.json`，登月重跑見 `explorer-report.json`。
+
 ## 海面及太空艙濺落（2026-12-22，歷史版本）
 
 [私人 Sites](https://simlab-meadow-launch.ieyp.chatgpt.site) 來源 `066062b5`，48 個檔案共 6,713,403 bytes。保留原本組裝入口和私人權限。
