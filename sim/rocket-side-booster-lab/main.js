@@ -3,15 +3,6 @@ import {installLunarControls} from './lunar-controls.js';
 const P=window.RocketParts,M=window.RocketModel,O=window.RocketOrbit,Sky=window.RocketSky;
 const d=Object.fromEntries([...document.querySelectorAll('[id]')].map(e=>[e.id,e])),fmt=(n,digits=1)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits}):'—';
 const sound=new RocketAudio.Sound();
-function fitOrbitReadouts(){
-  if(d.flightReadoutBar.hidden)return;
-  for(const value of [d.periapsisValue,d.apoapsisValue,d.timeValue]){
-    const width=value.getBoundingClientRect().width,key=value.textContent+'|'+width;if(!width||value.dataset.fit===key)continue;
-    const style=getComputedStyle(value),size=parseFloat(style.fontSize),base=Number(value.dataset.baseSize||size),range=document.createRange();range.selectNodeContents(value);const natural=range.getBoundingClientRect().width;if(!natural)continue;
-    value.dataset.baseSize=base;value.dataset.fit=key;const fit=Math.min(base,size*width/natural),font=(fit===base?base:Math.max(1,Math.floor(fit*100)/100-.1))+'px';if(style.fontSize!==font)value.style.fontSize=font;
-  }
-}
-const readoutResize=new ResizeObserver(fitOrbitReadouts);for(const value of [d.periapsisValue,d.apoapsisValue,d.timeValue])readoutResize.observe(value);
 // Safari browser chrome can reduce the visible area without changing CSS viewport units.
 let viewportWidth,viewportHeight;
 function fitViewport(){const viewport=window.visualViewport,layoutChanged=viewportWidth!==innerWidth||viewportHeight!==innerHeight;if(viewport&&Math.abs(viewport.scale-1)>.01&&!layoutChanged)return;const full=document.fullscreenElement||document.webkitFullscreenElement,height=full?innerHeight:Math.min(innerHeight,viewport?.height||innerHeight);if(Number.isFinite(height)&&height>0){d.app.style.height=height+'px';viewportWidth=innerWidth;viewportHeight=innerHeight;}}
@@ -80,11 +71,22 @@ async function prepareFlight(){
   }
 }
 d.retryFlightPreparation.addEventListener('click',prepareFlight);
-function toast(message){d.toast.textContent=message;d.toast.hidden=false;}
+let toastTimer;
+function clearToast(){
+  clearTimeout(toastTimer);
+  d.toast.hidden=true;
+}
+function toast(message){
+  clearToast();
+  d.toast.textContent=message;
+  d.toast.hidden=false;
+  toastTimer=setTimeout(clearToast,3000);
+}
 function command(action,options){
   selectedInstalled=null;interaction?.cancel();
   const before=controller.state;
   if(!controller.command(action,options))return false;
+  clearToast();
   if(!separationTypes.has(action.type))sound.action(action,before,controller.state);
   if(action.type==='capsule-separate')lastPaths=-Infinity;
   if(action.type==='moon-takeover'||action.type==='moon-interrupt'||action.type==='manual'){
@@ -184,7 +186,7 @@ function updateNavigationMarkers(){
     label.hidden=!point?.visible||i===0&&Boolean(controller.state?.flight?.lunar?.moonTrail);
     if(!label.hidden){
       const x=Math.max(54,Math.min(d.stage.clientWidth-54,point.x));
-      label.dataset.above=String(point.y>d.stage.clientHeight-175);
+      label.dataset.above=String(point.y>d.stage.clientHeight-60);
       label.style.setProperty('--label-tick',point.x-x+'px');
       place(label,{x,y:point.y});
     }
@@ -205,10 +207,12 @@ function setControlsCollapsed(collapsed){
   d.app.classList.toggle('controls-collapsed',collapsed);
   if(!collapsed)d.controlPanel.scrollTop=0;
   d.controlPanel.hidden=collapsed;
-  if(collapsed)d.missionActions.append(d.igniteButton);
-  else d.exactButton.before(d.igniteButton);
+  d.dataButton.hidden=collapsed||!controller.state?.flight;
+
   d.toggleFlightControls.setAttribute('aria-expanded',String(!collapsed));
-  d.toggleFlightControls.textContent=collapsed?'顯示控制':'專注';
+  d.toggleFlightControls.textContent=collapsed?'顯示操控':'專注模式';
+  if(collapsed)d.flightDeck.append(d.toggleFlightControls);
+  else d.openReadings.after(d.toggleFlightControls);
 }
 
 function render(){
@@ -387,7 +391,6 @@ function renderScene(){
   }
   d.otherOrbitLegend.hidden=!space||!displayMission()||Boolean(f?.lunar);
   d.orbitLegend.querySelector(".predicted").parentElement.hidden=Boolean(f?.lunar&&!forecast);d.otherOrbitLegend.lastChild.textContent=f?.capsule?.detached?'二級軌道':'太空艙軌道';
-  fitOrbitReadouts();
   syncSound();
   // Resizes and camera gestures redraw the scene without rerendering the mission panel.
   // Keep the Earth-only parachute, heat and separation text out of lunar missions.
@@ -437,6 +440,8 @@ function positionTargets(workshop){
 
 const deck=installFlightDeck(d,{
   controller,forecast:currentForecast,command,controls,flightControlAllowed,selectedFlight,currentAngle,fmt,
+  dismissMenus(){closeSound();closeBodyMenu();closeWarpMenu()},
+  closeLocks:closeCameraLockMenu,expand:()=>setControlsCollapsed(false),
   view:()=>view,scene:()=>scene,auto:()=>autoView,
   restore(){
     const f=controller.state.flight;
@@ -459,7 +464,7 @@ const deck=installFlightDeck(d,{
     toast(type==='orbit-practice'?'已入軌，按「繼續」觀察飛行。':'一級燃料已耗盡，可分離後按「繼續」。');
   }
 });
-function togglePlay(){if(controller.running)controller.pause();else if(!renderLost)controller.play();}
+function togglePlay(){clearToast();if(controller.running)controller.pause();else if(!renderLost)controller.play();}
 function controls(key,value){command({type:'control',key,value});}
 d.padPreview.addEventListener('click',()=>{
   if(!launchAllowed())return;
@@ -496,16 +501,15 @@ d.pitchDial.addEventListener('pointermove',e=>{if(dialGesture?.id!==e.pointerId)
 d.pitchDial.addEventListener('pointerup',e=>{if(dialGesture?.id!==e.pointerId)return;const angle=dialPoint(e)??dialGesture.angle,allowed=flightControlAllowed('angle');cancelDial();if(allowed)controls('angle',angle);});
 for(const event of ['pointercancel','lostpointercapture'])d.pitchDial.addEventListener(event,cancelDial);
 document.addEventListener('pointerdown',e=>{if(dialGesture&&e.pointerId!==dialGesture.id)cancelDial();},true);
-d.pitchDial.addEventListener('keydown',e=>{if(e.key==='Escape'&&dialGesture){e.preventDefault();cancelDial();return;}if(!flightControlAllowed('angle'))return;const delta={ArrowRight:10,ArrowUp:10,ArrowLeft:-10,ArrowDown:-10,PageUp:10,PageDown:-10}[e.key];if(delta===undefined&&!['Home','End'].includes(e.key))return;e.preventDefault();cancelDial();controls('angle',e.key==='Home'?0:e.key==='End'?350:((delta>0?Math.floor(currentAngle()/10)+1:Math.ceil(currentAngle()/10)-1)*10+360)%360);});
+d.pitchDial.addEventListener('keydown',e=>{if(e.key==='Escape'&&dialGesture){e.preventDefault();cancelDial();return;}if(!flightControlAllowed('angle'))return;const delta={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:10,PageDown:-10}[e.key];if(delta===undefined&&!['Home','End'].includes(e.key))return;e.preventDefault();cancelDial();controls('angle',e.key==='Home'?0:e.key==='End'?359:(Math.round(currentAngle())+delta+360)%360);});
 // A 10% drag on the compact range can be shorter than native touch slop.
 let sliderPointer=null;
 const throttleTarget=()=>[controller.state.flight?.controlled,selectedFlight()?.active,selectedFlight()?.capsule?.detached].join("/");
 function dragThrottle(e){
   if(!flightControlAllowed('throttle'))return;
   const r=d.throttleSlider.getBoundingClientRect();
-  const fraction=Math.max(0,Math.min(1,(r.bottom-9-e.clientY)/(r.height-18)));
-  const steps=selectedFlight()?.lunar?.landingMission?100:10;
-  const value=Math.round(fraction*steps)/steps;
+  const fraction=Math.max(0,Math.min(1,(e.clientX-r.left-10)/(r.width-20)));
+  const value=Math.round(fraction*100)/100;
   if(value!==selectedFlight().controls.throttle)controls('throttle',value);
 }
 d.throttleSlider.addEventListener('pointerdown',e=>{
@@ -513,21 +517,23 @@ d.throttleSlider.addEventListener('pointerdown',e=>{
   e.preventDefault();
   d.throttleSlider.setPointerCapture(e.pointerId);
   const r=d.throttleSlider.getBoundingClientRect();
-  const thumb=r.bottom-9-selectedFlight().controls.throttle*(r.height-18);
-  sliderPointer={id:e.pointerId,y:e.clientY,drag:Math.abs(thumb-e.clientY)>9,body:throttleTarget()};
+  const thumb=r.left+10+selectedFlight().controls.throttle*(r.width-20);
+  sliderPointer={id:e.pointerId,x:e.clientX,drag:Math.abs(thumb-e.clientX)>10,body:throttleTarget()};
   if(sliderPointer.drag)dragThrottle(e);
 });
 for(const type of ['pointermove','pointerup'])d.throttleSlider.addEventListener(type,e=>{
   if(sliderPointer?.id!==e.pointerId)return;
   if(sliderPointer.body!==throttleTarget()){sliderPointer=null;return}
-  sliderPointer.drag||=Math.abs(e.clientY-sliderPointer.y)>=3;
+  sliderPointer.drag||=Math.abs(e.clientX-sliderPointer.x)>=3;
   if(sliderPointer.drag)dragThrottle(e);
   if(type==='pointerup')sliderPointer=null;
 });
 d.throttleSlider.addEventListener('lostpointercapture',()=>{sliderPointer=null});
-// Native step=1 keeps values from the fine-adjustment buttons representable.
-d.throttleSlider.addEventListener('input',()=>{if(!flightControlAllowed('throttle'))return;const value=selectedFlight()?.lunar?.landingMission?Number(d.throttleSlider.value):Math.round(Number(d.throttleSlider.value)/10)*10;d.throttleSlider.value=value;d.throttleSlider.style.setProperty('--level',value+'%');controls('throttle',value/100);});
-d.throttleSlider.addEventListener('keydown',e=>{if(!flightControlAllowed('throttle'))return;const direction={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:1,PageDown:-1}[e.key];if(direction===undefined&&!['Home','End'].includes(e.key))return;e.preventDefault();const value=Number(d.throttleSlider.value),next=e.key==='Home'?0:e.key==='End'?100:(direction>0?Math.floor(value/10)+1:Math.ceil(value/10)-1)*10;controls('throttle',Math.max(0,Math.min(100,next))/100);});
+// The horizontal throttle range and its fine controls share a single 1% scale.
+d.throttleSlider.addEventListener('input',()=>{
+  if(flightControlAllowed('throttle'))controls('throttle',Number(d.throttleSlider.value)/100);
+});
+d.throttleSlider.addEventListener('keydown',e=>{if(!flightControlAllowed('throttle'))return;const direction={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:1,PageDown:-1}[e.key];if(direction===undefined&&!['Home','End'].includes(e.key))return;e.preventDefault();const value=Number(d.throttleSlider.value),next=e.key==='Home'?0:e.key==='End'?100:value+direction*(e.key.startsWith('Page')?10:1);controls('throttle',Math.max(0,Math.min(100,next))/100);});
 for(const event of ['blur','pagehide'])window.addEventListener(event,cancelDial);d.controlPanel.addEventListener('scroll',cancelDial,{passive:true});document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelDial();});
 document.querySelectorAll('[data-throttle]').forEach(b=>b.addEventListener('click',()=>{if(flightControlAllowed('throttle'))controls('throttle',Math.max(0,Math.min(1,Math.round(RocketRecovery.selected(controller.state.flight).controls.throttle*100+Number(b.dataset.throttle))/100)));}));
 document.querySelectorAll('[data-pitch]').forEach(b=>b.addEventListener('click',()=>{if(flightControlAllowed('angle'))controls('angle',(currentAngle()+Number(b.dataset.pitch)+360)%360);}));
@@ -594,8 +600,9 @@ window.addEventListener('resize',()=>closeCameraLockMenu());window.addEventListe
 d.toggleFlightControls.addEventListener('click',()=>{interaction?.cancel();setControlsCollapsed(!d.controlPanel.hidden);});
 document.querySelectorAll('[data-camera-view]').forEach(b=>b.addEventListener('click',event=>{
   interaction?.cancel();
-  const next=b.dataset.cameraView;deck.closeDiagram();
-  if(next==='follow'&&view==='follow'&&followLockReady){
+  const next=b.dataset.cameraView;
+  const wasDiagram=!d.missionOverlay.hidden;deck.closeDiagram();
+  if(!wasDiagram&&next==='follow'&&view==='follow'&&followLockReady){
     if(!d.cameraLockMenu.hidden){closeCameraLockMenu();return;}
     closeBodyMenu();closeWarpMenu();closeSound();
     d.cameraLockMenu.hidden=false;d.cameraFollow.setAttribute('aria-expanded','true');

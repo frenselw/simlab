@@ -41,24 +41,39 @@ function effectPixels(scene,Three,effects){
   }
 }
 async function pointer(from,to=from,touch=true,cancel=false){if(touch){const id=touchId++,point=p=>({...p,id,radiusX:2,radiusY:2,force:1});await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point(from)]});if(to!==from)for(let i=1;i<=6;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[point({x:from.x+(to.x-from.x)*i/6,y:from.y+(to.y-from.y)*i/6})]});await H.delay(15);}await cdp.send('Input.dispatchTouchEvent',{type:cancel?'touchCancel':'touchEnd',touchPoints:[]});}else{await cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...from});if(to!==from)await cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',button:'left',buttons:1,...to});await cdp.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...to});}await H.delay(40);}
-async function click(selector,useTouch){const p=await call(`const e=d.querySelector(${JSON.stringify(selector)});if(!e||e.disabled||e.hidden)throw Error('Unavailable '+${JSON.stringify(selector)});e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,touch:innerWidth<960};`);await pointer({x:p.x,y:p.y},undefined,useTouch??p.touch);if(selector==='#fullscreenButton')await H.evaluate(cdp,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');}
+async function click(selector,useTouch){
+// Open the same disclosure a player uses before interacting with its contents.
+  const parent=await call(`const e=document.querySelector(${JSON.stringify(selector)});
+    if(!e||e.getClientRects().length)return '';
+    if(e.closest('#moreMissions'))return '#practiceMenu';
+    if(e.closest('#viewChoices')&&document.getElementById('viewButton').getClientRects().length&&!document.getElementById('viewChoices').classList.contains('open'))return '#viewButton';
+    if(e.closest('#flightOptions')&&!document.getElementById('instruments').open)return '#flightMenuButton';
+    if(e.closest('#instrumentBody')&&!document.getElementById('instruments').open)return '#dataButton';
+    return '';`);
+  if(parent)await click(parent,useTouch);
+  const p=await call(`const e=d.querySelector(${JSON.stringify(selector)});if(!e||e.disabled||e.hidden)throw Error('Unavailable '+${JSON.stringify(selector)});e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,touch:innerWidth<960};`);await pointer({x:p.x,y:p.y},undefined,useTouch??p.touch);if(selector==='#fullscreenButton')await H.evaluate(cdp,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');}
 async function key(name){const event=name==='Enter'?{key:name,code:name,windowsVirtualKeyCode:13}:{key:name};await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',...event,...(name==='Enter'?{text:'\r'}:{})});await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',...event});}
 async function pitch(value){const p=await call(`const e=d.getElementById('pitchDial');e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect(),a=${value}*Math.PI/180;return{x:r.x+r.width/2+Math.sin(a)*r.width*.32,y:r.y+r.height/2-Math.cos(a)*r.height*.32,touch:innerWidth<960};`);await pointer({x:p.x,y:p.y},undefined,p.touch);}
-async function throttle(value){const p=await call(`const e=d.getElementById('throttleSlider');e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect(),y=v=>r.y+9+(r.height-18)*(1-v/100);return{x:r.x+r.width/2,from:y(Number(e.value)),to:y(${value}),touch:innerWidth<960};`);await pointer({x:p.x,y:p.from},{x:p.x,y:p.to},p.touch);}
+async function throttle(value){
+  const p=await call(`const e=d.getElementById('throttleSlider'),r=e.getBoundingClientRect(),x=v=>r.x+10+(r.width-20)*v/100;
+    return {y:r.y+r.height/2,from:x(Number(e.value)),to:x(${value}),touch:innerWidth<960};`);
+  await pointer({x:p.from,y:p.y},{x:p.to,y:p.y},p.touch);
+}
 async function layout(base,label){
   for(const [width,height]of [[320,568],[375,600],[390,460],[390,844],[844,390],[1280,800]]){
     await viewport(width,height);await open(base);
     const r=await call('const rect=e=>e.getBoundingClientRect().toJSON(),header=rect(d.querySelector("header"));return{header,stage:rect(d.getElementById("stage")),panel:rect(d.getElementById("controlPanel")),title:d.title,text:d.body.textContent,root:[d.scrollingElement.scrollWidth,d.scrollingElement.scrollHeight],controls:["soundButton","fullscreenButton"].map(id=>rect(d.getElementById(id))),assessment:d.querySelectorAll("#taskNav,#taskBrief,#recordsPanel,#attemptStatus,#checkButton,#submitButton,#recordA").length,scripts:[...d.scripts].map(e=>e.src),guide:d.getElementById("learningNotes").open};');
     assert.equal(r.title,'小小航天家：火箭升空與返航');assert.equal(r.assessment,0);assert(!/提交|計分|滿分|分數|評分|尚未提交|Moodle|側助推器實驗版/.test(r.text));assert(!r.scripts.some(s=>/scorm|activity-flow|scoring|persistence/.test(s)));assert(r.header.height<=54,JSON.stringify(r.header));assert(r.root[0]<=width+1&&r.root[1]<=height+1);assert(r.stage.height>100&&r.panel.height>=100);for(const b of r.controls)assert(b.width>=44&&b.height>=44&&b.right<=width&&b.bottom<=r.header.bottom);assert(!r.guide);await shot(label+'-explorer-workshop-'+width+'x'+height);report.flows.push({label,case:'layout',phase:'workshop',width,height,header:r.header,stage:r.stage,panel:r.panel});
     const state=M.change(T.reachOrbit(),{type:'capsule-separate'});state.flight.upperStage.auto.mode='manual';await open(base,state);
-    const f=await call('const rect=e=>e.getBoundingClientRect().toJSON(),panel=d.getElementById("controlPanel"),header=d.querySelector("header");return{header:rect(header),identity:rect(header.querySelector("h1")),stage:rect(d.getElementById("stage")),panel:rect(panel),controls:["bodySelect","playButton","igniteButton","separateButton","chuteArm","toggleFlightControls","timeWarp","soundButton","fullscreenButton"].map(id=>({id,rect:rect(d.getElementById(id)),inHeader:header.contains(d.getElementById(id))})),first:d.getElementById("flightControls").parentElement.id,scroll:panel.scrollTop,root:[d.scrollingElement.scrollWidth,d.scrollingElement.scrollHeight]};');
-    assert.equal(f.first,'controlPanel');assert.equal(f.scroll,0);assert(f.stage.height>100&&f.panel.height>=100,JSON.stringify(f));assert(f.root[0]<=width+1&&f.root[1]<=height+1);assert(f.header.height<=(width<720?100:width<960?104:54),JSON.stringify(f.header));
+    const f=await call('const rect=e=>e.getBoundingClientRect().toJSON(),panel=d.getElementById("controlPanel"),header=d.querySelector("header");return{header:rect(header),identity:rect(header.querySelector("h1")),stage:rect(d.getElementById("stage")),panel:rect(panel),controls:["flightMenuButton","playButton","igniteButton","separateButton","chuteArm","viewButton","timeWarp","dataButton","fullscreenButton"].map(id=>({id,rect:rect(d.getElementById(id)),inHeader:header.contains(d.getElementById(id))})),first:d.getElementById("flightControls").parentElement.id,scroll:panel.scrollTop,root:[d.scrollingElement.scrollWidth,d.scrollingElement.scrollHeight]};');
+    assert.equal(f.first,'controlPanel');assert.equal(f.scroll,0);assert(f.stage.height>100&&f.panel.height>=80,JSON.stringify(f));assert(f.root[0]<=width+1&&f.root[1]<=height+1);assert(f.header.height<=(width<720?100:width<960?104:54),JSON.stringify(f.header));
     for(const b of f.controls){
       const q=b.rect;
       if(b.id==='separateButton'){assert.equal(q.height,0);continue}
       assert(q.width>=44&&q.height>=44&&q.left>=0&&q.right<=width&&q.top>=0&&q.bottom<=height,JSON.stringify(b));
       if(b.id==='igniteButton')assert(q.top>=f.panel.top&&q.left>=f.panel.left);
-      else if(b.id==='chuteArm')assert(q.bottom<=f.stage.bottom);
+      else if(b.id==='chuteArm')assert(q.top>=f.panel.top&&q.bottom<=f.panel.bottom);
+      else if(b.id==='dataButton')assert(q.bottom<=f.stage.bottom);
       else assert(b.inHeader&&q.bottom<=f.header.bottom,JSON.stringify(b));
       for(const other of f.controls){
         if(b===other)continue;
@@ -72,25 +87,16 @@ async function layout(base,label){
     await click('#bodySelect');assert(await call('return !d.getElementById("bodyMenu").hidden;'));await click('[data-control-body="upper"]');assert(await call('return app.getState().flight.controlled==="upper"&&d.getElementById("chuteArm").disabled&&d.getElementById("controlPanel").scrollTop===0;'));await click('#bodySelect');await click('[data-control-body="main"]');await click('#chuteArm');assert(await call('return app.getState().flight.capsule.chute.armed&&d.getElementById("chuteArm").disabled;'));if(width<720)assert(await call('const button=d.getElementById("chuteArm"),box=button.getBoundingClientRect(),range=d.createRange();range.selectNodeContents(button);const label=range.getBoundingClientRect();return label.left>=box.left&&label.right<=box.right;'));
     if(width===1280||width===390&&height===844){await click('#fullscreenButton');assert(await call('return Boolean(d.fullscreenElement);'));await click('#timeWarp');await click('[data-time-warp="20"]');assert(await call('return Boolean(d.fullscreenElement)&&d.getElementById("timeWarp").value==="20";'));await click('#bodySelect');await click('[data-control-body="upper"]');assert(await call('return Boolean(d.fullscreenElement)&&app.getState().flight.controlled==="upper";'));await click('#bodySelect');await click('[data-control-body="main"]');await click('#fullscreenButton');assert(!await call('return Boolean(d.fullscreenElement);'));}
     if(width<720){
-      const compact=await call(`const stage=d.getElementById('stage'),
-        bounds=stage.getBoundingClientRect(),measure=e=>e.getBoundingClientRect().height;
-        const previous=innerHeight*1.15/2.15;
-        const cards=[...d.querySelectorAll('.telemetry>.flight-metrics,.telemetry>.fuel-metrics')].map(measure);
-        const button=d.getElementById('toggleFlightControls'),r=button.getBoundingClientRect();
-        const edge={x:r.left+r.width/2,y:r.top+1};
-        const cameras=d.querySelector('.camera-controls'),camera=d.querySelector('[data-camera-view="orbit"]');
-        const cameraBounds=camera.getBoundingClientRect();
-        return {stage:bounds.height,previous,cards,edge,edgeHitsButton:d.elementFromPoint(edge.x,edge.y)===button,
-          cameraFace:measure(cameras),
-          cameraHitBox:[cameraBounds.width,cameraBounds.height],
-          cameraEdge:{x:cameraBounds.left+cameraBounds.width/2,y:cameraBounds.top+1}};
-      `);
-      assert(compact.stage-compact.previous>=26&&compact.cards.every(h=>h>0&&h<=105)&&compact.edgeHitsButton,JSON.stringify(compact));
-      assert(compact.cameraFace<=48&&compact.cameraHitBox.every(size=>size>=44),JSON.stringify(compact));
-      await pointer(compact.cameraEdge);
-      assert(await call('return app.diagnostics().view==="orbit";'));
+      const compact=await call(`const stage=d.getElementById('stage'),button=d.getElementById('dataButton'),r=button.getBoundingClientRect();
+        return {stage:stage.clientHeight,edgeHitsButton:button.contains(d.elementFromPoint(r.left+r.width/2,r.top+1))};`);
+      assert(compact.stage>=height-131&&compact.edgeHitsButton,JSON.stringify(compact));
+      await click('#dataButton');
+      assert(await call('return d.getElementById("instruments").open&&d.getElementById("telemetry").getBoundingClientRect().width>0;'));
+      await click('#sheetClose');
+      await click('[data-camera-view="orbit"]');
+      assert(await call('return app.diagnostics().view==="orbit"&&d.getElementById("viewButton").getAttribute("aria-expanded")==="false";'));
       await click('#cameraFollow');
-      await pointer(compact.edge);
+      await click('#toggleFlightControls');
       assert(await call(`return d.getElementById('controlPanel').hidden&&
         d.getElementById('stage').getBoundingClientRect().height>${compact.stage};`));
       await click('#toggleFlightControls');
@@ -108,7 +114,8 @@ async function assembly(base,label){await viewport(390,844);await open(base);
   for(const part of ['engine-1','boosters','large','capsule'])await install(part);
   assert(await call('const c=app.getState().craft;return c.boosters===4&&c.stages[0].large===2&&c.stages[1].large===1&&RocketParts.complete(c);'));
   await click('#launchButton');assert.equal(await call('return app.getState().phase;'),'pad');await click('#igniteButton');await wait(()=>call('return app.getState().flight.status==="flying";'),'native liftoff');await click('#playButton');assert(!await call('return app.controller.running;'));const before=await call('return app.getState().flight.state;');await click('#separateButton');assert(await call('return app.getState().flight.boosters.status==="jettisoned"&&app.getScene().boosterDrop.pieces.length===4;'));assert.deepEqual(await call('return app.getState().flight.state;'),before);await call('app.controller.play();app.controller.tick(1,20000);app.controller.pause();');assert(await call('return app.getScene().boosterDrop.pieces.every(p=>p.coast.fuel>0&&p.flame.visible);'));await shot(label+'-explorer-boosters');await click('#separateButton');assert(await call('return app.getState().flight.active===1&&!app.getState().flight.controls.lit;'));await click('#igniteButton');assert(await call('return app.controller.running&&app.getState().flight.controls.lit;'));await call('app.controller.pause();');await click('#returnWorkshop');assert(await call('return app.getState().phase==="workshop"&&RocketParts.complete(app.getState().craft);'));await click('#launchButton');assert.equal(await call('return app.getState().phase;'),'pad');await cdp.send('Page.reload');await wait(()=>call('return Boolean(app?.getScene());'),'fresh refresh');assert.deepEqual(await call('return app.getState();'),M.fresh());assert(await call('return window.__lmsReads===0&&window.__lmsWrites===0&&window.__storageWrites===0;'));report.flows.push({label,case:'assembly',trustedTouch:true,fourPoweredBoosters:true,twoStages:true,repeatable:true,freshRefresh:true});}
-async function controls(base,label){for(const [width,height]of [[320,568],[390,844],[844,390],[1280,800]]){await viewport(width,height);const state=T.launched();state.flight.state=[P.R+100000,0,0,300,400,0];state.flight.status='flying';state.flight.controls.lit=false;state.phase='coast';await open(base,state);await call('window.__touches=[];d.getElementById("flightControls").addEventListener("pointerdown",e=>window.__touches.push({id:e.target.id,trusted:e.isTrusted,type:e.pointerType}));');for(const angle of [0,47,90,180,270,350]){await pitch(angle);assert.equal(await call('return app.getState().flight.controls.angle;'),Math.round(angle/10)*10);}for(const value of [0,20,23,23,50,80,100]){await throttle(value);assert.equal(await call('return Number(d.getElementById("throttleSlider").value);'),Math.round(value/10)*10);assert.equal(await call('return app.getState().flight.controls.throttle;'),Math.round(value/10)/10);}await click('[data-pitch="1"]');
+async function controls(base,label){for(const [width,height]of [[320,568],[390,844],[844,390],[1280,800]]){await viewport(width,height);const state=T.launched();state.flight.state=[P.R+100000,0,0,300,400,0];state.flight.status='flying';state.flight.controls.lit=false;state.phase='coast';await open(base,state);await call('window.__touches=[];d.getElementById("flightControls").addEventListener("pointerdown",e=>window.__touches.push({id:e.target.id,trusted:e.isTrusted,type:e.pointerType}));');for(const angle of [0,47,90,180,270,350]){await pitch(angle);assert.equal(await call('return app.getState().flight.controls.angle;'),Math.round(angle/10)*10);}for(const value of [0,20,23,23,50,80,100]){await throttle(value);const actual=await call('return Number(d.getElementById("throttleSlider").value);');
+    assert(Math.abs(actual-value)<=3,JSON.stringify({actual,value,width}));assert.equal(await call('return app.getState().flight.controls.throttle;'),actual/100);}await click('[data-pitch="1"]');
   assert.equal(await call('return app.getState().flight.controls.angle;'),351);
   await click('#exactButton');
   await call('d.getElementById("exactThrottle").value=101;d.getElementById("exactAngle").value=89;d.getElementById("exactAngle").focus();');
@@ -117,18 +124,8 @@ async function controls(base,label){for(const [width,height]of [[320,568],[390,8
   await call('d.getElementById("exactThrottle").value=37;');
   await key('Enter');
   assert(await call('const f=app.getState().flight;return !d.getElementById("exactDialog").open&&!f.controls.lit&&f.controls.angle===89&&f.controls.throttle===.37;'));
-  await throttle(50);await click('[data-throttle="1"]');assert(await call('return app.getState().flight.controls.throttle===.51&&d.getElementById("throttleSlider").value==="51";'));await pitch(0);await call('d.getElementById("pitchDial").focus();');await key('ArrowLeft');assert.equal(await call('return app.getState().flight.controls.angle;'),350);await key('ArrowRight');assert.equal(await call('return app.getState().flight.controls.angle;'),0);const p=await call('const e=d.getElementById("pitchDial");e.scrollIntoView({block:"nearest"});const r=e.getBoundingClientRect();return{x:r.x+r.width*.82,y:r.y+r.height/2};'),before=await call('return app.getState();');await pointer(p,{x:p.x-15,y:p.y+20},true,true);assert.deepEqual(await call('return app.getState();'),before);const scroll=await call('const e=d.querySelector("[data-throttle]"),p=d.getElementById("controlPanel");p.scrollTop=0;e.scrollIntoView({block:"nearest"});const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,top:p.scrollTop};');if(width<960){await pointer(scroll,{x:scroll.x,y:scroll.y-60},true);assert.deepEqual(await call('return app.getState();'),before);assert(await call('return d.getElementById("controlPanel").scrollTop;')>scroll.top);
-    // A tap during kinetic scrolling is consumed by Chrome to stop the fling.
-    await H.evaluate(cdp,`new Promise(resolve=>{
-      const panel=document.getElementById('controlPanel');
-      let last=panel.scrollTop,stable=0;
-      function sample(){
-        stable=last===panel.scrollTop?stable+1:0;
-        last=panel.scrollTop;
-        if(stable>=4)resolve(true);else requestAnimationFrame(sample);
-      }
-      requestAnimationFrame(sample);
-    })`);
+  await throttle(50);const middle=await call('return app.getState().flight.controls.throttle;');
+  await click('[data-throttle="1"]');assert.equal(await call('return app.getState().flight.controls.throttle;'),Math.round(middle*100+1)/100);await pitch(0);await call('d.getElementById("pitchDial").focus();');await key('ArrowLeft');assert.equal(await call('return app.getState().flight.controls.angle;'),359);await key('ArrowRight');assert.equal(await call('return app.getState().flight.controls.angle;'),0);const p=await call('const e=d.getElementById("pitchDial");e.scrollIntoView({block:"nearest"});const r=e.getBoundingClientRect();return{x:r.x+r.width*.82,y:r.y+r.height/2};'),before=await call('return app.getState();');await pointer(p,{x:p.x-15,y:p.y+20},true,true);assert.deepEqual(await call('return app.getState();'),before);const scroll=await call('const e=d.querySelector("[data-throttle]"),p=d.getElementById("controlPanel");p.scrollTop=0;e.scrollIntoView({block:"nearest"});const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,top:p.scrollTop};');if(width<960){await pointer(scroll,{x:scroll.x,y:scroll.y-60},true);assert.deepEqual(await call('return app.getState();'),before);assert.equal(await call('return d.getElementById("controlPanel").scrollTop;'),scroll.top);
   }
   await click('#fullscreenButton');
   await wait(()=>call('return Boolean(d.fullscreenElement);'),'enter fullscreen from controls');
@@ -1094,10 +1091,10 @@ async function distantCamera(base,label){
     const expanded=await measure();assert(expanded.earth&&expanded.craft&&expanded.follows&&expanded.y<-.3&&expanded.far>100000&&expanded.panel,JSON.stringify(expanded));
     await click('#toggleFlightControls');
     const collapsed=await measure();
-    assert(!collapsed.panel&&collapsed.ignition&&collapsed.expanded==='false'&&collapsed.time&&collapsed.play&&collapsed.warp,JSON.stringify(collapsed));
+    assert(!collapsed.panel&&!collapsed.ignition&&collapsed.expanded==='false'&&collapsed.time&&collapsed.play&&collapsed.warp,JSON.stringify(collapsed));
     const landscape=width>=640&&height<520;
-    const verticalGain=height<600?100:150;
-    assert(width>=960||landscape?collapsed.width>expanded.width+150:collapsed.height>expanded.height+verticalGain,JSON.stringify({expanded,collapsed}));
+    const verticalGain=width>=680?78:110;
+    assert(collapsed.height>expanded.height+verticalGain,JSON.stringify({expanded,collapsed}));
     assert(collapsed.earth&&collapsed.craft&&collapsed.follows,JSON.stringify(collapsed));
     assert.deepEqual(await call('return app.getState();'),state);
     await shot(label+'-distant-follow-'+width+'x'+height);

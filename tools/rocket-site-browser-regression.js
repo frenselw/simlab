@@ -49,6 +49,15 @@ async function main(){
     await check('!!window.__rocketApp?.getScene()?.flightReady','ready');
     const run=body=>ev('(()=>{const app=window.__rocketApp,c=app.controller,s=app.getScene(),f=c.state.flight;'+body+'})()');
     const click=async selector=>{
+    // Open the same disclosure a player uses before interacting with its contents.
+      const parent=await ev('(()=>{'+`const e=document.querySelector(${JSON.stringify(selector)});
+        if(!e||e.getClientRects().length)return '';
+        if(e.closest('#moreMissions'))return '#practiceMenu';
+        if(e.closest('#viewChoices')&&document.getElementById('viewButton').getClientRects().length&&!document.getElementById('viewChoices').classList.contains('open'))return '#viewButton';
+        if(e.closest('#flightOptions')&&!document.getElementById('instruments').open)return '#flightMenuButton';
+        if(e.closest('#instrumentBody')&&!document.getElementById('instruments').open)return '#dataButton';
+        return '';`+'})()');
+      if(parent)await click(parent);
       const point=await H.controlPoint(cdp,selector);
       await ev('window.lastTrusted=false;document.querySelector('+JSON.stringify(selector)+').addEventListener("click",e=>window.lastTrusted=e.isTrusted,{capture:true,once:true})');
       if(touch){

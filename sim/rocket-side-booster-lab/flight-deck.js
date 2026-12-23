@@ -2,25 +2,118 @@
 export function installFlightDeck(d,api){
   const {controller,selectedFlight,flightControlAllowed,currentAngle,fmt}=api;
   const grid=d.flightControls.querySelector('.direction-grid');
-  const landingActions=d.lunarAutoLand.parentElement;
+  const header=d.flightDeck.parentElement;
+  const actions=d.lunarAutoLand.parentElement;
+  d.actionsDock.append(actions);
+  d.secondaryCommand.append(d.separateButton,d.chuteArm);
+  d.missionActions.append(d.bodyControl);
+  d.flightPanel.before(d.flightControls);
   d.flightControls.prepend(grid);
   d.flightControls.prepend(d.actionsDock);
-  d.actionsDock.append(landingActions);
-  d.flightPanel.before(d.flightControls);
-  d.flightControls.after(d.flightEvents);
-  // Keep settings, event history and the complete readouts accessible below the primary controls.
-  d.flightControls.after(d.flightReadoutBar);
-  d.missionActions.append(d.returnWorkshop,d.separateButton,d.chuteArm);
-  const detail=document.createElement('button');
-  detail.type='button';detail.textContent='數據';detail.id='dataButton';
-  d.missionActions.append(detail);
-  detail.addEventListener('click',()=>{
-    if(d.controlPanel.scrollTop>0)d.controlPanel.scrollTop=0;
-    else d.flightReadoutBar.scrollIntoView({block:'start'});
+  const sheet=d.instruments,scroll=sheet.querySelector('.sheet-content');
+  const data=d.instrumentBody,options=d.flightOptions;
+  data.append(d.flightReadouts,d.flightReadoutBar,d.flightEvents,d.lunarLandingControls,d.lunarPanel,d.flightPanel,d.skyReadout);
+  options.append(d.toggleFlightControls,d.returnWorkshop,d.designStatus);
+  const settings=[d.graphicsSettings,d.learningNotes];
+  const settingsHome=d.graphicsSettings.parentElement;
+  const showMissions=open=>{
+    d.moreMissions.hidden=!open;
+    d.practiceMenu.setAttribute('aria-expanded',String(open));
+    d.practiceMenu.textContent=open?'收起任務 ▴':'更多任務 ▾';
+  };
+  d.practiceMenu.onclick=()=>showMissions(d.moreMissions.hidden);
+  function showViews(open){
+    if(!controller.state?.flight)open=false;
+    d.viewChoices.classList.toggle('open',open);
+    d.viewButton.setAttribute('aria-expanded',String(open));
+    if(!open)api.closeLocks();
+  }
+  d.viewButton.onclick=()=>showViews(!d.viewChoices.classList.contains('open'));
+  document.addEventListener('pointerdown',e=>{
+    if(!d.viewChoices.contains(e.target)&&!d.viewButton.contains(e.target)&&d.viewChoices.classList.contains('open'))showViews(false);
+  },true);
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&d.viewChoices.classList.contains('open')){
+      showViews(false);d.viewButton.focus({preventScroll:true});
+    }
   });
-  d.controlPanel.addEventListener('scroll',()=>{
-    detail.textContent=d.controlPanel.scrollTop>4?'置頂':'數據';
-  },{passive:true});
+  d.viewChoices.addEventListener('click',e=>{
+    if(!controller.state?.flight||!e.target.closest('button')||!d.cameraLockMenu.hidden)return;
+    showViews(false);d.viewButton.focus({preventScroll:true});
+  });
+  let continueAfter=false;
+  function openSheet(readings){
+    cancelRepeat();showViews(false);api.dismissMenus();
+    data.hidden=!readings;options.hidden=readings;
+    d.sheetTitle.textContent=readings?'飛行數據':'飛行選單';
+    if(!sheet.open){
+      continueAfter=controller.running;
+      if(continueAfter)controller.pause();
+      sheet.showModal();
+      d.sheetClose.setAttribute('aria-label',continueAfter?'關閉並繼續飛行':'關閉');
+    }
+    if(continueAfter)d.sheetTitle.textContent+=' · 已暫停';
+    scroll.scrollTop=0;
+    d.sheetClose.focus({preventScroll:true});
+  }
+  function closeSheet(resume=true){
+    if(!sheet.open)return;
+    const restart=resume&&continueAfter;
+    continueAfter=false;
+    api.dismissMenus();
+    sheet.close();
+    if(restart&&!document.hidden&&controller.state?.flight&&controller.state.phase!=='ended')controller.play();
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)continueAfter=false});
+  sheet.oncancel=e=>{e.preventDefault();closeSheet()};
+  sheet.onclick=e=>{if(e.target===sheet){
+    const r=sheet.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeSheet();
+  }};
+  d.sheetClose.onclick=()=>closeSheet();
+  d.flightMenuButton.onclick=()=>openSheet(false);
+  d.dataButton.onclick=d.openReadings.onclick=()=>openSheet(true);
+  d.toggleFlightControls.addEventListener('click',()=>closeSheet());
+  d.returnWorkshop.addEventListener('click',()=>closeSheet(false),true);
+  d.missionActions.addEventListener('click',e=>{if(e.target.closest('[data-control-body]'))closeSheet()});
+  d.lunarManual.addEventListener('click',()=>closeSheet(false));
+  function mountFlight(flying){
+    if(d.app.classList.contains('flying')===flying)return;
+    d.app.classList.toggle('flying',flying);
+    showViews(false);
+    if(flying){
+      options.append(d.soundControl,...settings);
+      header.append(d.viewChoices);
+      showMissions(false);
+    }else{
+      closeSheet(false);
+      d.flightDeck.before(d.soundControl);
+      settingsHome.append(...settings);
+      d.stage.append(d.viewChoices);
+    }
+  }
+  function readouts(f){
+    const descent=f.lunar?.landingMission&&f.moon.surface&&f.moon.surface.height<5000;
+    const value=(n,u)=>n.textContent+' '+u.textContent;
+    set(d.hudHeightLabel,d.heightLabel.textContent);
+    set(d.hudHeight,value(d.heightValue,d.heightUnit));
+    set(d.hudSpeedLabel,descent?'垂直速度':d.totalSpeedLabel.textContent);
+    set(d.hudSpeed,descent?value(d.verticalSpeedValue,d.verticalSpeedUnit):value(d.totalSpeedValue,d.totalSpeedUnit));
+    const fuel=d.fuelStage1.dataset.active==='true'&&!d.fuelStage1.hidden?d.upperFuelValue:d.fuelValue;
+    d.horizontalCell.hidden=!descent;
+    if(descent)set(d.hudHorizontal,value(d.speedValue,d.speedUnit));
+    set(d.hudFuelLabel,descent?'燃料':d.bodySelectLabel.textContent+'燃料');
+    set(d.hudFuel,fuel.textContent);
+    d.dataButton.hidden=d.controlPanel.hidden;
+    d.playButton.hidden=d.playButton.disabled&&!controller.ignitionHold;
+    const reentry=!d.reentryGauge.hidden;
+    const status=reentry?d.heatReadout.textContent+' · '+d.heatTarget.textContent:
+      f.lunar?.landingMission?d.lunarLandingStatus.textContent:
+      f.lunar?.freeReturn?d.lunarMilestone.textContent:d.flightState.textContent;
+    set(d.autoStatus,status);
+    d.autoStatus.hidden=!reentry&&!grid.hidden;
+    d.autoStatus.classList.toggle('warning',reentry);
+  }
   d.practiceOrbit.onclick=()=>api.practice('orbit-practice');
   d.practiceStages.onclick=()=>api.practice('stage-practice');
   const overlay=d.missionOverlay;
@@ -34,9 +127,10 @@ export function installFlightDeck(d,api){
     d.diagramView.setAttribute('aria-pressed','false');
   }
   function reset(){
-    closeDiagram();lastEvent='';marked=0;cancelRepeat();
+    showViews(false);closeDiagram();lastEvent='';marked=0;
     d.controlPanel.scrollTop=0;
     if(d.exactDialog.open)d.exactDialog.close();
+    cancelRepeat();
   }
   function separation(f){
     return f?.capsule?.detached&&f.upperStage?'capsule':f?.separated?'stage':f?.boosters?.status==='jettisoned'?'boost':'';
@@ -69,7 +163,7 @@ export function installFlightDeck(d,api){
     set(d.diagramView,kind==='moon'?'月心圖':'分離同框');
     d.diagramView.setAttribute('aria-pressed',String(!!diagram));
     d.autoView.setAttribute('aria-pressed',String(api.auto()&&!diagram));
-    set(d.autoView,api.auto()&&!diagram?'自動鏡頭':'還原鏡頭');
+    set(d.autoView,'自動鏡頭');
     d.autoView.title='按飛行階段自動選擇鏡頭';
     set(globe,f?.lunar?.moonTrail?'月球':f?.lunar?'地月圖':'全景');
     set(plane,f?.lunar?.moonTrail?'環月圖':'軌道');
@@ -77,14 +171,11 @@ export function installFlightDeck(d,api){
       const pressed=String(!diagram&&api.view()===b.dataset.cameraView);
       if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);
     }
-    const map=['plane','orbit'].includes(api.view());
-    d.orbitSummary.hidden=!f||!map||!!diagram||controller.state.phase==='ended';
-    if(!d.orbitSummary.hidden){
-      const summary=f.lunar&&!f.lunar.landingMission?
-        '距月面 '+fmt(f.moon.height/1000,0)+' km · 相對月球 '+fmt(f.moon.speed/1000,2)+' km/s':
-        d.periapsisLabel.textContent+' '+d.periapsisValue.textContent+' · '+d.apoapsisLabel.textContent+' '+d.apoapsisValue.textContent;
-      set(d.orbitSummary,summary);
-    }
+    const name=diagram?d.diagramView.textContent:api.view()==='plane'?plane.textContent:api.view()==='orbit'?globe.textContent:d.cameraFollowLabel.textContent;
+    set(d.viewName,name);
+    d.viewButton.setAttribute('aria-label','鏡頭 · '+name);
+    plane.setAttribute('aria-label',plane.textContent);
+    globe.setAttribute('aria-label',globe.textContent);
   }
   const projected=new WeakMap();
   function paint(f){
@@ -207,13 +298,15 @@ export function installFlightDeck(d,api){
   document.addEventListener('visibilitychange',cancelRepeat);
   d.controlPanel.addEventListener('scroll',cancelRepeat,{passive:true});
   let editing;
-  d.exactButton.onclick=()=>{
+  d.angleButton.onclick=d.exactButton.onclick=e=>{
     if(!flightControlAllowed('angle'))return;
     controller.pause();
     editing=bodyKey();
     d.exactThrottle.value=Math.round(100*selectedFlight().controls.throttle);
     d.exactAngle.value=(Math.round(currentAngle())+360)%360;
-    d.exactDialog.showModal();d.exactThrottle.select();
+    d.exactDialog.showModal();
+    const input=e.currentTarget===d.angleButton?d.exactAngle:d.exactThrottle;
+    input.focus();input.select();
   };
   for(const input of [d.exactThrottle,d.exactAngle])input.onclick=()=>input.select();
   d.exactCancel.onclick=()=>d.exactDialog.close();
@@ -228,9 +321,10 @@ export function installFlightDeck(d,api){
   };
   function sync(){
     const f=controller.state?.flight,body=selectedFlight();
-    d.app.classList.toggle('flying',!!f);
-    d.flightControls.hidden=d.missionActions.hidden=!f;
-    if(!f){closeDiagram();d.orbitSummary.hidden=true;return}
+    mountFlight(!!f);
+    d.flightControls.hidden=!f;
+    d.missionActions.hidden=!f?.upperStage||d.bodySelect.disabled;
+    if(!f){d.dataButton.hidden=true;closeDiagram();return}
     const l=f.lunar,ended=controller.state.phase==='ended',locked=l&&RocketLunar.guidanceLocked(f);
     const manual=!ended&&(!locked||f.status==='pad')&&!l?.entry;
     grid.hidden=!manual;
@@ -239,12 +333,17 @@ export function installFlightDeck(d,api){
     d.app.classList.toggle('compact-flight',!manual);
     d.app.classList.toggle('landing-choice',!d.actionsDock.hidden);
     d.app.classList.toggle('can-resume',manual&&!d.actionsDock.hidden);
-    d.separateButton.hidden=ended||!!l?.landingMission||!!locked||!!f.capsule?.detached;
-    d.chuteArm.hidden||=!f.capsule?.detached||ended;
-    d.exactButton.disabled=!flightControlAllowed('angle');
-    set(d.engineBadge,body.controls.lit?'已點火':'已關機');
+    d.separateButton.hidden=f.status==='pad'||ended||!!l?.landingMission||!!locked||!!f.capsule?.detached;
+    d.chuteArm.hidden||=!f.capsule?.detached||ended||f.controlled==='upper';
+    d.angleButton.disabled=d.exactButton.disabled=!flightControlAllowed('angle');
+    d.secondaryCommand.hidden=d.separateButton.hidden&&d.chuteArm.hidden;
+    if(ended&&d.returnWorkshop.parentElement!==d.flightControls)d.flightControls.append(d.returnWorkshop);
+    else if(!ended&&d.returnWorkshop.parentElement!==options)d.designStatus.before(d.returnWorkshop);
+    if(d.controlPanel.hidden&&ended)api.expand();
+    readouts(f);
+    set(d.engineBadge,body.controls.lit?'已點火':d.igniteButton.disabled?'不可點火':'已關機');
     d.engineBadge.dataset.lit=String(body.controls.lit);
-    set(d.returnWorkshop,'回工廠');
+    set(d.returnWorkshop,'返回工廠');
     const kind=separation(f);
     if(kind!==lastEvent){
       lastEvent=kind;marked=0;
@@ -253,5 +352,5 @@ export function installFlightDeck(d,api){
     updateViews();
     if(diagram)paint(f);
   }
-  return {sync,reset,closeDiagram,updateViews};
+  return {sync,reset,closeDiagram,updateViews,showViews};
 }
