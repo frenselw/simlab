@@ -151,6 +151,28 @@ async function main(){
         assert(report.samples.every(row=>row.bytes<90000));
         await click('#returnWorkshop');await click('#padPreview');
         assert(await run('return s.earth.material.uniforms.uSplashdown.value.every(v=>v.w===0)'));
+        await check('window.__rocketApp.getScene().diagnostics().regionalSurfaceReady','shore map');
+        await run('c.state='+JSON.stringify(capsule)+';app.view("follow",true);s.followManual=true;s.orbitOrientation=null;c.emit();');
+        // Low surf, intermediate views and the 329.9 km island sighting.
+        report.shore=[];
+        for(const h of [2400,30000,60000,150000,329900,60000,2400]){
+          const {image,...row}=await run(`
+            const h=${h},a=h===2400?-22600/RocketParts.R:0,r=RocketParts.R+h;
+            f.state=[r*Math.cos(a),r*Math.sin(a),0,4600,0,0];
+            f.t=123.2;f.attitude=a;f.controls.lit=false;f.capsule.fuel=0;
+            f.upperStage.status="escaped";f.upperStage.controls.lit=false;f.orbit=RocketOrbit.elements(f.state);
+            s.pitch=h===2400?.65:1.48;s.yaw=h===2400?-1.3:0;c.emit();s.followFrame=null;s.draw();
+            const weights=s.earth.material.uniforms.uShoreWeights.value;
+            return {h,coast:weights.x,foam:weights.y,image:s.renderer.domElement.toDataURL()};`);
+          if(!report.shore.some(r=>r.h===h)){
+            fs.writeFileSync(path.join(dir,'ocean-shore-'+h+'.png'),Buffer.from(image.split(',')[1],'base64'));
+          }
+          report.shore.push(row);
+        }
+        const [lowShore,mid,high,upper,orbit,back,lowAgain]=report.shore;
+        assert(lowShore.foam===1&&mid.foam>0&&mid.foam<1&&high.foam===0&&orbit.foam===0);
+        assert(lowShore.coast===1&&high.coast>upper.coast&&upper.coast>orbit.coast&&orbit.coast>0&&orbit.coast<.2);
+        assert.deepEqual([back,lowAgain],[high,lowShore]);
       }
       assert.deepEqual(errors,[]);break;
     }

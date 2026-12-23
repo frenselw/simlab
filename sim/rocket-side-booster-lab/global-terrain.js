@@ -158,9 +158,14 @@ export async function createGlobalTerrain(buffer,sun,loadDetail){
  };
  group.updateDetail=(camera,pixels,quality,enabled,localVisible,allowFine=true,flight=null)=>{
   group.visible=Boolean(enabled);regional.value=localVisible?1:0;group.updateMatrixWorld(true);cameraLocal.copy(camera.position);group.worldToLocal(cameraLocal);const d=cameraLocal.length(),angle=Math.acos(Math.min(1,1/Math.max(1,d))),direction=cameraLocal.clone().normalize(),scale=group.scale.x;
-  const orbitalBlend=THREE.MathUtils.smoothstep((d-1)*6371000,100000,220000);
+  // Camera altitude in metres works for both world scales and every DPR.
+  const altitude=(d-1)*6371000;
+  const orbitalBlend=THREE.MathUtils.smoothstep(altitude,100000,220000);
+  surfaceUniforms.uShoreWeights.value.set(
+   1-.84*THREE.MathUtils.smoothstep(altitude,18000,260000),
+   1-THREE.MathUtils.smoothstep(altitude,8000,55000));
   surfaceUniforms.uOrbitalBlend.value=stats.orbitalBlend=orbitalBlend;
-  terrainSlopeDetail.value=THREE.MathUtils.smoothstep(12000*pixels/Math.max(1,(d-1)*6371000),1,24);
+  terrainSlopeDetail.value=THREE.MathUtils.smoothstep(12000*pixels/Math.max(1,altitude),1,24);
   const visible=enabled?cells.filter(c=>c.normal.dot(direction)>Math.cos(Math.min(Math.PI,angle+c.angularRadius+.03))):[];
   const fineEnabled=enabled&&allowFine&&(quality<2||Boolean(loadDetail));
   frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));inverse.copy(group.matrixWorld).invert();focus.copy(direction);

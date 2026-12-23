@@ -167,6 +167,8 @@ export const surfaceUniforms={uWorldSurface:worldSurfaceTexture,uDetailEnabled:{
 surfaceUniforms.uGroveShade={value:null};
 surfaceUniforms.uLowMist={value:0};
 surfaceUniforms.uWaveLayers={value:waveLayers};
+// Shore colour and breaking waves have different viewing ranges.
+surfaceUniforms.uShoreWeights={value:new THREE.Vector2(1,1)};
 // Contact point in scene kilometres, age in seconds, impact strength.
 surfaceUniforms.uSplashdown={value:[new THREE.Vector4(),new THREE.Vector4()]};
 export const geographicGLSL=`
@@ -180,6 +182,7 @@ vec2 geographicUv(vec3 geo){return vec2(atan(geo.z,geo.x)/6.283185307+.5,asin(cl
 export const groundLight=`
 uniform float uLowMist;
 uniform vec4 uWaveLayers[5];
+uniform vec2 uShoreWeights;
 uniform vec4 uSplashdown[2];
 #ifdef LAUNCH_LIGHTING
 uniform sampler2D uGroveShade;
@@ -356,8 +359,11 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
     float edge=1.-smoothstep(198000.,235000.,max(abs(metres.x),abs(metres.y)));
     float shore=texture2D(uRegionalSurface,(uv*2048.+.5)/2049.).a;
     float shallow=max(0.,shore+(.5-wash)*.19+(.5-broad)*.26);
-    coast=edge*(1.-smoothstep(.0,.89,shallow));
-    breakers=edge*(1.-smoothstep(.01,.071,shallow))*smoothstep(.33,.62,wash);
+    coast=edge*(1.-smoothstep(.0,.89,shallow))*uShoreWeights.x;
+    // Retire foam earlier at grazing angles or low pixel density. It must
+    // also vanish before nearWater reaches zero and skips this branch.
+    float surf=uShoreWeights.y*(1.-smoothstep(8.,60.,footprint));
+    breakers=edge*(1.-smoothstep(.01,.071,shallow))*smoothstep(.33,.62,wash)*surf;
   }
   // Broad pools of colour remain at medium altitude and on economy mode.
   float pool=smoothstep(.18,.82,broad*.67+wash*.33);
