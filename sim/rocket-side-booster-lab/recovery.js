@@ -88,17 +88,19 @@
     f.angularVelocity=Math.abs(speed)<=epsilon?0:speed;
     if(f.angularVelocity===0||remaining>epsilon)f.rcsDirection=0;
   }
-  function stepCapsule(f,dt,atmosphere,report){
-    if(terminal(f)){f.t+=dt;settle(f);return;}
+  function stepCapsule(f,requested,atmosphere,report){
+    if(terminal(f)){f.t+=requested;settle(f);return requested;}
     const c=f.capsule,o=O.elements(f.state),startTime=f.t;chute(f,atmosphere(o.height),report);
+    // Stop both bodies' clocks at burnout. The next substep coasts with the engine off.
+    const force=thrust(f),flow=force/(300*P.G0),h=flow?Math.min(requested,c.fuel/flow):requested;
     const startAttitude=f.attitude;
     if(underChute(f)){
       stopTurn(f);
       const load=atmosphere(o.height)>1e-5?chuteLoad(f)*Math.min(1,(area(f)-1.5)/8):0;
       const delta=angleDelta(Math.atan2(f.state[4],f.state[3])+Math.PI,f.attitude);
-      f.attitude=O.wrap(f.attitude+Math.sign(delta)*Math.min(Math.abs(delta),maxTurnRate*dt*load));
-    }else if(dt>0)turn(f,dt);
-    const force=thrust(f),flow=force/(300*P.G0),h=Math.min(dt,flow?c.fuel/flow:dt),a=startAttitude+angleDelta(f.attitude,startAttitude)/2,cd=area(f),start=f.state.slice(),m=mass(f);
+      f.attitude=O.wrap(f.attitude+Math.sign(delta)*Math.min(Math.abs(delta),maxTurnRate*h*load));
+    }else if(h>0)turn(f,h);
+    const a=startAttitude+angleDelta(f.attitude,startAttitude)/2,cd=area(f),start=f.state.slice(),m=mass(f);
     const derivative=q=>{const r=Math.hypot(q[0],q[1]),v=Math.hypot(q[3],q[4]),drag=.5*atmosphere(r-P.R)*cd*v,g=P.MU/r**3;return [q[3],q[4],0,-g*q[0]+(force*Math.cos(a)-drag*q[3])/m,-g*q[1]+(force*Math.sin(a)-drag*q[4])/m,0];};
     const integrate=t=>{const add=(q,k,s)=>q.map((v,i)=>v+k[i]*s),k1=derivative(start),k2=derivative(add(start,k1,t/2)),k3=derivative(add(start,k2,t/2)),k4=derivative(add(start,k3,t));return start.map((v,i)=>v+t/6*(k1[i]+2*k2[i]+2*k3[i]+k4[i]));};
     let next=integrate(h),used=h;
@@ -108,16 +110,18 @@
       c.touchdown=contactVelocity(next,f.t+used);
       f.status=Math.hypot(next[3],next[4])<20?'landed':'impact';
       const r=Math.hypot(next[0],next[1]),ground=S.radius(next,f.t+used);next[0]*=ground/r;next[1]*=ground/r;next[3]=next[4]=0;break;}}}
-    f.state=next;f.t+=dt;c.fuel=Math.max(0,c.fuel-flow*used);
+    f.state=next;f.t+=h;c.fuel=Math.max(0,c.fuel-flow*used);
+    if(c.fuel<=1e-8)c.fuel=0;
     const end=O.elements(next),entry=reentry(f,atmosphere);
     // shortcut: normalized thermal dose, not material temperature; recalibrate for lifting reentry.
     c.heat=Math.min(1,c.heat+entry.flux*used*(entry.protected?.15:1.5));
     if(c.heat>=1)f.status='destroyed';
-    if(terminal(f)||c.fuel<=1e-8)f.controls.lit=false;
+    if(terminal(f)||!c.fuel)f.controls.lit=false;
     if(f.status==='destroyed')report?.(f.status,f.t,f);
     else if(f.status==='landed'||f.status==='impact')report?.(f.status,startTime+used,f);
     settle(f);f.maxHeight=Math.max(f.maxHeight,end.height);chute(f,atmosphere(end.height),report);
     if(terminal(f)||underChute(f))stopTurn(f);
+    return h;
   }
   function canSeparate(f){return Boolean(f?.capsule&&!f.capsule.detached&&f.status==='flying'&&!P.attached(f)&&(f.craft.stages.length===1||f.separated)&&(!f.controls.lit||f.controls.throttle===0||f.fuel[f.active]===0));}
   function separate(f,makeFlight){if(!canSeparate(f))return false;const index=f.craft.stages.length-1,c=P.clone(f.craft),stage=c.stages[index];c.stages=[stage];c.separator=false;c.capsule=false;delete c.boosters;
@@ -133,7 +137,9 @@
     u.controls.mode='retrograde';const error=Math.abs(angleDelta(targetAttitude(u),u.attitude));u.auto.mode=error>5*Math.PI/180?'turning':'burning';u.controls.lit=u.auto.mode==='burning';u.controls.throttle=Math.min(.2,Math.max(.005,(o.hp-60000)/1e6));
   }
   function advance(s,seconds,budget,step,atmosphere,report){const f=s.flight,start=f.t,target=start+seconds;let steps=0;
-    while(f.t<target-1e-9&&steps<budget){const u=f.upperStage,wasLit=u?.controls.lit;program(f);if(u?.controls.lit&&!wasLit)report?.('ignite',f.t,u);const bodies=[f,u].filter(b=>b&&!terminal(b)),fine=bodies.some(b=>b.controls.lit||O.elements(b.state).height<=120000)||['waiting','turning','burning'].includes(u?.auto.mode);let dt=Math.min(fine?.1:2,target-f.t);if(u&&!terminal(f)&&!terminal(u)){const distance=Math.hypot(f.state[0]-u.state[0],f.state[1]-u.state[1]),reach=stageHeight(u)+10;const relative=Math.hypot(f.state[3]-u.state[3],f.state[4]-u.state[4]);if(distance<=reach+1)dt=Math.min(dt,.02,.25/Math.max(1,relative));else if(relative>0)dt=Math.min(dt,(distance-reach)/relative);}for(const b of bodies){const o=O.elements(b.state);if(o.height>120000&&o.radial<0)dt=Math.min(dt,Math.max(.001,(o.height-120000)/-o.radial));}stepCapsule(f,dt,atmosphere,report);if(u&&!terminal(u)){for(let j=0;j<3&&u.t<f.t-1e-9&&!terminal(u);j++)step(u,Math.min(dt,f.t-u.t));const hitTime=u.t;u.t=f.t;const o=O.elements(u.state);u.heat=Math.min(1,u.heat+Math.sqrt(atmosphere(o.height))*(o.speed/7800)**3*dt*.25);if(u.heat>=1){u.status='destroyed';u.controls.lit=false;}if(u.status==='destroyed')report?.(u.status,u.t,u);else if(u.status==='impact')report?.(u.status,hitTime,u);if(terminal(u))u.auto.mode='done';}if(u){u.t=f.t;settle(u);}resolveContact(f);steps++;if(terminal(f)&&(!u||terminal(u))){s.phase='ended';break;}}
+    while(f.t<target-1e-9&&steps<budget){const u=f.upperStage,wasLit=u?.controls.lit;program(f);if(u?.controls.lit&&!wasLit)report?.('ignite',f.t,u);const bodies=[f,u].filter(b=>b&&!terminal(b)),fine=bodies.some(b=>b.controls.lit||O.elements(b.state).height<=120000)||['waiting','turning','burning'].includes(u?.auto.mode);let dt=Math.min(fine?.1:2,target-f.t);if(u&&!terminal(f)&&!terminal(u)){const distance=Math.hypot(f.state[0]-u.state[0],f.state[1]-u.state[1]),reach=stageHeight(u)+10;const relative=Math.hypot(f.state[3]-u.state[3],f.state[4]-u.state[4]);if(distance<=reach+1)dt=Math.min(dt,.02,.25/Math.max(1,relative));else if(relative>0)dt=Math.min(dt,(distance-reach)/relative);}for(const b of bodies){const o=O.elements(b.state);if(o.height>120000&&o.radial<0)dt=Math.min(dt,Math.max(.001,(o.height-120000)/-o.radial));}
+      dt=stepCapsule(f,dt,atmosphere,report);
+      if(u&&!terminal(u)){for(let j=0;j<3&&u.t<f.t-1e-9&&!terminal(u);j++)step(u,Math.min(dt,f.t-u.t));const hitTime=u.t;u.t=f.t;const o=O.elements(u.state);u.heat=Math.min(1,u.heat+Math.sqrt(atmosphere(o.height))*(o.speed/7800)**3*dt*.25);if(u.heat>=1){u.status='destroyed';u.controls.lit=false;}if(u.status==='destroyed')report?.(u.status,u.t,u);else if(u.status==='impact')report?.(u.status,hitTime,u);if(terminal(u))u.auto.mode='done';}if(u){u.t=f.t;settle(u);}resolveContact(f);steps++;if(terminal(f)&&(!u||terminal(u))){s.phase='ended';break;}}
     return {elapsed:f.t-start,steps,limited:f.t<target-1e-7};
   }
   const selected=f=>f?.controlled==='upper'&&f.upperStage?f.upperStage:f;

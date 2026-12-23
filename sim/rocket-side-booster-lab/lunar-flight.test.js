@@ -361,6 +361,8 @@ const originalCraft=structuredClone(orbitStart.state.craft);
 assert(orbitStart.command({type:'lunar-orbit-start'}));
 assert(!orbitStart.command({type:'lunar-orbit-start'}));
 const direct=orbitStart.state.flight;
+const orbitalSurface=direct.moon.surface;
+assert(Math.abs(C.norm(orbitalSurface.velocity)-Math.hypot(orbitalSurface.vertical,orbitalSurface.horizontal))<1e-8);
 const referenceOrbit=launchLander(21600).controller.state.flight;
 assert.equal(direct.t,referenceOrbit.t);
 assert.deepEqual(direct.eci,referenceOrbit.eci);
@@ -374,6 +376,12 @@ for(let elapsed=0;elapsed<period;elapsed+=60){
   assert(direct.moon.hp>=80000&&direct.moon.ha<=120000);
 }
 assert(direct.t>=referenceOrbit.t+period-1e-6);
+assert(orbitStart.command({type:'moon-takeover'}));
+assert(orbitStart.command({type:'control',key:'angle',value:0}));
+assert.equal(warpLimit(direct),20);
+until(orbitStart,direct.t+10);
+assert(direct.pitch<.25);
+assert(warpLimit(direct)>=1000,'Manual tilt should release the turn cap when aligned to the local lunar vertical');
 assert(orbitStart.command({type:'workshop'}));
 assert.deepEqual(orbitStart.state.craft,originalCraft);
 const separationDemo=new Controller();
@@ -500,6 +508,9 @@ for(const [down,horizontal,outcome] of [
   if(down===1&&horizontal===0){
     // Refresh the surface reading through the production integrator.
     L.advance(state,.01,1000,table);
+    const surface=f.moon.surface;
+    assert(C.dot(surface.velocity,f.axisSurface)<-1,'A descending lander points upward while its velocity points down');
+    assert(Math.abs(C.dot(surface.velocity,f.axisSurface)-surface.vertical)<1e-6);
     const controller=new Controller();
     controller.state=state;
     controller.lunarTable=table;

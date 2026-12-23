@@ -100,14 +100,18 @@ async function main(){
           const a=read();
           uniforms.uSurfaceTime.value=time+2;
           const b=read();
-          let sum=0,squared=0,moving=0,white=0,n=0;
+          let sum=0,squared=0,moving=0,white=0,n=0,across=0,along=0;
           for(let y=0;y<h*.55;y++)for(let x=0;x<w;x++){
             const i=(y*w+x)*4,v=a[i+1];
             sum+=v;squared+=v*v;n++;
+            if(x>=16&&y>=16){
+              across+=Math.abs(v-a[i+1-16*4]);
+              along+=Math.abs(v-a[i+1-16*w*4]);
+            }
             if(Math.abs(v-b[i+1])>4)moving++;
             if(a[i]>215&&v>215&&a[i+2]>215)white++;
           }
-          return {variation:Math.sqrt(squared/n-(sum/n)**2),moving:moving/n,white:white/n};
+          return {variation:Math.sqrt(squared/n-(sum/n)**2),moving:moving/n,white:white/n,across:across/n,along:along/n};
         }finally{s.rocket.visible=true;uniforms.uSurfaceTime.value=time;s.draw();}
       `);
       await frame('coast',2400,.65,-1.3,-22600);
@@ -122,6 +126,16 @@ async function main(){
       await frame('economy',20,.45,.55,-50000,2,2);
       const economy=await probe();
       report.sea={glare,low,economy};
+      // A quarter orbit either side of the launch site, p.x no longer
+      // changes along the flight path. Check for stripes in the water alone.
+      for(const sign of [-1,1]){
+        const name=sign<0?'remoteWest':'remoteEast';
+        await frame(name,20,1.48,0,sign*Math.PI*6371000/2);
+        assert(report.samples.at(-1).sea);
+        report.sea[name]=await probe();
+        const {across,along}=report.sea[name];
+        if(descentLabel==='verified')assert(across>Math.max(.5,.1*along),name+' wave axis collapsed '+JSON.stringify(report.sea[name]));
+      }
       await frame('cross',12,.27,2.3);
       await frame('down',12,1.3);
       await frame('near',4,.22);
@@ -256,8 +270,22 @@ async function main(){
         const {image,...stats}=await run(`
           s.draw();
           const d=s.diagnostics(),ground=s.moonGround;
+          const moon=f.moon?.surface;
+          let cast=null,down=null;
+          if(moon&&ground?.visible){
+            // Measure sunlit ground away from the lander and its exhaust.
+            const canvas=document.createElement('canvas');
+            canvas.width=96;canvas.height=128;
+            const ctx=canvas.getContext('2d');
+            ctx.drawImage(s.renderer.domElement,0,0,96,128);
+            const pixels=ctx.getImageData(0,0,20,128).data;
+            cast=0;
+            for(let i=0;i<pixels.length;i+=4)cast+=(pixels[i]-pixels[i+2])/(20*128);
+            const axis=s.velocityArrow.position.clone().set(0,1,0).applyQuaternion(s.velocityArrow.quaternion);
+            down=s.velocityArrow.visible?axis.dot(s.moonGlobe.position.clone().normalize()):null;
+          }
           return {height:f.moon?.surface?.height??RocketSurface.clearance(f.state),t:f.t,
-            local:!!ground?.visible,vertices:ground?.userData.relief?.vertices,draws:d.drawCalls,
+            local:!!ground?.visible,vertices:ground?.userData.relief?.vertices,draws:d.drawCalls,cast,down,
             triangles:d.triangles,programs:d.programs,image:s.renderer.domElement.toDataURL('image/png')};
         `);
         console.log(name,stats.height.toFixed(1));
@@ -303,12 +331,38 @@ async function main(){
           await capture('shallow-150');
           await run('s.pitch=.65;s.draw()');
         }
+        if(descentLabel==='verified'&&h===150){
+          const hud=()=>run(`const text=id=>document.getElementById(id).textContent;
+            return {hint:text('flightHint'),phase:text('lunarLandingStatus'),vertical:text('verticalSpeedValue'),
+              body:text('flightState'),time:f.t};`);
+          const before=await hud();
+          assert.equal(before.hint,before.phase);
+          assert(before.body.startsWith('登月艙')&&Number(before.vertical)<0);
+          assert.equal(await run('return document.getElementById("periapsisValue").textContent'),'月面以下');
+          for(const [w,h] of [[320,568],[844,390],[width,height]]){
+            await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:2,mobile:true});
+            await ev('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+            assert.deepEqual(await hud(),before,'Paused lunar HUD changed on resize');
+            assert(await run('const title=document.querySelector("header h1").getBoundingClientRect(),body=document.getElementById("bodySelect").getBoundingClientRect();return title.bottom<=body.top||title.right<=body.left;'),'Title overlaps body selection');
+          }
+          report.descentHud=before;
+        }
+        if(descentLabel==='verified'&&!h){
+          assert(await run(`const el=id=>document.getElementById(id);
+            return el('periapsisValue').textContent==='已着陸'&&el('apoapsisValue').textContent==='—'&&
+              el('orbitReadout').hidden&&el('lunarLandingTelemetry').textContent.startsWith('接地一刻')&&
+              Number(el('verticalSpeedValue').textContent)===0;`),'Landed HUD should distinguish current motion from touchdown');
+        }
         if(!h)assert.equal(outcome,'moon-landed');
       }
       if(descentLabel==='verified'){
         const samples=report.samples.filter(row=>row.name.startsWith('moon-'));
         const above=samples.find(row=>row.name==='moon-1990'),below=samples.find(row=>row.name==='moon-1790');
         assert(above.height>1800&&below.height<1800&&above.local&&below.local);
+        const approach=samples.find(row=>row.name==='moon-150');
+        assert(approach.down>.99,'Velocity arrow should point toward the Moon during vertical descent');
+        assert.equal(samples.at(-1).down,null,'Landed vehicle should have no velocity arrow');
+        assert(Math.abs(above.cast-approach.cast)<12,'Large change in lunar colour during descent');
         assert(samples.filter(row=>row.local).every(row=>row.vertices<40000));
         assert(report.samples.find(row=>row.name==='locked-150').triangles<100000);
       }
@@ -371,6 +425,36 @@ async function main(){
     assert.equal(craft.stages[0].engine,0);
     await click('#padPreview');await sample('pad');
     assert.equal(await run('return f?.preview&&c.state.phase==="pad"'),true);
+    if(width===320){
+      const dialFits=await run(`
+        const dial=document.getElementById('pitchDial'),panel=document.getElementById('controlPanel');
+        dial.scrollIntoView({block:'nearest'});
+        const r=dial.getBoundingClientRect(),bounds=panel.getBoundingClientRect();
+        panel.scrollTop=0;
+        return r.top>=bounds.top-1&&r.bottom<=bounds.bottom+1;`);
+      assert(dialFits,'The whole angle dial must fit in the control panel');
+    }
+    if(width===390){
+      // A moving follow camera and launching tower arm used to each render
+      // the whole scene, on top of the HUD's own refresh.
+      const draws=await run(`
+        const frame=s.followFrame,distance=frame.distance,clock=s.effectClock;
+        const started=s.launchStarted,age=s.launchArmAge,running=s.data.running;
+        try{
+          s.launchStarted=s.data.running=true;s.launchArmAge=0;s.effectClock=1000;
+          frame.distance*=1.2;
+          const initial=s.renderCount;
+          s.animateEffects(1016);
+          const standalone=s.renderCount-initial;
+          const changed=s.animateEffects(1032,false);
+          return {standalone,deferred:s.renderCount-initial-standalone,changed,moving:s.launchArmAge>0};
+        }finally{
+          frame.distance=distance;s.effectClock=clock;s.launchStarted=started;
+          s.launchArmAge=age;s.data.running=running;s.draw();
+        }`);
+      assert.deepEqual(draws,{standalone:1,deferred:0,changed:true,moving:true});
+      report.effectDraws=draws;
+    }
     if(width===390||width===1280){
       for(const [name,h,x] of [['low',150,0],['hills',2200,4500],['clouds',7200,13500],['upper',28000,57000],['orbit',185000,260000],['coast',1200,740000]]){
         await run('const a='+x+'/RocketParts.R,r=RocketParts.R+'+h+'+RocketSurface.height([Math.cos(a),Math.sin(a),0]);f.state=[r*Math.cos(a),r*Math.sin(a),0,1000,2300,0];f.status="flying";c.state.phase="coast";f.orbit=RocketOrbit.elements(f.state);c.emit();s.pitch=.18;s.draw();');

@@ -129,7 +129,7 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
       if(element.textContent!==value)element.textContent=value;
     }
     for(const value of [d.periapsisValue,d.apoapsisValue]){
-      value.title=nearMoon?'按目前月心狀態估算的瞬時二體軌道數值':l?'按目前地心狀態估算的瞬時二體軌道數值':'';
+      value.title=d.orbitReadout.hidden?'':nearMoon?'按目前月心狀態估算的瞬時二體軌道數值':l?'按目前地心狀態估算的瞬時二體軌道數值':'';
     }
     if(!l)return;
     if(l.landingMission){
@@ -146,7 +146,7 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
       d.lunarMilestone.textContent=status;
       if(d.lunarLandingStatus.textContent!==status)d.lunarLandingStatus.textContent=status;
       const readout=f.moon.surface?
-        '離月面 '+distance(f.moon.surface.height)+' · 垂直速度 '+fmt(f.moon.surface.vertical,1)+' m/s · 橫移 '+fmt(f.moon.surface.horizontal,1)+' m/s · 傾角 '+fmt(f.moon.surface.tilt,0)+'° · 餘油 '+fmt(f.capsule.fuel,1)+' kg':
+        (l.touchdown?'接地一刻':'離月面 '+distance(f.moon.surface.height))+' · 垂直速度 '+fmt(f.moon.surface.vertical,1)+' m/s · 橫移 '+fmt(f.moon.surface.horizontal,1)+' m/s · 傾角 '+fmt(f.moon.surface.tilt,0)+'° · 餘油 '+fmt(f.capsule.fuel,1)+' kg':
         '距月面 '+fmt(f.moon.height/1000,0)+' km';
       const offset=l.auto?.phase==='translate'?' · 距落點 '+distance(l.auto.offset):'';
       d.lunarLandingTelemetry.textContent=readout+offset;
@@ -159,13 +159,7 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
       if(!manual)d.igniteButton.disabled=true;
       d.flightHint.textContent=manual&&!ended?
         l.auto?.phase==='no-site'?'附近未找到安全落點。登月艙正維持推力，請手動選擇落點。':'離軌時選月球逆行並點火。接近月面時，調姿和油門以降低下降及橫移速度。':status;
-      if(nearMoon){
-        d.periapsisValue.textContent=f.moon.bound?fmt(f.moon.hp/1000)+' km':'—';
-        d.apoapsisValue.textContent=f.moon.bound?fmt(f.moon.ha/1000)+' km':'非束縛';
-        d.periapsisValue.title='近月點';
-        d.apoapsisValue.title='遠月點';
-        d.orbitStatus.textContent=status;
-      }
+      d.orbitStatus.textContent=status;
       return;
     }
     const ended=s.phase==='ended',locked=L().guidanceLocked(f),m=l.maneuver;

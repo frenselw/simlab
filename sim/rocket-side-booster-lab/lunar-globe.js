@@ -261,6 +261,13 @@ const lunarSurface=`
   uniform sampler2D albedo,uRegolith;
   uniform float detailBlend;
   uniform vec3 uFixedSun;
+  // Map U runs westward. The landing mesh uses east-positive metres.
+  vec2 tangentSun(vec2 chart){
+    vec2 angle=chart*6.283185307;
+    vec3 east=vec3(sin(angle.x),0.,cos(angle.x));
+    vec3 north=vec3(-cos(angle.x)*sin(angle.y),cos(angle.y),sin(angle.x)*sin(angle.y));
+    return vec2(dot(east,uFixedSun),dot(north,uFixedSun));
+  }
   vec3 paintedMoon(vec2 chart, float incidence){
     vec2 dx=dFdx(chart),dy=dFdy(chart);
     float span=max(length(dx),length(dy));
@@ -276,10 +283,7 @@ const lunarSurface=`
       float a=1.-smoothstep(.000010,.000079,span);
       float b=1.-smoothstep(.0000015,.0000075,span);
       vec4 rock=wide*(.87-.50*a)+middle.yxzw*(.77*a-.36*b)+fine*.68*b;
-      vec2 angle=chart*6.283185307;
-      vec3 east=vec3(sin(angle.x),0.,cos(angle.x));
-      vec3 north=vec3(-cos(angle.x)*sin(angle.y),cos(angle.y),sin(angle.x)*sin(angle.y));
-      vec2 sunlight=vec2(dot(east,uFixedSun),dot(north,uFixedSun));
+      vec2 sunlight=tangentSun(chart)*vec2(-1.,1.);
       float weight=close*detailBlend;
       gray*=1.+weight*(rock.b+rock.a*.68);
       incidence+=weight*dot(rock.rg,sunlight)*smoothstep(-.04,.25,incidence)*.72;
@@ -335,7 +339,7 @@ export function createLunarGround(globe){
   const foot=ground.userData.contact={value:new T.Vector4()};
   const localBlend=ground.userData.localBlend={value:0};
   const {albedo,uRegolith,detailBlend,uFixedSun}=globe.material.uniforms;
-  ground.material.customProgramCacheKey=()=>'lunar-regolith-v2';
+  ground.material.customProgramCacheKey=()=>'lunar-regolith-v3';
   ground.material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{albedo,uRegolith,detailBlend,uFixedSun,uFoot:foot,uLocalBlend:localBlend});
     const vary='varying vec2 vChart,vMetres;varying vec3 vUp;\n';
@@ -354,20 +358,28 @@ export function createLunarGround(globe){
         vec2 mixed=turn*vMetres/192.+vec2(.011,.018)*stone.a;
         vec4 chips=texture2D(uRegolith,mixed);
         float sand=texture2D(uRegolith,vMetres/24.+chips.ag*.028).a;
-        float mottling=(stone.a-.5)*.48+(stone.b-.5)*.53;
-        mottling+=((chips.a-.5)*.74+(chips.b-.5)*.47)*(1.-smoothstep(.58,2.3,pixel));
-        mottling+=(sand-.5)*.74*(1.-smoothstep(.08,.45,pixel));
-        diffuseColor.rgb*=.78*(1.+mottling);
+        float chipWeight=1.-smoothstep(.48,1.75,pixel);
+        float mottling=(stone.a-.5)*.41+(stone.b-.5)*.68;
+        mottling+=((chips.a-.5)*.60+(chips.b-.5)*.68)*chipWeight;
+        mottling+=(sand-.5)*.68*(1.-smoothstep(.08,.45,pixel));
+        diffuseColor.rgb*=.92*(1.+mottling);
       `).replace('#include <opaque_fragment>',`
       #include <opaque_fragment>
       vec3 towardFoot=(uFoot.xyz-vShadowWorld)*1000.;
       float r=length(towardFoot.xz-uShadowSun.xz*max(0.,towardFoot.y)*.78);
       float shade=(1.-smoothstep(.49,2.3,r))*uFoot.w;
       float facet=smoothstep(.13,.28,dot(worldNormal,uShadowSun));
-      vec3 local=gl_FragColor.rgb*mix(vec3(.75,.85,1.20),vec3(1.14,1.03,.94),facet)*(1.-shade*.66);
+      // The key light and Lambert pass already warm the sunlit planes.
+      vec3 local=gl_FragColor.rgb*mix(vec3(.75,.85,1.20),vec3(.92,1.,1.18),facet)*(1.-shade*.66);
       vec3 distant=paintedMoon(vChart,dot(normalize(vUp),uShadowSun));
       float blend=uLocalBlend*(1.-smoothstep(300.,3000.,length(towardFoot.xz)));
-      gl_FragColor.rgb=mix(distant,local,blend);`);
+      // Keep the same sunlit rims through the hand-off. Fade each scale
+      // before its repeating period is visible, then yield to physical relief.
+      vec2 sun=tangentSun(vChart);
+      float basin=dot(stone.rg-.5,sun)*smoothstep(.24,1.1,pixel)*(1.-smoothstep(2.,5.,pixel));
+      float gravel=dot(chips.rg-.5,turn*sun)*smoothstep(.018,.16,pixel)*(1.-smoothstep(.23,.8,pixel));
+      float relief=(basin+.72*gravel)*facet*smoothstep(.0,.35,blend);
+      gl_FragColor.rgb=mix(distant,local,blend)*(1.+clamp(1.25*relief,-.29,.32));`);
   };
   let anchor,east,north,previousImpact;
   const relative=new T.Vector3(),direction=new T.Vector3(),appearance={shade:0};

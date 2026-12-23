@@ -7,6 +7,21 @@ s=M.change(s,{type:'control',key:'mode',value:'retrograde'});M.advance(s,16);s=M
 const events=[],seen=new Set();for(let i=0;i<10000;i++){M.advance(s,1);f=s.flight;const c=f.capsule;if(!seen.has(c.chute.phase)){seen.add(c.chute.phase);events.push({t:f.t,chute:c.chute.phase,height:O.elements(f.state).height,speed:O.elements(f.state).speed,heat:c.heat});continueCheck(s);}if(i%100===0)continueCheck(s);if(R.terminal(f))break;}
 f=s.flight;assert.equal(f.status,'landed',JSON.stringify({status:f.status,events,heat:f.capsule.heat,t:f.t}));assert.ok(f.capsule.touchdown.normal<=6);assert.ok(f.capsule.touchdown.tangent<=5);assert.ok(seen.has('drogue-opening')&&seen.has('main-opening')&&seen.has('main'));continueCheck(s);M.advance(s,10);continueCheck(s);
 let empty=M.change(orbit(),{type:'capsule-separate'});empty.flight.upperStage.fuel[0]=0;M.advance(empty,100);assert.equal(empty.flight.upperStage.auto.mode,'no-fuel');assert.ok(O.safe(empty.flight.upperStage.state));
+{
+ const burn=M.change(M.change(orbit(),{type:'capsule-separate'}),{type:'ignite'});
+ burn.flight.capsule.fuel=.01*3000/(300*P.G0);
+ burn.flight.upperStage.state=O.circular(250000);
+ const split=P.clone(burn);
+ M.advance(burn,.1);
+ M.advance(split,.01);
+ M.advance(split,.09);
+ assert.equal(burn.flight.controls.lit,false);
+ for(const body of [burn.flight,burn.flight.upperStage]){
+  const reference=body===burn.flight?split.flight:split.flight.upperStage;
+  assert(Math.abs(body.t-reference.t)<1e-9);
+  assert(body.state.every((value,i)=>Math.abs(value-reference.state[i])<1e-6),'Both bodies must coast through the remainder of a burnout step');
+ }
+}
 console.log('Capsule return: mass/momentum, independent deorbit, 200km braking, thermal entry, both parachutes, safe touchdown, independent physical continuations passed.');
 
 let real=T.reachOrbit();const injection=O.elements(real.flight.state);real=M.change(real,{type:'capsule-separate'});real=M.change(real,{type:'control',key:'mode',value:'retrograde'});M.advance(real,16);real=M.change(real,{type:'ignite'});for(let i=0;i<1000&&O.elements(real.flight.state).hp>60000;i++)M.advance(real,.1);real=M.change(real,{type:'stop'});real=M.change(real,{type:'chute-arm'});for(let i=0;i<10000&&!R.terminal(real.flight);i++)M.advance(real,1);assert.equal(real.flight.status,'landed');continueCheck(real);console.log(JSON.stringify({productionLaunchAndReturn:true,injection:[injection.hp,injection.ha],touchdown:real.flight.capsule.touchdown,time:real.flight.t,fuel:real.flight.capsule.fuel}));

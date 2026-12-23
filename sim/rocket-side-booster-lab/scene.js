@@ -994,12 +994,20 @@ export class RocketScene{
     if(this.pendingBurnup){this.impacts.emit(f.state,f.t,this.rocket.scale.y*this.rocket.userData.height*.7,true,this.rocket);this.pendingBurnup=false;this.effectClock=performance.now();}
     this.impacts.update(this.contactGround.visible?this.contactGround:this.globalTerrain,this.reducedMotion);
     if(f?.status==='impact'&&lunar?.outcome!=='moon-hard-landing'&&(!this.impacted||this.impacts.mainHidden()||!this.impacts.userData.active))this.rocket.visible=false;
-    this.velocityArrow.visible=Boolean(f&&!['impact','landed','pad'].includes(f.status)&&(f.orbit?.speed??Math.hypot(f.state[3],f.state[4]))>.1);this.thrustArrow.visible=Boolean(f&&M.thrust(f)>0);
+    const surfaceVelocity=moonLocal&&f.moon.surface?.velocity;
+    const speed=surfaceVelocity?Math.hypot(...surfaceVelocity):f?(f.orbit?.speed??Math.hypot(f.state[3],f.state[4])):0;
+    const force=f?M.thrust(f):0;
+    this.velocityArrow.visible=Boolean(f?.status==='flying'&&speed>.1);
+    this.thrustArrow.visible=force>0;
     if(f){
       const theta=space?0:Math.atan2(f.state[1],f.state[0]),o=f.orbit||O.elements(f.state),center=this.rocket.localToWorld(new THREE.Vector3(0,height*.5,0)),axis=new THREE.Vector3(0,1,0).applyQuaternion(this.rocket.quaternion),forward=this.camera.getWorldDirection(new THREE.Vector3()),depth=center.clone().sub(this.camera.position).dot(forward),pixelWorld=space?1/pixelsPerUnit:2*depth*tanHalfFov/this.host.clientHeight,reference=pixelWorld*Math.min(90,this.host.clientHeight*.18,this.host.clientWidth*.25)*(space?.5:1),halfHeight=height*this.rocket.scale.y*.5,radius=1.6*this.rocket.scale.x;
-      const velocity=lunar?worldVector(f.state.slice(3)).applyQuaternion(worldRotation):new THREE.Vector3(space?f.state[4]:o.tangential,space?f.state[3]:o.radial,0);
+      const velocity=lunar?worldVector(surfaceVelocity||f.state.slice(3)).applyQuaternion(worldRotation):new THREE.Vector3(space?f.state[4]:o.tangential,space?f.state[3]:o.radial,0);
       const thrustDirection=lunar?axis.clone():new THREE.Vector3(Math.sin(f.attitude-theta),Math.cos(f.attitude-theta),0);
-      for(const [arrow,direction,length,sign]of [[this.velocityArrow,velocity,reference*o.speed/8000,-1],[this.thrustArrow,thrustDirection,reference*M.thrust(f)/600000,1]]){
+      // In follow view the lander instruments show Moon-relative m/s and a
+      // 3 kN engine. Keep direction readable even at touchdown speeds.
+      const speedScale=surfaceVelocity?speed/(speed+15):speed/8000;
+      const thrustScale=force/(surfaceVelocity?RocketLunar.LANDER.thrust:600000);
+      for(const [arrow,direction,length,sign]of [[this.velocityArrow,velocity,reference*speedScale,-1],[this.thrustArrow,thrustDirection,reference*thrustScale,1]]){
         if(!arrow.visible)continue;direction.normalize();const side=forward.clone().cross(direction);if(side.lengthSq()<1e-8)side.set(1,0,0).applyQuaternion(this.camera.quaternion);side.normalize();const a=side.dot(axis),support=halfHeight*Math.abs(a)+radius*Math.sqrt(Math.max(0,1-a*a)),width=Math.min(pixelWorld*40,length*2);
         // Keep the whole vector outside the rotated rocket's enclosing cylinder.
         arrow.position.copy(center).addScaledVector(side,sign*(support+8*pixelWorld));arrow.scale.set(width,length,width);arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction);
@@ -1008,14 +1016,57 @@ export class RocketScene{
     this.launchEffects?.update(this.camera);
     this.renderFrame(space,f);
   }
-  animateEffects(now){const elapsed=this.effectClock?Math.max(0,(now-this.effectClock)/1000):0,delta=Math.min(.05,elapsed);this.effectClock=now;if(!this.flightReady||this.lost||document.hidden||!this.data?.live)return false;if((this.data.running||this.rocket?.userData.landingMotion?.water)&&!this.reducedMotion&&this.quality<2&&this.data.flight&&O.elements(this.data.flight.state).height<20000)surfaceUniforms.uSurfaceTime.value=(surfaceUniforms.uSurfaceTime.value+delta)%1000;let settling=this.globalTerrain.advanceDetail(now);
+  animateEffects(now,redraw=true){
+    const elapsed=this.effectClock?Math.max(0,(now-this.effectClock)/1000):0,delta=Math.min(.05,elapsed);
+    this.effectClock=now;
+    if(!this.flightReady||this.lost||document.hidden||!this.data?.live)return false;
+    const {flight,running,other}=this.data;
+    if((running||this.rocket?.userData.landingMotion?.water)&&!this.reducedMotion&&this.quality<2&&
+        flight&&(flight.orbit||O.elements(flight.state)).height<20000){
+      surfaceUniforms.uSurfaceTime.value=(surfaceUniforms.uSurfaceTime.value+delta)%1000;
+    }
+    let settling=this.globalTerrain.advanceDetail(now);
     const lunar=this.data.flight?.lunar;
     if(this.lunarContact&&!lunar?.impact&&this.lunarContactAge<.55){
       this.lunarContactAge=Math.min(.55,this.lunarContactAge+delta);
       settling=true;
     }
     if(this.lunarEffects?.advance(delta,this.data.running||Boolean(lunar?.outcome)))settling=true;
-    const frame=this.followFrame;if(frame&&frame.distance!==frame.goal){const difference=frame.goal-frame.distance;frame.distance=Math.abs(difference)<frame.goal*1e-5?frame.goal:frame.distance+difference*(1-Math.exp(-delta/(this.reducedMotion?.06:.25)));settling=true;}if(this.lastChutePhase!=='stowed'&&this.chuteFrameAge<(this.reducedMotion?.25:1.2)){this.chuteFrameAge=Math.min(this.reducedMotion?.25:1.2,this.chuteFrameAge+delta);settling=true;}for(const rocket of [this.rocket,this.otherRocket]){if(rocket?.userData.parachute?.advance(delta))settling=true;const motion=rocket?.userData.landingMotion;if(motion){const limit=this.reducedMotion?.45:6,before=motion.age;motion.age=motion.water&&!this.reducedMotion?motion.age+delta:Math.min(limit,motion.age+delta);const floating=motion.water&&!this.reducedMotion&&rocket===this.rocket&&this.view==='follow';if(before<limit||floating&&now-motion.lastDraw>=1000/(this.quality?20:30)){settling=true;motion.lastDraw=now;}}}if(settling)this.draw();if(this.data.running===false&&!['impact','destroyed'].includes(this.data.flight?.status)&&!['impact','destroyed'].includes(this.data.other?.status))return Boolean(settling);const transition=this.separation,separating=transition&&this.data.running!==false&&transition.visualAge<.6;if(separating)transition.visualAge=Math.min(.6,transition.visualAge+elapsed);const releasing=this.launchStarted&&this.launchArmAge<(this.reducedMotion?.25:1.1);if(releasing)this.launchArmAge+=delta;const vapour=this.launchEffects?.advance(delta,Math.max(this.quality,Number(this.reducedMotion)),this.reducedMotion);if(this.impacts.advance(delta)||separating||releasing||vapour){this.draw();return true;}return false;}
+    const frame=this.followFrame;
+    if(frame&&frame.distance!==frame.goal){
+      const difference=frame.goal-frame.distance;
+      frame.distance=Math.abs(difference)<frame.goal*1e-5?frame.goal:frame.distance+difference*(1-Math.exp(-delta/(this.reducedMotion?.06:.25)));
+      settling=true;
+    }
+    const chuteTime=this.reducedMotion?.25:1.2;
+    if(this.lastChutePhase!=='stowed'&&this.chuteFrameAge<chuteTime){
+      this.chuteFrameAge=Math.min(chuteTime,this.chuteFrameAge+delta);
+      settling=true;
+    }
+    for(const rocket of [this.rocket,this.otherRocket]){
+      if(rocket?.userData.parachute?.advance(delta))settling=true;
+      const motion=rocket?.userData.landingMotion;
+      if(!motion)continue;
+      const limit=this.reducedMotion?.45:6,before=motion.age;
+      motion.age=motion.water&&!this.reducedMotion?motion.age+delta:Math.min(limit,motion.age+delta);
+      const floating=motion.water&&!this.reducedMotion&&rocket===this.rocket&&this.view==='follow';
+      if(before<limit||floating&&now-motion.lastDraw>=1000/(this.quality?20:30)){
+        settling=true;
+        motion.lastDraw=now;
+      }
+    }
+    const impacted=body=>body?.status==='impact'||body?.status==='destroyed';
+    if(running!==false||impacted(flight)||impacted(other)){
+      const transition=this.separation,separating=transition&&running!==false&&transition.visualAge<.6;
+      if(separating)transition.visualAge=Math.min(.6,transition.visualAge+elapsed);
+      const releasing=this.launchStarted&&this.launchArmAge<(this.reducedMotion?.25:1.1);
+      if(releasing)this.launchArmAge+=delta;
+      const vapour=this.launchEffects?.advance(delta,Math.max(this.quality,Number(this.reducedMotion)),this.reducedMotion);
+      if(this.impacts.advance(delta)||separating||releasing||vapour)settling=true;
+    }
+    if(settling&&redraw)this.draw();
+    return Boolean(settling);
+  }
   project(position){const p=position.clone().project(this.camera);const r=this.host.getBoundingClientRect();return {x:(p.x+1)*r.width/2,y:(1-p.y)*r.height/2,visible:p.z>=-1&&p.z<=1&&Math.abs(p.x)<.98&&Math.abs(p.y)<.98};}
   mapMarkers(){
     const f=this.data?.flight;

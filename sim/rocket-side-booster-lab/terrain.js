@@ -86,7 +86,25 @@ export function createWorldSurfaceTexture(){
  // Coarse orbital fallback leaves memory for six view-streamed kilometre-scale normal tiles.
  const texture=new THREE.DataTexture(pixels,width,height,THREE.RGFormat);texture.wrapS=THREE.RepeatWrapping;texture.magFilter=texture.minFilter=THREE.LinearFilter;texture.generateMipmaps=false;texture.needsUpdate=true;worldSurfaceTexture.value=texture;return texture;
 }
+// Scale and fractional origin of each wave layer. The follow camera uses
+// kilometres relative to the craft, so the shader only needs small offsets.
+const waveLayers=[[7160,3820],[1470,1470],[384,227],[68,26],[19,7.5]]
+ .map(([x,y])=>new THREE.Vector4(1/x,1/y,0,0));
+function anchorWaves(direction){
+ // Measure distance along the flight path. Projecting the entire sphere to
+ // its xz plane would squash waves to lines a quarter orbit from the pad.
+ const theta=Math.atan2(direction.x,direction.y),turn=theta/(2*Math.PI);
+ const blend=THREE.MathUtils.smoothstep(Math.abs(theta),.04,.08);
+ const local=R*direction.x*(1-blend),north=R*direction.z;
+ for(const layer of waveLayers){
+  // Match the launch chart near shore, then use whole tile counts per
+  // revolution to join across ±π. Reduce in double precision before upload.
+  layer.z=((.96*local-.28*north)*layer.x+blend*turn*Math.round(2*Math.PI*R*.96*layer.x))%1;
+  layer.w=((.28*local+.96*north)*layer.y+blend*turn*Math.round(2*Math.PI*R*.28*layer.y))%1;
+ }
+}
 export function orientGroundSphere(geometry,direction){
+ anchorWaves(direction);
  const data=geometry.userData;if(data.groundAnchor&&data.groundAnchor.distanceTo(direction)*R<5000)return false;
  data.groundBase ||= geometry.attributes.position.array.slice();data.groundAnchor=direction.clone();
  const target=direction.clone().applyAxisAngle(new THREE.Vector3(0,1,0),-.7),rotation=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),target),p=new THREE.Vector3(),positions=geometry.attributes.position,normals=geometry.attributes.normal;
@@ -148,6 +166,7 @@ float siteShadow(vec2 p,vec3 localSun){
 export const surfaceUniforms={uWorldSurface:worldSurfaceTexture,uDetailEnabled:{value:0},uDetailAtlas:{value:null},uDetailLookup:{value:null},uRegionalSurface:regionalSurfaceTexture,uRegionalSurfaceReady:{value:0},uSurfaceMap:{value:surfaceTexture},uSurfaceTime:{value:0},uSurfaceDetail:{value:1},uSurfaceRotation:{value:new THREE.Matrix3()},uSurfaceStrength:{value:1},uOrbitalMap:{value:null},uOrbitalBlend:{value:0},uAerialDensity:{value:0}};
 surfaceUniforms.uGroveShade={value:null};
 surfaceUniforms.uLowMist={value:0};
+surfaceUniforms.uWaveLayers={value:waveLayers};
 // Contact point in scene kilometres, age in seconds, impact strength.
 surfaceUniforms.uSplashdown={value:[new THREE.Vector4(),new THREE.Vector4()]};
 export const geographicGLSL=`
@@ -160,6 +179,7 @@ vec2 geographicUv(vec3 geo){return vec2(atan(geo.z,geo.x)/6.283185307+.5,asin(cl
 `;
 export const groundLight=`
 uniform float uLowMist;
+uniform vec4 uWaveLayers[5];
 uniform vec4 uSplashdown[2];
 #ifdef LAUNCH_LIGHTING
 uniform sampler2D uGroveShade;
@@ -273,6 +293,7 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
   vec3 biome=mix(vec3(.24,.37,.22),vec3(.075,.19,.12),trees*.6);biome=mix(biome,vec3(.43,.37,.25),dry*.4);biome=mix(biome,vec3(.34,.32,.26),rock);base=mix(base,biome,weight);
  }
  vec2 dx=dFdx(metres),dy=dFdy(metres);
+ vec2 localSea=world.xz*1000.,seaDx=dFdx(localSea),seaDy=dFdy(localSea);
  float detail=(1.0-smoothstep(12.0,110.0,footprint))*uSurfaceDetail;
  if(water<.5){
   // Broad colour masses survive minification and the lowest quality setting.
@@ -357,10 +378,11 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
   float small=1.-smoothstep(.08,.65,footprint);
   float sparkle=0.;
   mat2 wind=mat2(.96,.28,-.28,.96);
+  vec2 sea=wind*localSea,sx=wind*seaDx,sy=wind*seaDy;
   if(footprint<56.){
-    vec2 bankScale=vec2(1./7160.,1./3820.);
-    vec3 bank=textureGrad(uSurfaceMap,(wind*metres)*bankScale+vec2(broad,wash)*.64,
-        (wind*dx)*bankScale,(wind*dy)*bankScale).rgb;
+    vec2 bankScale=uWaveLayers[0].xy;
+    vec3 bank=textureGrad(uSurfaceMap,sea*bankScale+uWaveLayers[0].zw+vec2(broad,wash)*.64,
+        sx*bankScale,sy*bankScale).rgb;
     float depth=(1.-smoothstep(7.,56.,footprint))*(1.-.85*chop);
     float patchLight=smoothstep(.39,.65,bank.g*.67+bank.b*.33);
     float line=smoothstep(.62,.72,bank.r)*smoothstep(.43,.64,bank.b);
@@ -368,18 +390,18 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
           (vec3(.001,.031,.038)*patchLight+vec3(.066,.12,.14)*line),depth);
   }
   if(chop>0.){
-    vec2 sea=wind*metres,sx=wind*dx,sy=wind*dy;
     float t=uSurfaceTime;
-    vec3 drift=textureGrad(uSurfaceMap,sea/1470.,sx/1470.,sy/1470.).rgb-.5;
-    vec2 scale=vec2(1./384.,1./227.);
-    vec3 swell=textureGrad(uSurfaceMap,sea*scale+drift.rg*.57+vec2(.001,-.006)*t,sx*scale,sy*scale).rgb-.5;
+    vec2 driftScale=uWaveLayers[1].xy;
+    vec3 drift=textureGrad(uSurfaceMap,sea*driftScale+uWaveLayers[1].zw,sx*driftScale,sy*driftScale).rgb-.5;
+    vec2 scale=uWaveLayers[2].xy;
+    vec3 swell=textureGrad(uSurfaceMap,sea*scale+uWaveLayers[2].zw+drift.rg*.57+vec2(.001,-.006)*t,sx*scale,sy*scale).rgb-.5;
     float body=swell.b*2.4+swell.r*.55+drift.b*.86;
     float plane=smoothstep(-.13,.03,body)*.56+smoothstep(.16,.32,body)*.44;
     float crest=smoothstep(.42,.60,body);
     float silver=0.;
     if(small>0.){
-      vec2 rippleScale=vec2(1./68.,1./26.);
-      vec2 uv=sea*rippleScale+vec2(.009,-.024)*t+drift.gr*.75+swell.rg*.21;
+      vec2 rippleScale=uWaveLayers[3].xy;
+      vec2 uv=sea*rippleScale+uWaveLayers[3].zw+vec2(.009,-.024)*t+drift.gr*.75+swell.rg*.21;
       vec3 ripple=textureGrad(uSurfaceMap,uv,sx*rippleScale,sy*rippleScale).rgb-.5;
       float wave=ripple.r*1.74+ripple.b*.85+swell.g*.55;
       float filterWidth=mix(.24,.095,small);
@@ -389,8 +411,8 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
       plane+=small*(.28*smoothstep(-.11,.16,wave)-.14);
       crest+=lightEdge*small*.32;
       if(uSurfaceDetail>.0&&footprint<.18){
-        vec2 fineScale=vec2(1./19.,1./7.5);
-        vec2 streak=textureGrad(uSurfaceMap,sea*fineScale+vec2(-.007,.045)*t+ripple.gr*.23+drift.rg*.77,sx*fineScale,sy*fineScale).rg-.5;
+        vec2 fineScale=uWaveLayers[4].xy;
+        vec2 streak=textureGrad(uSurfaceMap,sea*fineScale+uWaveLayers[4].zw+vec2(-.007,.045)*t+ripple.gr*.23+drift.rg*.77,sx*fineScale,sy*fineScale).rg-.5;
         float edge=smoothstep(.17,.29,streak.x)*smoothstep(-.015,.15,streak.y+ripple.r*.67);
         silver+=edge*uSurfaceDetail*(1.-smoothstep(.018,.18,footprint));
       }
@@ -416,7 +438,7 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
     float radius=length(offset);
     if(radius<19.){
       float age=wakeSource.z;
-      vec2 wake=textureGrad(uSurfaceMap,offset/18.+vec2(.014,-.011)*age,dx/18.,dy/18.).rg-.5;
+      vec2 wake=textureGrad(uSurfaceMap,offset/18.+vec2(.014,-.011)*age,seaDx/18.,seaDy/18.).rg-.5;
       float r=radius+dot(wake,vec2(.78,.42));
       float front=1.32+3.85*log(1.+age*1.5);
       float band=abs(r-front);
