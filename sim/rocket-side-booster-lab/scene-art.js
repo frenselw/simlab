@@ -450,13 +450,13 @@ export function createLaunchEffects(){
    for(const source of sources.values())source.active=false;
    if(air){root.updateWorldMatrix(true,false);inverse.copy(root.matrixWorld).invert();}
  };
- root.sample=(nozzle,strength,t)=>{
+ root.sample=(nozzle,strength,t,counter,reach)=>{
    let s=sources.get(nozzle);
    if(!s){
      s={point:new THREE.Vector3(),last:new THREE.Vector3(),direction:new THREE.Vector3(),previous:new THREE.Vector3(),time:-1,carry:0};
      sources.set(nozzle,s);
    }
-   s.active=true;s.strength=strength;s.t=t;
+   s.active=true;s.strength=strength;s.t=t;s.counter=counter;s.reach=reach;
    s.point.copy(nozzle.localToWorld(end.set(0,0,0))).applyMatrix4(inverse);
    s.direction.copy(nozzle.localToWorld(end.set(0,-1,0))).applyMatrix4(inverse).sub(s.point).normalize();
  };
@@ -496,9 +496,17 @@ export function createLaunchEffects(){
          const p=spawn(.55+randomize()*.35,s.strength,false);
          const u=(i+1-s.carry)/(total-s.carry);
          const dir=end.copy(s.previous).lerp(s.direction,u).normalize();
-         p.origin.copy(s.last).lerp(s.point,u).addScaledVector(dir,3);
+         p.origin.copy(s.last).lerp(s.point,u).addScaledVector(dir,Math.min(3,s.reach*.55));
          // The last resolved nozzle speed plus a mixed, slower exhaust stream.
-         p.velocity.subVectors(s.point,s.last).multiplyScalar(1/(s.t-s.time)).addScaledVector(dir,105+randomize()*30);
+         p.velocity.subVectors(s.point,s.last).multiplyScalar(1/(s.t-s.time)).addScaledVector(dir,(105+randomize()*30)*(1-.92*s.counter));
+         if(s.counter>0){
+           // Deflected gas spreads around the axis and loses momentum to air.
+           const side=pose.position.set(0,Math.abs(dir.y)<.8?1:0,Math.abs(dir.y)<.8?0:1);
+           side.cross(dir).normalize().applyAxisAngle(dir,p.angle);
+           p.velocity.addScaledVector(side,52*s.counter);
+           p.origin.addScaledVector(side,1.6*s.counter);
+         }
+         p.drag=5+10*s.counter;
        }
        s.carry=total-number;
      }else s.carry=0;
@@ -511,7 +519,7 @@ export function createLaunchEffects(){
    root.getWorldQuaternion(rotation).invert().multiply(camera.quaternion);
    let count=0,ground=0;
    for(const p of particles)if(p.age>=0){
-     const a=p.age,progress=a/p.life,advance=p.ground?Math.log1p(a*1.5)/1.5:-Math.expm1(-5*a)/5;
+     const a=p.age,progress=a/p.life,advance=p.ground?Math.log1p(a*1.5)/1.5:-Math.expm1(-p.drag*a)/p.drag;
      pose.position.copy(p.origin).addScaledVector(p.velocity,advance);
      if(p.ground){ground++;pose.position.y+=a*a*1.05;}
      const width=p.size*(p.ground?17+a*11:2.8+a*8);
@@ -528,31 +536,64 @@ export function createLaunchEffects(){
 }
 
 function exhaustGeometry(){
- return new THREE.LatheGeometry([[.025,-1],[.22,-.89],[.62,-.67],[1,-.43],[.97,-.24],[.76,-.09],[.66,0]].map(([r,y])=>new THREE.Vector2(r,y)),16);
+ // One strip folds at its equator (the exit ring). The two halves draw
+ // the hot core and entrained outer flow in one call, including clusters.
+ const g=new THREE.CylinderGeometry(1,1,1,20,32,true);
+ // Three indexes a cylinder by longitude. Draw the entire veil before the
+ // core so the blend order cannot flip as the camera crosses a meridian.
+ const indices=g.index.array,ring=g.attributes.position;
+ const sorted=new Uint16Array(indices.length);
+ let veil=0,core=indices.length/2;
+ for(let i=0;i<indices.length;i+=3){
+   const y=ring.getY(indices[i])+ring.getY(indices[i+1])+ring.getY(indices[i+2]);
+   if(y<0){sorted.set(indices.subarray(i,i+3),veil);veil+=3;}
+   else{sorted.set(indices.subarray(i,i+3),core);core+=3;}
+ }
+ indices.set(sorted);
+ return g;
 }
 function exhaustMaterial(color,brightness=1.12){
  return new THREE.ShaderMaterial({
-   transparent:true,depthWrite:false,premultipliedAlpha:true,toneMapped:false,
-   uniforms:{edge:{value:new THREE.Color(color)},brightness:{value:brightness},bend:{value:new THREE.Vector2()},jet:{value:new THREE.Vector4(1,5,0,0)}},
+   transparent:true,depthWrite:false,premultipliedAlpha:true,toneMapped:false,side:THREE.DoubleSide,forceSinglePass:true,
+   uniforms:{counter:{value:0},edge:{value:new THREE.Color(color)},brightness:{value:brightness},bend:{value:new THREE.Vector2()},jet:{value:new THREE.Vector4(1,5,0,0)}},
    vertexShader:`
      #include <common>
      #include <logdepthbuf_pars_vertex>
      uniform vec4 jet;
      uniform vec2 bend;
-     varying vec3 vExhaust;
+     uniform float counter;
+     varying vec4 vExhaust;
      void main(){
-       float along=-position.y;
-       float flare=1.0+jet.z*along*2.7;
-       float ripple=1.0+along*.08*step(.0001,jet.w)*sin(uv.x*50.2655+along*19.0-jet.w);
-       vec4 p=vec4(position.x*jet.x*flare*ripple,position.y*jet.y,position.z*jet.x*flare*ripple,1.0);
+       float t=abs(position.y)*2.;
+       float outer=step(position.y,0.);
+       float diffuse=jet.z*(1.-counter);
+       float curl=smoothstep(.04,.68,counter);
+       // Keep both roots on the bell. Core gases always leave forwards.
+       // The mixing layer flares at low pressure or folds back in opposing flow.
+       float core=(.86+.24*sin(t*5.6))*(1.-smoothstep(.22,1.,t));
+       core+=diffuse*t*(2.7-.65*t);
+       float skirt=.86+t*(1.45+4.8*diffuse+2.65*counter);
+       skirt+=counter*.54*sin(t*3.14159);
+       float radius=mix(core,skirt,outer);
+       float along=mix(t,t*(4.8-6.95*t),outer*curl);
+       along+=outer*curl*t*.06*sin(uv.x*18.84956+jet.w*.5);
+       float ripple=sin(uv.x*31.41593+12.*t-jet.w);
+       radius*=1.+step(.0001,jet.w)*t*(.035+.055*outer)*ripple;
+       vec4 p=vec4(position.x*radius*jet.x,-along*jet.y,position.z*radius*jet.x,1.);
+       p.xz+=bend*jet.y*t*t*(1.+outer);
        #ifdef USE_INSTANCING
          p=instanceMatrix*p;
        #endif
-       p.xz+=bend*jet.y*along*along;
        vec4 view=modelViewMatrix*p;
        gl_Position=projectionMatrix*view;
        #include <logdepthbuf_vertex>
-       vExhaust=vec3(along,uv.x,abs(dot(normalize(normalMatrix*normal),normalize(view.xyz))));
+       // Fade the folded silhouette according to its local slope.
+       float slope=mix(1.,4.8-13.9*t,curl);
+       float spread=1.45+4.8*diffuse+counter*(2.65+1.7*cos(t*3.14159));
+       vec3 skin=normal*(jet.y*slope)+vec3(0.,jet.x*spread,0.);
+       vec3 n=normalize(normalMatrix*mix(normal,skin,outer));
+       float facing=abs(dot(n,normalize(view.xyz)));
+       vExhaust=vec4(t,uv.x,facing,position.y);
      }`,
    fragmentShader:`
      #include <common>
@@ -560,22 +601,28 @@ function exhaustMaterial(color,brightness=1.12){
      uniform vec3 edge;
      uniform float brightness;
      uniform vec4 jet;
-     varying vec3 vExhaust;
+     uniform float counter;
+     varying vec4 vExhaust;
      void main(){
        #include <logdepthbuf_fragment>
-       float along=vExhaust.x, facing=vExhaust.z;
+       float along=vExhaust.x, facing=vExhaust.z, outer=step(vExhaust.w,0.);
+       if(outer<.5&&gl_FrontFacing)discard;
        float stream=.9+.1*sin(along*25.0+sin(vExhaust.y*37.699)*.8-jet.w);
        float remaining=clamp(1.0-along,0.0,1.0);
-       float hot=pow(remaining,.75)*(.38+.62*facing)*brightness;
-       vec3 color=mix(edge,vec3(1.0,.98,.93),(.35*smoothstep(.22,.32,hot)+.65*smoothstep(.46,.68,hot)));
-       float glow=pow(remaining,.8)*(.34+.58*facing)*mix(stream,1.05,jet.z*.8)*brightness;
+       float hot=pow(remaining,1.16)*(.38+.62*facing)*brightness;
+       vec3 color=mix(edge,vec3(1.0,.98,.93),(.35*smoothstep(.22,.32,hot)+.65*smoothstep(.46,.68,hot))*(1.-.84*outer));
+       float glow=pow(remaining,.9)*(.06+.94*facing*facing)*mix(stream,1.05,jet.z*.8)*brightness;
        glow=min(1.0,glow);
-       gl_FragColor=vec4(color,glow+.75*jet.z*glow*(1.-glow));
+       float core=glow+.54*jet.z*glow*(1.-glow);
+       float veil=(.16+.23*jet.z+.45*counter)*stream*facing*facing;
+       veil*=smoothstep(0.,.25,along)*(1.-smoothstep(.29+.19*counter,1.,along));
+       color=mix(color,vec3(.95,.98,1.),.43*counter*outer);
+       gl_FragColor=vec4(color,mix(core,veil,outer));
        #include <colorspace_fragment>
-       // Keep additive emission at sea level. As the jet expands in thin
-       // air, attenuate the background so a bright limb cannot wash out the core.
+       // Blend emission with partial attenuation in air. In vacuum prevent
+       // a bright limb showing through the luminous core.
        gl_FragColor.rgb*=gl_FragColor.a;
-       gl_FragColor.a*=jet.z;
+       gl_FragColor.a*=mix(.58,1.,jet.z);
      }`
  });
 }
@@ -1037,17 +1084,10 @@ export function buildRocket(c,separated,capsuleOnly=false,lunar=false,lander=fal
   group.userData.translateRcs=translateRcs;
   const flame=new THREE.Group(),clustered=capsuleOnly||c.stages[separated?1:0].engine===0,exits=capsuleOnly?capsulePorts:clustered?[[-.61,-.61],[-.61,.61],[.61,-.61],[.61,.61]]:[[0,0]];flame.position.y=capsuleOnly?0:-.04;flame.userData.ports=capsuleOnly?capsulePorts:null;
   if(capsuleOnly){
-    for(const [radius,length,color,opacity]of [[.14,.80,'#6fcdff',.64],[.095,.55,'#a9e7ff',.85],[.055,.34,'#fff9ef',1]]){
-      const plume=instances(flame,new THREE.ConeGeometry(radius,length,20,6).rotateZ(Math.PI),new THREE.MeshBasicMaterial({color,transparent:true,opacity,blending:radius>.1?THREE.NormalBlending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}),exits.map(([x,y,z,angle])=>[x+Math.sin(angle)*length/2,y-Math.cos(angle)*length/2,z,1,1,1,0,0,angle]));
-      // Apply the same exit-tangent constraint to all capsule ports.
-      const bend=flame.userData.bend??=new THREE.Vector2();
-      plume.material.onBeforeCompile=shader=>{
-        shader.uniforms.jetBend={value:bend};
-        shader.vertexShader='uniform vec2 jetBend;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-          '#include <begin_vertex>\nfloat along=0.5-position.y/'+length+'; transformed.xz+=jetBend*'+length+'*along*along;');
-      };
-      plume.material.customProgramCacheKey=()=>'capsule-flow-'+length;
-      plume.computeBoundingSphere();
+    for(const [x,y,z,angle] of capsulePorts){
+      const port=new THREE.Mesh(exhaustGeometry(),exhaustMaterial('#6fcdff',1.28));
+      port.position.set(x,y,z);port.rotation.z=angle;port.frustumCulled=false;
+      flame.add(port);
     }
   }else{
     const edge=clustered?'#ff9a38':separated?'#74c2ff':'#73b8ed';

@@ -593,6 +593,46 @@ async function launchCamera(base,label){
   report.flows.push({label,case:'night-launch-lighting',lighting,ignition,departure});
 }
 
+// Isolate a single firing engine in nozzle coordinates so sky colour,
+// auto-framing and vehicle motion cannot account for a wider jet.
+function sampleJetFlow(s,Three,f){
+  const renderer=s.renderer,previous=renderer.getRenderTarget();
+  const target=new Three.WebGLRenderTarget(224,256);
+  const stage=new Three.Scene(),camera=new Three.OrthographicCamera(-14,14,5,-27,.1,100);
+  camera.position.z=35;
+  const flame=s.rocket.userData.flame;
+  const copy=new Three.Mesh(flame.children[0].geometry,flame.children[0].material);
+  const {jet,counter,bend}=copy.material.uniforms;
+  copy.frustumCulled=false;stage.add(copy);stage.background=new Three.Color(0);
+  const pixels=new Uint8Array(224*256*4);
+  function measure(height,speed,throttle=.75,side=0){
+    const body={...f,state:[RocketParts.R+height,0,0,speed,side,0],attitude:Math.PI,
+      angularVelocity:0,controls:{...f.controls,lit:true,throttle}};
+    s.drawEngine(s.rocket,body);
+    renderer.render(stage,camera);
+    renderer.readRenderTargetPixels(target,0,0,224,256,pixels);
+    let width=0,reach=0,returning=0;
+    for(let y=0;y<256;y++){
+      let row=0;
+      for(let x=0;x<224;x++){
+        const j=4*(224*y+x);
+        if(Math.max(pixels[j],pixels[j+1],pixels[j+2])<12)continue;
+        row++;reach=Math.max(reach,216-y);
+        if(y>218)returning++;
+      }
+      width=Math.max(width,row);
+    }
+    return {width,reach,returning,counter:counter.value,spread:jet.value.z,bend:bend.value.x};
+  }
+  try{
+    renderer.setRenderTarget(target);
+    return {low:measure(0,0),still:measure(10000,0),opposing:measure(10000,500),
+      coflow:measure(10000,-500),weak:measure(10000,150,.15),strong:measure(10000,150,1),
+      cross:measure(10000,0,1,300),thin:measure(42000,500),
+      vacuum:measure(175000,3100),space:measure(175000,-900,.75,1400)};
+  }finally{renderer.setRenderTarget(previous);target.dispose();s.draw();}
+}
+
 async function propulsionArt(base,label){
   const launch=(boosters,ignite=true)=>{
     let state=M.change(T.launched(),{type:'workshop'});
@@ -678,6 +718,14 @@ async function propulsionArt(base,label){
     return {visible:flame.visible,pixels,bright:flame.children[0].material.uniforms.brightness.value};`);
   assert(upperJet.visible&&upperJet.bright>=1.5&&upperJet.pixels.changed>40&&upperJet.pixels.peak>65,JSON.stringify(upperJet));
   await shot(label+'-propulsion-upper-stage');
+  const flow=await call(`return (${sampleJetFlow})(app.getScene(),window.__plumeThree,app.getState().flight);`);
+  report.flows.push({label,case:'exhaust-flow',flow});
+  assert(flow.opposing.reach<flow.still.reach&&flow.still.reach<flow.coflow.reach,JSON.stringify(flow));
+  assert(flow.opposing.returning>0&&flow.coflow.returning===0&&flow.vacuum.returning===0,JSON.stringify(flow));
+  assert(flow.weak.counter>flow.strong.counter&&flow.thin.counter<flow.opposing.counter);
+  assert(flow.low.width<flow.thin.width&&flow.thin.width<flow.vacuum.width,JSON.stringify(flow));
+  assert(flow.cross.bend>0&&flow.space.bend===0);
+  assert.deepEqual(flow.vacuum,flow.space);
   await viewport(390,844);
   await call('app.getScene().resize();');
   await shot(label+'-propulsion-upper-stage-mobile');

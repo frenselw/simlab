@@ -363,3 +363,11 @@ Chrome 手機模擬以 769 px 的 body 最小高度及捲動還原重現問題�
 沿用非評核工作台，無新依賴或存檔。保持大氣光暈的深度測試，固定在雲層之後、火箭尾焰之前繪製。用現有 propulsion-art 案例重現二級火箭在 174.9 km、13% 油門及 346° 時的近景，檢查鏡頭略向上及向下時的實際繪製次序與手機截圖。
 
 原版在微仰視時將地球球心排到鏡頭後，光暈因而後畫並遮暗尾焰。固定次序後，按噴流膨脹程度逐漸減少亮背景穿透焰心，海平面保留原有加亮效果。Chrome 159 手機比例檢查 90、174.9、250、400 km，繪製次序與 propulsion-art 測試均通過。證據見 `output/playwright/rocket-side-booster-lab/` 下的 `limb-zero-original.png`、`limb-fixed.png`、`rocket-limb-report.json` 和 `rocket-limb-propulsion-report.json`。19 個 Node 測試通過，`npm run check:tests` 核對 310 個項目，未實測手機硬件。
+
+## 逆向點火及低壓噴流
+
+沿用非評核工作台與原有測試登記，不增加依賴、存檔或評分。飛行求解器照舊。用噴嘴座標分解相對氣流，以迎面動壓與每個噴口推力面密度之比估算焰心收縮、外層回流。環境壓力以現有大氣密度比例近似，隨高度連續改變噴流張角，真空不受平移速度影響。參考 [NASA 低壓噴流](https://ntrs.nasa.gov/citations/20110015765)及[逆向推進風洞研究](https://fun3d.larc.nasa.gov/papers/srp_cfd_jsr_larc.pdf)。這是視覺化近似，沒有機種實測出口壓力、激波或燃燒化學求解。
+
+在 propulsion-art 測試內比較同引擎、油門、鏡頭的靜止、上升逆噴、下降順流及真空，檢查側風、油門、低壓寬度、地平線疊色、分離後助推器與太空艙噴口。以手機比例截圖核對形狀、連續過渡及噴流方向。
+
+Chrome 159 測試通過。固定正交鏡頭、二級引擎、75% 油門及同一亮度門檻，海平面靜止和 175 km 真空的可見噴流最大寬度分別為 30 至 31、96 像素（不同火焰動畫時間取樣）。10 km 逆向上升 500 m/s、靜止、下降 500 m/s 時可見軸向長度分別為 46、126、135 像素。像素只作渲染比較，不是實測噴流尺度。完整 propulsion-art、heldControls 及 19 個 Node 測試通過，`npm run check:tests` 核對 310 個項目。報告在 `output/playwright/rocket-side-booster-lab/` 下的 `counterflow-regression-report.json`、`counterflow-check-report.json` 和 `counterflow-comparison.html`。未在實體手機量測效能。

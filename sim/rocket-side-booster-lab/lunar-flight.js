@@ -313,13 +313,20 @@
   function log(f,type,extra){
     f.lunar.events.push({type,t:f.t,altitude:f.orbit?.height, fuel:f.capsule.fuel,...extra});
   }
-  function coreSettings(f){
+  const scaledEngine=e=>({thrust:e.thrust*LANDING_LAUNCHER.scale,isp:e.isp});
+  const lowerEngines=P.ENGINES.map(scaledEngine),landingBooster=scaledEngine(P.BOOSTER);
+  const returnEngine={thrust:THRUST,isp:ISP};
+  function engineSpec(f,booster=false){
     const landing=f.lunar.landingMission;
-    const engine=f.capsule.detached?(landing?LANDER:{thrust:THRUST,isp:ISP}):
-      landing&&f.active===1?LANDING_LAUNCHER.upper:P.ENGINES[f.craft.stages[f.active].engine];
+    if(booster)return landing?landingBooster:P.BOOSTER;
+    if(f.capsule.detached)return landing?LANDER:returnEngine;
+    if(landing&&f.active===1)return LANDING_LAUNCHER.upper;
+    return (landing&&f.active===0?lowerEngines:P.ENGINES)[f.craft.stages[f.active].engine];
+  }
+  function coreSettings(f){
+    const engine=engineSpec(f);
     const fuel=f.capsule.detached?f.capsule.fuel:f.fuel[f.active];
-    const multiplier=landing&&!f.capsule.detached&&f.active===0?LANDING_LAUNCHER.scale:1;
-    const force=f.controls.lit&&fuel>0&&!f.lunar.entry?multiplier*engine.thrust*f.controls.throttle:0;
+    const force=f.controls.lit&&fuel>0&&!f.lunar.entry?engine.thrust*f.controls.throttle:0;
     return {force,fuel,flow:flow(force,engine.isp)};
   }
   function flightMass(f){
@@ -1210,5 +1217,5 @@
     return [up,right,depth];
   });}
   const flightUtc=f=>C.utc(epoch(f)+f.t);
-  return Object.freeze({LAUNCH,FAST_WARP,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,trajectory,forecast,localForecast,moonForecast});
+  return Object.freeze({LAUNCH,FAST_WARP,engineSpec,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,trajectory,forecast,localForecast,moonForecast});
 });
