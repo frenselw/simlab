@@ -51,10 +51,10 @@
  vec3 tint=mix(vec3(.83,.98,1.16),vec3(1.08,1.025,.94),smoothstep(.01,.16,incidence));
  float edge=1.-smoothstep(.045,.26,abs(dot(normal,normalize(vViewPosition))));
  outgoingLight=(outgoingLight-totalEmissiveRadiance)*tint*plane+totalEmissiveRadiance;
- outgoingLight+=edge*vec3(.13,.21,.24)*smoothstep(-.42,.18,incidence);
+ ${material.userData?.noRimLight?'':'outgoingLight+=edge*vec3(.13,.21,.24)*smoothstep(-.42,.18,incidence);'}
  outgoingLight=mix(diffuseColor.rgb*(vec3(.020,.028,.045)+skyFill)+totalEmissiveRadiance,outgoingLight,solarVisibility);
  outgoingLight+=diffuseColor.rgb*localIllumination(vShadowWorld,worldNormal,${material.userData?.vapour?'0.0':'1.0'});
- #include <opaque_fragment>`);};material.customProgramCacheKey=()=>key+'-planet-shadow';material.needsUpdate=true;
+ #include <opaque_fragment>`);};material.customProgramCacheKey=()=>key+'-planet-shadow'+(material.userData?.noRimLight?'-terrain':'');material.needsUpdate=true;
    }
    visibility.value=bodyVisibility;
   }});

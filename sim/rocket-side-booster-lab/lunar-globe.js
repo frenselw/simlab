@@ -5,7 +5,9 @@ export const moonLighting=`
   vec3 shadeMoon(float reflectance,float sunlight){
     float plane=.34*smoothstep(.0,.08,sunlight)+.40*smoothstep(.20,.27,sunlight)+.39*smoothstep(.54,.64,sunlight);
     vec3 tint=mix(vec3(.59,.64,.91),vec3(1.08,1.00,.88),smoothstep(.015,.29,sunlight));
-    return reflectance*(vec3(.008,.010,.019)+tint*mix(1.15*pow(max(0.,sunlight),.72),plane,.58));
+    // A cool night-side fill keeps the silhouette readable against space.
+    vec3 fill=mix(vec3(.083,.105,.165),vec3(.008,.010,.019),smoothstep(-.08,.16,sunlight));
+    return max(.065,reflectance)*(fill+tint*mix(1.15*pow(max(0.,sunlight),.72),plane,.58));
   }
 `;
 
@@ -17,35 +19,55 @@ export function lunarImpactSize(impact){
 
 export function createLunarEffects(){
   const C=window.RocketCelestial,radius=C.MOON_RADIUS;
-  const count=128,positions=new Float32Array(count*3),styles=new Float32Array(count*2);
+  const count=256,positions=new Float32Array(count*3),styles=new Float32Array(count*3),flow=new Float32Array(count*3);
   const particles=Array.from({length:count},()=>({age:0,life:0,point:new T.Vector3(),up:new T.Vector3(),velocity:new T.Vector3()}));
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.BufferAttribute(positions,3));
-  geometry.setAttribute('style',new T.BufferAttribute(styles,2));
+  geometry.setAttribute('style',new T.BufferAttribute(styles,3));
+  geometry.setAttribute('flow',new T.BufferAttribute(flow,3));
+  const focal={value:1};
   const material=new T.ShaderMaterial({
     transparent:true,depthWrite:false,
-    vertexShader:`attribute vec2 style;
-      varying vec2 particleStyle;
+    uniforms:{focal},
+    vertexShader:`attribute vec3 style,flow;
+      uniform float focal;
+      varying vec3 particleStyle;
+      varying vec2 along;
       #include <common>
       #include <logdepthbuf_pars_vertex>
       void main(){
         particleStyle=style;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-        gl_PointSize=abs(style.y);
+        vec4 eye=modelViewMatrix*vec4(position,1.);
+        gl_Position=projectionMatrix*eye;
+        vec3 v=mat3(modelViewMatrix)*flow;
+        vec2 d=v.xy+eye.xy*v.z/max(.0001,-eye.z);
+        along=length(d)>.001?normalize(d):vec2(1.,0.);
+        // Particle diameters in metres, scene units in kilometres.
+        gl_PointSize=clamp(abs(style.y)*.001*focal/max(.0001,-eye.z),1.,76.);
         #include <logdepthbuf_vertex>
       }`,
-    fragmentShader:`varying vec2 particleStyle;
+    fragmentShader:`varying vec3 particleStyle;
+      varying vec2 along;
       #include <logdepthbuf_pars_fragment>
       void main(){
         #include <logdepthbuf_fragment>
-        float edge=1.-smoothstep(.12,.5,length(gl_PointCoord-.5));
-        vec3 gray=particleStyle.y>0.?vec3(.89,.80,.70):vec3(.50,.49,.63);
-        gl_FragColor=vec4(gray,edge*particleStyle.x);
+        vec2 uv=(gl_PointCoord-.5)*vec2(2.,-2.);
+        vec2 p=vec2(dot(uv,along),dot(uv,vec2(-along.y,along.x)));
+        bool debris=particleStyle.y<0.;
+        float fine=particleStyle.z;
+        p.y*=debris?1.:mix(2.35,5.,fine);
+        float opacity=1.-smoothstep(.0,1.,length(p));
+        vec3 gray=debris?vec3(.50,.49,.63):mix(vec3(.80,.775,.72),vec3(.96,.90,.78),fine);
+        gl_FragColor=vec4(gray,opacity*particleStyle.x);
       }`
   });
   const effect=new T.Group(),dust=new T.Points(geometry,material);
   dust.name='lunar-dust-and-ejecta';
   dust.frustumCulled=false;
+  const buffer=new T.Vector2();
+  dust.onBeforeRender=(renderer,scene,camera)=>{
+    focal.value=.5*renderer.getDrawingBufferSize(buffer).y*camera.projectionMatrix.elements[5];
+  };
   const glow=document.createElement('canvas');
   glow.width=glow.height=64;
   const ctx=glow.getContext('2d'),gradient=ctx.createRadialGradient(32,32,0,32,32,32);
@@ -62,7 +84,7 @@ export function createLunarEffects(){
   effect.add(dust,flash);
   let impact=null,age=0,lastFlight=null,source=null,remainder=0,cursor=0,reduced=false,quality=0;
   const position=new T.Vector3(),world=new T.Vector3();
-  const elevation=point=>C.moonTerrain(...C.moonMap(point.toArray()));
+  const elevation=point=>C.moonTerrain(...C.moonMap([point.x,point.y,point.z]));
   function worldPoint(point,basis,center){
     world.copy(center);
     basis.forEach((axis,i)=>world.addScaledVector(axis,point.getComponent(i)*.001));
@@ -73,14 +95,19 @@ export function createLunarEffects(){
     const tangent=new T.Vector3(-up.z,0,up.x);
     if(tangent.lengthSq()<1e-9)tangent.set(1,0,0);
     tangent.normalize();
-    const angle=cursor*2.399963,spread=(cursor%11)/10;
-    const speed=ejecta?(1+spread)*lunarImpactSize(impact)*1.7:2+13*spread;
+    const angle=cursor*2.399963,spread=(cursor*.41421356)%1;
+    const lift=(cursor*.75487767)%1;
+    p.fine=cursor%3===0;
+    const speed=ejecta?(1+spread)*lunarImpactSize(impact)*1.7:3+spread*(p.fine?14:8);
     p.velocity.copy(tangent).multiplyScalar(Math.cos(angle)*speed)
       .addScaledVector(new T.Vector3().crossVectors(up,tangent),Math.sin(angle)*speed)
-      .addScaledVector(up,ejecta?1.6+spread*4:.24+speed*.06);
+      .addScaledVector(up,ejecta?1.6+spread*4:.28+lift*.49);
     p.point.copy(point);
+    // Scatter the source across the exhaust footprint, then follow a low
+    // ballistic arc. Fine grains outrun the wider, softer dust streaks.
+    if(!ejecta)p.point.addScaledVector(p.velocity,(.24+spread*.52)/speed);
     p.age=0;
-    p.life=ejecta?.65+spread*1.15:.35+spread*.63;
+    p.life=ejecta?.65+spread*1.15:.52+lift*.48;
     p.ejecta=ejecta;
   }
   effect.update=(f,basis,center,craft,motion,level)=>{
@@ -115,7 +142,7 @@ export function createLunarEffects(){
             if(gap(mid)>0)low=mid;else high=mid;
           }
           const point=fixed.addScaledVector(exhaust,high).normalize();
-          source={point:point.clone().multiplyScalar(radius+elevation(point)+.22),
+          source={point:point.clone().multiplyScalar(radius+elevation(point)+.09),
             strength:f.controls.throttle*(1-T.MathUtils.smoothstep(high,5,42))};
         }
       }
@@ -125,11 +152,16 @@ export function createLunarEffects(){
       if(p.age>=p.life)continue;
       const a=p.age;
       position.copy(p.point).addScaledVector(p.velocity,a).addScaledVector(p.up,-.81*a*a);
-      const ground=radius+elevation(position.clone().normalize());
+      const ground=radius+elevation(world.copy(position).normalize());
       if(position.length()<ground)continue;
       worldPoint(position,basis,center).toArray(positions,visible*3);
-      styles[visible*2]=(1-a/p.life)*(p.ejecta?.9:.8);
-      styles[visible*2+1]=p.ejecta?-(2+p.life):4+a*10;
+      world.set(0,0,0);
+      for(let i=0;i<3;i++)world.addScaledVector(basis[i],p.velocity.getComponent(i)-1.62*a*p.up.getComponent(i));
+      world.toArray(flow,visible*3);
+      const t=a/p.life;
+      styles[visible*3]=p.ejecta?.9*(1-t):(.4+.6*T.MathUtils.smoothstep(t,0,.12))*(1-t*t)*(p.fine?.72:.32);
+      styles[visible*3+1]=p.ejecta?-.10:p.fine?.17+.34*t:.66+1.65*t;
+      styles[visible*3+2]=Number(p.fine);
       visible++;
     }
     geometry.setDrawRange(0,visible);
@@ -149,7 +181,7 @@ export function createLunarEffects(){
     age+=dt;
     for(const p of particles)if(p.age<p.life)p.age+=dt;
     if(source&&running){
-      remainder+=dt*source.strength*(reduced?13:quality?48:82);
+      remainder+=dt*Math.sqrt(source.strength)*(reduced?35:quality?180:320);
       while(remainder>=1){emit(source.point);remainder--;}
     }
     return active||Boolean(source&&running);
@@ -339,7 +371,9 @@ export function createLunarGround(globe){
   const foot=ground.userData.contact={value:new T.Vector4()};
   const localBlend=ground.userData.localBlend={value:0};
   const {albedo,uRegolith,detailBlend,uFixedSun}=globe.material.uniforms;
-  ground.material.customProgramCacheKey=()=>'lunar-regolith-v3';
+  // A grazing-angle highlight belongs on the vehicle, not the horizon.
+  ground.material.userData.noRimLight=true;
+  ground.material.customProgramCacheKey=()=>'lunar-regolith-v4';
   ground.material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{albedo,uRegolith,detailBlend,uFixedSun,uFoot:foot,uLocalBlend:localBlend});
     const vary='varying vec2 vChart,vMetres;varying vec3 vUp;\n';
@@ -373,12 +407,12 @@ export function createLunarGround(globe){
       vec3 local=gl_FragColor.rgb*mix(vec3(.75,.85,1.20),vec3(.92,1.,1.18),facet)*(1.-shade*.66);
       vec3 distant=paintedMoon(vChart,dot(normalize(vUp),uShadowSun));
       float blend=uLocalBlend*(1.-smoothstep(300.,3000.,length(towardFoot.xz)));
-      // Keep the same sunlit rims through the hand-off. Fade each scale
-      // before its repeating period is visible, then yield to physical relief.
+      // Only filter unresolved detail. Approaching a crater must not
+      // attenuate its slopes as the pixel footprint gets smaller.
       vec2 sun=tangentSun(vChart);
-      float basin=dot(stone.rg-.5,sun)*smoothstep(.24,1.1,pixel)*(1.-smoothstep(2.,5.,pixel));
-      float gravel=dot(chips.rg-.5,turn*sun)*smoothstep(.018,.16,pixel)*(1.-smoothstep(.23,.8,pixel));
-      float relief=(basin+.72*gravel)*facet*smoothstep(.0,.35,blend);
+      float basin=dot(stone.rg-.5,sun)*(1.-smoothstep(2.,5.,pixel));
+      float gravel=dot(chips.rg-.5,turn*sun)*(1.-smoothstep(.23,.8,pixel));
+      float relief=(.85*basin+.68*gravel)*(.48+.52*facet)*smoothstep(.0,.35,blend);
       gl_FragColor.rgb=mix(distant,local,blend)*(1.+clamp(1.25*relief,-.29,.32));`);
   };
   let anchor,east,north,previousImpact;
@@ -407,7 +441,7 @@ export function createLunarGround(globe){
       chart[2*i+1]=latitude/circumference;
       // Remove unresolved bumps from the distant rings, not from the
       // simulation or the terrain beneath the feet.
-      const weight=1-T.MathUtils.smoothstep(Math.hypot(x,z),520,1850);
+      const weight=1-T.MathUtils.smoothstep(Math.hypot(x,z),1100,3000);
       appearance.shade=.28;
       let elevation=weight?weight*C.moonTerrain(longitude,latitude,appearance):0;
       const range=crater?Math.hypot(x,z)/crater:Infinity;
@@ -522,8 +556,10 @@ export function createLunarGlobe(){
       (1-T.MathUtils.smoothstep(moonAltitude,20000000,maxDetailAltitude))*
       T.MathUtils.smoothstep(pixels,minDetailPixels,160)*
       T.MathUtils.smoothstep(performance.now()-loadedAt,0,fadeMilliseconds):0;
-    // Let the established landing mesh take over as the spacecraft approaches touchdown.
-    reliefBlend.value=detailBlend.value*T.MathUtils.smoothstep(moonAltitude,8000,50000)*
+    // The orbit map still shows the whole disk after touchdown. Only
+    // transition to the landing mesh for a physical camera near the surface.
+    const local=camera.isOrthographicCamera?1:T.MathUtils.smoothstep(moonAltitude,8000,50000);
+    reliefBlend.value=detailBlend.value*local*
       (1-T.MathUtils.smoothstep(moonAltitude,850000,2500000));
     globe.geometry=relief&&(reliefBlend.value>0||moonAltitude<=8000)?relief:sphere;
     if(requested)return;

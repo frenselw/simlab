@@ -168,7 +168,7 @@ export class RocketScene{
     return this.zoom;
   }
   lockOrbitFrame(){
-    if(!this.orbitFocus&&this.orbitFrame){const {target,halfHeight}=this.orbitFrame;this.orbitFocus={target:target.clone(),halfHeight};}
+    if(!this.orbitFocus&&this.orbitFrame){const {target,halfHeight,moonCenter}=this.orbitFrame;this.orbitFocus={target:target.clone(),halfHeight,moonCenter};}
   }
   transformOrbit(factor,from,to){
     if(!isOrbitView(this.view)||!this.orbitFrame)return false;
@@ -191,7 +191,7 @@ export class RocketScene{
       const orientation=this.orbitOrientation??=orbitAttitude(this.yaw,pitch);
       if(isOrbitView(this.view)&&this.orbitFrame){
         this.lockOrbitFrame();
-        if(this.zoom>2&&!this.orbitFocus.rotationDepthSet){
+        if(this.zoom>2&&!this.orbitFocus.moonCenter&&!this.orbitFocus.rotationDepthSet){
           // Set the rotation centre at the focused object's depth without shifting its screen position.
           const {target}=this.orbitFocus,{right,up}=this.orbitFrame;
           const depth=viewAxis.clone().applyQuaternion(orientation),offset=new THREE.Vector3();
@@ -206,13 +206,15 @@ export class RocketScene{
           target.addScaledVector(depth,plane);
           this.orbitFocus.rotationDepthSet=true;
         }
-        const sensitivity=1/Math.sqrt(Math.max(1,this.zoom));
+        const sensitivity=Math.max(.35,1/Math.sqrt(Math.max(1,this.zoom)));
         dx*=sensitivity;dy*=sensitivity;
       }
-      if(this.view==='follow'){
-        this.followManual=true;
-        orientation.copy(levelFollowDrag(orientation,turn,dy));
-      }else orientation.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-dy*.006,dx*.008,0,'YXZ'))).normalize();
+      const follow=this.view==='follow';
+      if(follow)this.followManual=true;
+      // Keep a level horizon near terrain. In space drag about the screen
+      // axes, including straight through the poles of the local frame.
+      if(follow&&!this.freeFollow)orientation.copy(levelFollowDrag(orientation,turn,dy));
+      else orientation.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-dy*.006,follow?turn:dx*.008,0,'YXZ'))).normalize();
     }
     this.cameraDirty=true;if(draw)this.draw();
     return true;
@@ -247,7 +249,11 @@ export class RocketScene{
   clearBoosterDrop(){if(this.boosterDrop){this.scene.remove(this.boosterDrop.body);dispose(this.boosterDrop.body);this.boosterDrop=null;}}
   setData(data){
     const previous=this.data?.flight,f=data.flight,craft=JSON.stringify(data.craft),key=JSON.stringify([data.craft,f?.separated,f?.capsule?.detached,Boolean(f?.lunar)]);
-    if(previous?.lunar!==f?.lunar){
+    // The flight is updated in place. Remember which map the saved pan
+    // belongs to even when we cross the boundary in another view.
+    const moonMap=Boolean(f?.lunar?.landingMission&&f.moon.height<RocketLunar.MOON_MAP_HEIGHT);
+    if(previous?.lunar!==f?.lunar||moonMap!==this.moonMap){
+      this.moonMap=moonMap;this.orbitFrame=null;
       this.cameraViews.delete('orbit');this.cameraViews.delete('plane');
       this.orbitFocus=null;
       if(isOrbitView(this.view))this.zoom=1;
@@ -531,10 +537,13 @@ export class RocketScene{
     const orientation=this.orbitOrientation??orbitAttitude(yaw,pitch);
     const right=rightAxis.clone().applyQuaternion(orientation);
     const up=upAxis.clone().applyQuaternion(orientation),point=new THREE.Vector3();
-    if(f?.lunar?.landingMission&&f.moon.height<RocketLunar.MOON_MAP_HEIGHT){
+    if(this.moonMap){
       const center=point.fromArray(f.sky.moon).applyQuaternion(this.worldRotation).multiplyScalar(3000/P.R);
       const radius=RocketLunar.MOON_RADIUS*3/P.R;
       const fit=this.orbitFocus||{target:center,halfHeight:1.26*radius/Math.min(1,aspect)};
+      // Preserve the user's offset relative to the moving Moon.
+      if(fit.moonCenter)fit.target.sub(fit.moonCenter).add(center);
+      fit.moonCenter=center;
       target.copy(fit.target);
       const height=fit.halfHeight/this.zoom;
       this.orbitFrame={...fit,right,up,pixelsPerUnit:this.host.clientHeight/(2*height)};
@@ -804,10 +813,15 @@ export class RocketScene{
       // Bring the horizon into the launch composition, easing back on ascent.
       if(!moonLocal&&this.pitch===.18)cameraPitch-=.255*(1-THREE.MathUtils.smoothstep(agl,12,680));
       const earthRadius=moonLocal?Math.asin(RocketLunar.MOON_RADIUS/(RocketLunar.MOON_RADIUS+Math.max(0,f.moon.height))):Math.asin(P.R/(P.R+altitude));
-      // Keep the limb below the craft as the globe recedes.
-      cameraPitch=Math.max(cameraPitch,Math.PI/2-earthRadius-THREE.MathUtils.degToRad(7));
+      // Frame the lunar horizon above the lander in low orbit, including
+      // on the night side. Ease back to the landing angle near the surface.
+      const limb=THREE.MathUtils.degToRad(moonLocal?7:-7);
+      cameraPitch=Math.max(cameraPitch,Math.PI/2-earthRadius+limb);
     }
-    if(this.view==='follow')this.followPitch=cameraPitch;
+    if(this.view==='follow'){
+      this.followPitch=cameraPitch;
+      this.freeFollow=(moonLocal?f.moon.height:altitude)>20000;
+    }
     if(!space){distance/=this.zoom;this.camera.fov=40;}
     const moonRadius=lunar?RocketLunar.MOON_RADIUS*(space?3/P.R:.001):0;
     this.moonTarget=skyFrame?new THREE.Vector3(...skyFrame.moon).applyQuaternion(worldRotation)
@@ -823,7 +837,7 @@ export class RocketScene{
     const landingSite=moonBasis&&lunar.handoff==='auto'&&f.status==='flying'?lunar.auto.site:null;
     if(landingSite){
       if(!this.lunarLandingMarker){
-        const ring=new THREE.RingGeometry(.004,.0052,40).rotateX(-Math.PI/2);
+        const ring=new THREE.RingGeometry(.0048,.005,64).rotateX(-Math.PI/2);
         const material=new THREE.MeshBasicMaterial({color:'#81e9ed',transparent:true,opacity:.82,depthWrite:false,toneMapped:false});
         this.lunarLandingMarker=new THREE.Mesh(ring,material);
         this.lunarLandingMarker.name='lunar-landing-target';
@@ -831,9 +845,10 @@ export class RocketScene{
       }
       const marker=this.lunarLandingMarker,up=new THREE.Vector3();
       moonBasis.forEach((axis,i)=>up.addScaledVector(axis,landingSite.point[i]));
-      marker.position.copy(moonPosition).addScaledVector(up,moonRadius+(landingSite.elevation+1)*.001);
+      marker.position.copy(moonPosition).addScaledVector(up,moonRadius+(landingSite.elevation+.12)*.001);
       marker.quaternion.setFromUnitVectors(upAxis,up);
-      marker.visible=true;
+      marker.material.opacity=.64*THREE.MathUtils.smoothstep(f.moon.surface.height,9,32);
+      marker.visible=marker.material.opacity>0;
       if(!this.lunarSurveyLight){
         this.lunarSurveyLight=new THREE.SpotLight('#e9efff',.009,.15,.64,.8);
         this.scene.add(this.lunarSurveyLight,this.lunarSurveyLight.target);

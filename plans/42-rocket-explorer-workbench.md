@@ -314,3 +314,9 @@ Chrome 手機模擬以 769 px 的 body 最小高度及捲動還原重現問題�
 沿用非評核工作台、無快照合約。室內場景與發射台分開，沿用本機 Three.js，以靜態批次幾何建造廠房。組裝入口保留任務及九種零件、順序提示、檢查推重比、點按與拖拉接合。飛行頂欄直接切換專注及操控，不改變播放狀態。驗證窄屏、橫屏、桌面、零件裝拆、雙級及發射、專注來回與包裝依賴。
 
 驗證（本機 Chrome 模擬，未在實體手機驗證）：既有 `assembly,layout,preparation source` 通過，涵蓋七種尺寸、兩級組裝、分離、回廠、延遲載入及 WebGL 恢復。最終 Sites 靜態包另在 382×674、320×568、1280×800 驗證廠房與發射台互斥、手動組裝、旋轉、飛行中專注來回、返回工廠與暫停環月。在兩款手機尺寸亦以瀏覽器觸控拖拉引擎和燃料箱、取消及重試。空廠房首個視角錄得 7 次繪製呼叫，並非實機幀率。19 個 Node 測試檔及 `npm run check:tests` 通過，沿用現有測試註冊。截圖見 `output/playwright/rocket-side-booster-lab/rocket-hangar-preview.png` 及同目錄 `rocket-focus.png`。
+
+### 2026-12-24 軌道取景及月面近景
+
+沿用非評核工作台合約，無評分、快照或新增相依。發射台及月面保留防穿地，太空近景及軌道圖測試越頂旋轉、雙指轉單指、地月取景轉換及加速後月心追蹤。沿用原有飛行、導航、地形及著陸判定，對照約 53 米、近地噴流及著陸後多角度，檢查坑緣、逆光、暫停及停機後塵埃消散。
+
+驗證（本機 Chrome，非真機）：19 個 Node 測試檔及 check:tests 通過。發射台取景、獨立 cameraFreedom 及 cameras（13 組視窗／全螢幕狀態）通過。近景、全景及軌道在正上方橫拖 60 px 均轉動約 27.5°。382 × 674 觸控模擬驗證兩款環月視角由雙指縮放接續單指旋轉、移動月心的相對偏移、模擬跨越 300 km 邊界後還原構圖。直接環月至自動著陸對照 52.9 m、3 m 和接地側視，停機後 1.1 秒無殘留粒子。證據保留於 output/playwright/rocket-side-booster-lab/（camera-freedom-report.json、selenium-camera.json、selenium-final.json、rocket-lunar-view.png）。私人 Sites v17。

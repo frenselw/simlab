@@ -190,8 +190,9 @@ export function installFlightDeck(d,api){
     d.autoView.setAttribute('aria-pressed',String(api.auto()&&!diagram));
     set(d.autoView,'自動鏡頭');
     d.autoView.title='按飛行階段自動選擇鏡頭';
-    set(globe,f?.lunar?.moonTrail?'月球':f?.lunar?'地月圖':'全景');
-    set(plane,f?.lunar?.moonTrail?'環月圖':'軌道');
+    const moonMap=api.scene()?.moonMap;
+    set(globe,moonMap?'月球':f?.lunar?'地月圖':'全景');
+    set(plane,moonMap?'環月圖':'軌道');
     for(const b of document.querySelectorAll('[data-camera-view]')){
       const pressed=String(!diagram&&api.view()===b.dataset.cameraView);
       if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);

@@ -81,7 +81,7 @@
     document.addEventListener('pointerup',e=>{
       if(!touches.has(e.pointerId))return;
       if(pinch){
-        const resume=pinch.follow&&api.canTwist();
+        const resume=pinch.follow?api.canTwist():api.canPan?.();
         pinch=null;suppressClick=true;
         if(resume){
           touches.delete(e.pointerId);

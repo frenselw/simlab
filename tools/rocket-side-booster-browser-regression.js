@@ -546,8 +546,10 @@ async function cameras(base,label){
   const state=T.reachOrbit();
   async function verify(width,height,visibleHeight=height){
     await wait(()=>call('return app.getScene().host.clientWidth>0&&d.getElementById("app").getBoundingClientRect().height<=Math.min(innerHeight,visualViewport?.height||innerHeight)+.5;'),'visible camera resize');await call('app.getScene().resize();');
+    await click('#viewButton',true);
     const geometry=await call('const pane=d.getElementById("simulationPane").getBoundingClientRect(),stage=d.getElementById("stage").getBoundingClientRect();return{pane:pane.toJSON(),stage:stage.toJSON(),app:d.getElementById("app").getBoundingClientRect().toJSON(),buttons:[...d.querySelectorAll("[data-camera-view]")].map(e=>({view:e.dataset.cameraView,disabled:e.disabled,display:getComputedStyle(e).display,rect:e.getBoundingClientRect().toJSON()}))};');
     for(const view of ['orbit','plane','follow']){
+      if(view!=='orbit')await click('#viewButton',true);
       const button=geometry.buttons.find(b=>b.view===view),r=button.rect;assert(!button.disabled&&button.display!=='none'&&r.width>=44&&r.height>=44,JSON.stringify(button));assert(r.left>=geometry.pane.left&&r.right<=geometry.pane.right&&r.top>=geometry.pane.top&&r.bottom<=Math.min(geometry.pane.bottom,visibleHeight),JSON.stringify({view,width,height,visibleHeight,rect:r,pane:geometry.pane}));
       const hit=await call('const e=d.querySelector("[data-camera-view='+view+']"),r=e.getBoundingClientRect();return d.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("[data-camera-view]")===e;');assert(hit,'Covered camera '+view+' '+width+'x'+height);await pointer({x:r.x+r.width/2,y:r.y+r.height/2},undefined,true);assert.equal(await call('return app.diagnostics().view;'),view);
     }
@@ -558,9 +560,12 @@ async function cameras(base,label){
   const {identifier}=await cdp.send('Page.addScriptToEvaluateOnNewDocument',{source:'const v=new EventTarget();Object.assign(v,{width:1024,height:640,scale:1,offsetTop:0,offsetLeft:0});Object.defineProperty(window,"visualViewport",{configurable:true,value:v});window.__cameraViewport=v;'});
   await open(base,state);await cdp.send('Page.removeScriptToEvaluateOnNewDocument',{identifier});await call('const mask=d.createElement("div");mask.id="cameraChromeMask";mask.style="position:fixed;left:0;right:0;top:640px;bottom:0;background:#ddd;z-index:1000";d.body.append(mask);');await verify(1024,768,640);
   const zoom=await call('const before=d.getElementById("app").getBoundingClientRect().height;window.__cameraViewport.scale=2;window.__cameraViewport.height=320;window.__cameraViewport.dispatchEvent(new Event("resize"));return{before,after:d.getElementById("app").getBoundingClientRect().height};');assert.equal(zoom.before,zoom.after);
-  await call('window.__cameraViewport.height=480;');await viewport(1194,834);await wait(()=>call('return d.getElementById("app").getBoundingClientRect().height===480;'),'orientation while zoomed');await viewport(1024,768);
-  await call('window.__cameraViewport.scale=1;window.__cameraViewport.height=700;d.getElementById("cameraChromeMask").style.top="700px";window.__cameraViewport.dispatchEvent(new Event("resize"));');assert.equal(await call('return d.getElementById("app").getBoundingClientRect().height;'),700);await verify(1024,768,700);
-  await call('window.__cameraViewport.height=768;window.__cameraViewport.dispatchEvent(new Event("resize"));d.getElementById("cameraChromeMask").remove();');assert.equal(await call('return d.getElementById("app").getBoundingClientRect().height;'),768);await verify(1024,768);
+  // Browser pinch zoom owns the visual viewport until scale returns to 1.
+  await call('window.__cameraViewport.height=480;');await viewport(1194,834);
+  assert.equal(await call('return d.getElementById("app").getBoundingClientRect().height;'),zoom.before);
+  await viewport(1024,768);
+  await call('window.__cameraViewport.scale=1;window.__cameraViewport.height=700;d.getElementById("cameraChromeMask").style.top="700px";window.__cameraViewport.dispatchEvent(new Event("resize"));');await H.evaluate(cdp,'new Promise(requestAnimationFrame)');assert.equal(await call('return d.getElementById("app").getBoundingClientRect().height;'),700);await verify(1024,768,700);
+  await call('window.__cameraViewport.height=768;window.__cameraViewport.dispatchEvent(new Event("resize"));d.getElementById("cameraChromeMask").remove();');await H.evaluate(cdp,'new Promise(requestAnimationFrame)');assert.equal(await call('return d.getElementById("app").getBoundingClientRect().height;'),768);await verify(1024,768);
 }
 
 
@@ -1221,9 +1226,9 @@ async function cameraFreedom(base,label){
   const deepFollow=await rotation();
   await call('app.getScene().rotate(95,0);');
   const deepTurn=await rotation();
-  assert(Math.abs(deepTurn.right[1])<1e-6&&Math.abs(deepTurn.forward[1]-deepFollow.forward[1])<1e-6&&
-    dot(deepTurn.forward,deepFollow.forward)<.999,JSON.stringify({deepFollow,deepTurn}));
-  for(const view of ['orbit','plane']){
+  assert(dot(deepTurn.up,deepFollow.up)>.99999&&dot(deepTurn.forward,deepFollow.forward)<.75,
+    JSON.stringify({deepFollow,deepTurn}));
+  for(const view of ['follow','orbit','plane']){
     await call(`app.view(${JSON.stringify(view)},true);const s=app.getScene(),pitch=s.view==='follow'?s.followPitch:s.pitch;s.rotate(0,(1.48-pitch)/.006);`);
     const before=await rotation();
     await call('app.getScene().rotate(0,40);');
@@ -1274,7 +1279,8 @@ async function cameraFreedom(base,label){
       assert(level(pose));
       elevations.push(Math.asin(-pose.forward[1])*sign);
     }
-    assert(elevations[3]>elevations[2]&&elevations[3]<Math.PI/2&&elevations[3]-elevations[2]<.04);
+    if(sign<0)assert(Math.abs(elevations[3]-elevations[2])<.001,'stop at ground clearance');
+    else assert(elevations[3]>elevations[2]&&elevations[3]<Math.PI/2&&elevations[3]-elevations[2]<.04);
     await drag(0,-45*sign);
     const back=await rotation();
     assert(level(back)&&elevations[3]-Math.asin(-back.forward[1])*sign>.25);
@@ -2119,10 +2125,15 @@ async function lunarLanding(base,label){
     c.emit();`);
   await click('[data-camera-view="plane"]',mobile);
   const keepView=()=>call(`const s=app.getScene();
-    return {mode:s.view,zoom:s.zoom,orientation:s.orbitOrientation?.toArray(),focus:s.orbitFocus?.target.toArray()};`);
+    // A pan follows the Moon during descent. Compare with the actual
+    // rendered globe, not the cached centre used to move the camera.
+    const offset=s.orbitFocus?.target.clone().sub(s.moonGlobe.position);
+    return {mode:s.view,zoom:s.zoom,orientation:s.orbitOrientation?.toArray(),
+      focus:offset?.toArray().map(v=>Math.round(v*1e8))};`);
   await call(`const s=app.getScene(),r=s.host.getBoundingClientRect(),p={x:r.left+r.width/2,y:r.top+r.height/2};
     s.transformOrbit(1.3,p,{x:p.x+20,y:p.y-10});s.rotate(18,-12);`);
   const userView=await keepView();
+  assert(userView.focus?.some(v=>v!==0),'user pan is relative to the Moon');
   await click('#lunarAutoLand',mobile);
   const departure=await call('return {...window.__autoDeparture,started:window.__autoStarted};');
   assert.deepEqual(departure.started,{eci:departure.eci,t:departure.t,since:departure.t,running:true});
