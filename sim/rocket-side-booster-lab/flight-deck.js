@@ -92,26 +92,36 @@ export function installFlightDeck(d,api){
       d.stage.append(d.viewChoices);
     }
   }
+  // Keep unit text available to screen readers and reuse the nodes during flight.
+  const instruments=new Map();
+  function reading(cell,text){
+    let parts=instruments.get(cell);
+    if(!parts){
+      parts=[document.createTextNode(''),document.createElement('span')];
+      cell.replaceChildren(...parts);
+      instruments.set(cell,parts);
+    }
+    if(cell.textContent===text)return;
+    const split=text.search(/(?:%| [a-z])/);
+    parts[0].data=split<0?text:text.slice(0,split);
+    parts[1].textContent=split<0?'':text.slice(split);
+    cell.classList.toggle('long-reading',text.length>=11);
+  }
   function readouts(f){
     const value=(n,u)=>n.textContent+' '+u.textContent;
     set(d.hudHeightLabel,d.heightLabel.textContent);
-    set(d.hudHeight,value(d.heightValue,d.heightUnit));
+    reading(d.hudHeight,value(d.heightValue,d.heightUnit));
     set(d.hudSpeedLabel,d.totalSpeedLabel.textContent);
-    set(d.hudSpeed,value(d.totalSpeedValue,d.totalSpeedUnit));
+    reading(d.hudSpeed,value(d.totalSpeedValue,d.totalSpeedUnit));
     const fuel=d.fuelStage1.dataset.active==='true'&&!d.fuelStage1.hidden?d.upperFuelValue:d.fuelValue;
     set(d.hudFuelLabel,d.bodySelectLabel.textContent+'燃料');
-    set(d.hudFuel,fuel.textContent);
-    set(d.hudVertical,value(d.verticalSpeedValue,d.verticalSpeedUnit));
-    set(d.hudHorizontal,value(d.speedValue,d.speedUnit));
+    reading(d.hudFuel,fuel.textContent);
+    reading(d.hudVertical,value(d.verticalSpeedValue,d.verticalSpeedUnit));
+    reading(d.hudHorizontal,value(d.speedValue,d.speedUnit));
     set(d.hudPeriLabel,d.periapsisLabel.textContent);
     set(d.hudApoLabel,d.apoapsisLabel.textContent);
-    // Keep the tenths and the unit even for a six-digit transfer orbit.
-    for(const [cell,source] of [[d.hudPeri,d.periapsisValue],[d.hudApo,d.apoapsisValue]]){
-      const text=source.textContent;
-      if(cell.textContent===text)continue;
-      cell.textContent=text;
-      cell.classList.toggle('long-reading',text.length>=11);
-    }
+    reading(d.hudPeri,d.periapsisValue.textContent);
+    reading(d.hudApo,d.apoapsisValue.textContent);
     d.dataButton.hidden=d.controlPanel.hidden;
     d.playButton.hidden=d.playButton.disabled&&!controller.ignitionHold;
     const reentry=!d.reentryGauge.hidden;

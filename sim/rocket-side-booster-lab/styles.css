@@ -361,49 +361,60 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app.flying .sim-header{
   position:absolute;inset:0 0 auto;height:var(--bar);min-height:0;display:flex!important;align-items:center;
   z-index:20;gap:4px;padding:env(safe-area-inset-top) max(6px,env(safe-area-inset-right)) 0 max(6px,env(safe-area-inset-left))!important;
-  background:#0b2b35f5;border:0;box-shadow:none;color:white
+  background:linear-gradient(100deg,#fff8e4,#fffcf2 45%,#edf6ea);border:0;box-shadow:none;color:#214641
 }
 #app.flying .identity,#app.flying .primary-actions,#app.flying .direction-legend,#app.flying .factory-link,#app.flying .build-label,#app.flying #skyAvailability{display:none}
 #app.flying #flightDeck{display:contents}
 #app.flying .sim-header :is(#timeWarpControl,#fullscreenButton,#playButton,#toggleFlightControls,#flightMenuButton,#viewButton,#timeWarp){
   position:static;inset:auto;display:inline-flex;align-items:center;justify-content:center;flex:none;gap:5px;
   border:none;border-radius:8px;min-width:44px;min-height:44px;margin:0;padding:4px 7px;order:0;
-  color:#fffcf2;font-weight:600;font-size:14px;background:transparent;box-shadow:none;white-space:nowrap;width:auto;height:auto
+  color:#164745;font-weight:600;font-size:14px;background:transparent;box-shadow:none;white-space:nowrap;width:auto;height:auto
 }
 #app.flying .sim-header button::before{display:none}
-#app.flying .sim-header #viewButton{margin-right:auto;color:#b9f1dc}
+#app.flying .flight-crest{display:flex;align-items:center;min-width:0;flex:1;color:#be873d}
+#app.flying .flight-crest svg{min-width:0}
+#app.flying .flight-crest::before,#app.flying .flight-crest::after{content:"";flex:1;height:1px;background:linear-gradient(to right,transparent,#d2ad64)}
+#app.flying .flight-crest::after{transform:scaleX(-1)}
+#app.flying .sim-header #viewButton{color:#1a675f;font-size:15px}
+#app.flying .sim-header #playButton:enabled{color:#905215;background:radial-gradient(circle at 15px 50%,#ffedbf 14px,transparent 15px),radial-gradient(circle at calc(100% - 15px) 50%,#ffedbf 14px,transparent 15px),linear-gradient(#ffedbf,#ffedbf) center/calc(100% - 30px) 29px no-repeat}
 #app.flying .sim-header #fullscreenButton{order:5}
 #app.flying.controls-collapsed .sim-header #toggleFlightControls{font-size:0;width:44px;min-width:44px;padding:0}
-#app.flying.controls-collapsed .sim-header #toggleFlightControls::after{content:"操控";font-size:14px;color:#fcdc91;position:static}
+#app.flying.controls-collapsed .sim-header #toggleFlightControls::after{content:"操控";font-size:14px;color:#21655d;position:static}
 #app.flying .sim-header #timeWarpControl{padding:0;white-space:normal}
 #app.flying .sim-header #timeWarpMenu{white-space:normal;overflow-wrap:anywhere}
 #app.flying .sim-header #timeWarpMenu p{white-space:normal}
-#app.flying .sim-header #timeWarpLimit{color:#ffcf82}
-#app.flying .sim-header #playButton:enabled{color:#ffda91}
+#app.flying .sim-header #timeWarpLimit{color:#8a501e}
 #app.flying .sim-header button:disabled{opacity:.68}
-#app.flying .sim-header :is(#viewButton,#timeWarp)[aria-expanded=true]{background:#26535a}
+#app.flying .sim-header :is(#viewButton,#timeWarp)[aria-expanded=true]{background:#cce8d8}
 /* A single instrument strip. Reserve the actual canvas for the scene. */
-#app.flying #simulationPane{padding-top:var(--bar);background:#0b2b35}
+#app.flying #simulationPane{padding-top:var(--bar);background:#fff9e9}
 #app.flying #dataButton{
-  position:relative;display:grid;flex:none;width:100%;margin:0;padding:0 max(4px,env(safe-area-inset-right)) 0 max(4px,env(safe-area-inset-left));
-  background:linear-gradient(108deg,#103541,#133c42);border:0;border-top:1px solid #91c8c630;border-radius:0;
-  color:#fffdf2;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums;box-shadow:none
+  position:relative;display:grid;flex:none;width:100%;margin:0;gap:0;padding:0;z-index:3;
+  background:linear-gradient(100deg,#fff8e4,#fffcf2 45%,#edf6ea);border:0;border-radius:0;color:#163f40;
+  font-weight:600;line-height:1.12;font-variant-numeric:tabular-nums;box-shadow:0 2px 5px #12364129
 }
-#dataButton>span{display:grid;align-items:center;padding:5px 0 6px}
-#dataButton .hud-main{grid-template-columns:repeat(3,1fr)}
-#dataButton .hud-guidance{grid-template-columns:repeat(4,1fr);border-top:1px solid #b4ede11f}
+#app.flying #dataButton:active{filter:brightness(.95)}
+#dataButton>span{display:grid;align-items:center;padding:5px max(5px,env(safe-area-inset-right)) 6px max(5px,env(safe-area-inset-left))}
+#dataButton .hud-main{grid-template-columns:repeat(3,minmax(0,1fr));padding-top:3px}
 #dataButton>span>span{display:grid;gap:2px;white-space:nowrap;text-align:center;min-width:0}
-#dataButton>span>span+span{border-left:1px solid #b1dfd42b}
-#dataButton small{font-size:13px;color:#bedfdb;font-weight:500}
-#dataButton b{font-size:clamp(15px,4.3vw,18px);letter-spacing:-.25px;font-weight:650}
-#dataButton .hud-guidance b{font-size:clamp(12px,3.8vw,16px)}
-#dataButton .hud-guidance .long-reading{font-size:clamp(11px,3.25vw,14px);letter-spacing:-.4px}
-#hudHorizontal,#hudVertical{color:#94efdd}
-#hudPeri,#hudApo{color:#ffda94}
-#dataButton .hud-main>span:last-child{position:relative;padding-right:10px}
-#dataButton .hud-main>span:last-child::after{content:"";position:absolute;right:7px;top:40%;width:6px;height:6px;border-top:2px solid #97c9bd;border-right:2px solid #97c9bd;transform:rotate(45deg)}
-#app.flying #dataButton:active{background:#20535a}
-
+#dataButton .hud-main>span{grid-template-columns:auto minmax(0,75px);justify-content:center;align-items:center;column-gap:6px;text-align:left}
+#dataButton .hud-main svg{grid-row:span 2;width:clamp(23px,7.5vw,31px);height:auto}
+#dataButton small{font-size:13px;color:#48615b;font-weight:500}
+#dataButton b{font-family:Arial,system-ui,sans-serif;font-size:clamp(18px,5.2vw,21px);letter-spacing:-.35px;font-weight:700}
+#dataButton b span{font-size:.73em;letter-spacing:0;font-weight:500}
+#dataButton .hud-main .long-reading{font-size:16px}
+#dataButton .hud-main>span:last-child{position:relative;padding-right:9px}
+#dataButton .hud-main>span:last-child::after{content:"";position:absolute;right:5px;top:42%;width:6px;height:6px;border-top:1.8px solid #5d8275;border-right:1.8px solid #5d8275;transform:rotate(45deg)}
+#dataButton .hud-guidance{
+  grid-template-columns:repeat(4,minmax(0,1fr));background:linear-gradient(105deg,#175751,#194747 55%,#183c40);
+  color:#fffefa;border-bottom:2px solid #d9b36c;box-shadow:inset 0 1px #0d4942
+}
+#dataButton .hud-guidance small{color:#b7e3d5}
+#dataButton .hud-guidance>span:nth-child(n+3) small{color:#ffda95}
+#dataButton .hud-guidance>span+span{border-left:1px solid #d4edde36}
+#dataButton .hud-guidance b{font-size:clamp(14px,4.3vw,17px)}
+#dataButton .hud-guidance b span{font-size:12px}
+#dataButton .hud-guidance .long-reading{font-size:clamp(12px,3.75vw,16px)}
 #app.flying #viewChoices{display:none}
 #app.flying #viewChoices.open{display:flex;position:absolute;top:var(--bar);left:max(8px,env(safe-area-inset-left));right:auto;bottom:auto;z-index:12;width:min(320px,95vw);max-height:calc(100dvh - var(--bar) - 12px);height:auto;overflow:auto;pointer-events:auto}
 #app.flying .camera-controls{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:9px;border-radius:16px;background:#fffdf4;border:1px solid #97b9ad;width:100%;box-shadow:0 5px 16px #071e273b;max-width:none}
@@ -419,62 +430,76 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app.flying #bodySelect{border:1px solid #9cc6c0;background:#123943eb;color:white;min-height:44px;min-width:56px;border-radius:12px;font-size:14px}
 #app.flying .orbit-legend{bottom:12px;left:34px;max-width:60%;flex-wrap:wrap;row-gap:1px;font-size:12px}
 #app.flying .camera-hint,#app .diagram-open :is(.orbit-legend,.map-label){display:none}
-#app.flying #controlPanel{padding:6px max(10px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));border:0;border-top:1px solid #54908c;background:linear-gradient(120deg,#103640,#0b2733);color:#fafff3;overscroll-behavior:contain;overflow-x:hidden}
+#app.flying #controlPanel{
+  padding:6px max(10px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+  border:0;border-top:2px solid #d4b174;box-shadow:inset 0 2px #fffcef;
+  background:linear-gradient(105deg,#fff9e9,#fffdf1 48%,#eef7e9);color:#164345;overscroll-behavior:contain;overflow-x:hidden;isolation:isolate;position:relative
+}
+#app.flying #controlPanel::before{content:"";pointer-events:none;position:absolute;inset:0;z-index:-1;opacity:.38;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 420 100' preserveAspectRatio='none'%3E%3Cpath fill='%23d7e8d7' d='M0 47L23 56L43 68L98 82L154 76L196 86L271 81L313 67L350 72L397 50L420 45V100H0Z'/%3E%3Cpath fill='%23b8d7c9' d='M0 63Q62 85 127 88T244 90Q338 78 357 81L420 59V100H0Z'/%3E%3Cpath fill='%2383b8a7' d='M0 84Q47 68 109 97L230 100L340 92Q376 87 420 70V100H0Z'/%3E%3Cdefs%3E%3Cpath id='p' fill='%23699e8d' d='M5 0L1 10H3L0 17H4V21H6V17H10L7 10H9Z'/%3E%3C/defs%3E%3Cg transform='translate(0 66)'%3E%3Cuse href='%23p' x='2' y='-6'/%3E%3Cuse href='%23p' x='14' y='1'/%3E%3Cuse href='%23p' x='31' y='6'/%3E%3Cuse href='%23p' x='376' y='4'/%3E%3Cuse href='%23p' x='394' y='-2'/%3E%3Cuse href='%23p' x='406' y='-10'/%3E%3C/g%3E%3C/svg%3E") center bottom/100% 86px no-repeat}
 #app #flightControls{max-width:920px;margin:0 auto;display:grid;gap:4px;align-content:center;height:100%}
 #app .direction-grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(86px,24vw,125px);grid-template-rows:54px 58px;gap:2px 10px;align-items:center;padding:0;margin:0}
-#app .direction-grid .control-setting{display:grid;grid-template-columns:46px 70px 46px minmax(0,1fr);align-items:center;border:0;margin:0;padding:0;gap:0;min-width:0}
+#app .direction-grid .control-setting{display:grid;grid-template-columns:60px 46px minmax(0,1fr) 46px;align-items:center;border:0;margin:0;padding:0;gap:0;min-width:0}
 #app .direction-grid .fine-controls{display:contents}
 #app .direction-grid .fine-controls button,#app .direction-grid button.range-label{
-  grid-row:1;display:grid;place-content:center;margin:0;min-width:44px;height:48px;min-height:44px;padding:0;
-  font-size:15px;font-weight:650;line-height:1.15;border:1px solid #568486;color:#a9f3df;
-  background:linear-gradient(#25545b,#1c454e);box-shadow:inset 0 1px #ffffff12,0 2px 0 #081c25;
+  grid-row:1;display:grid;place-content:center;margin:0;min-width:44px;height:46px;min-height:44px;padding:0;
+  font:700 15px/1.15 Arial,system-ui,sans-serif;border:0;color:#135c55;box-shadow:none;
+  background:radial-gradient(circle,#e1f2e9 0 61%,#a4c9b9 62% 64%,transparent 65%);
   touch-action:manipulation;user-select:none;-webkit-touch-callout:none;font-variant-numeric:tabular-nums
 }
-#app .direction-grid .fine-controls button:first-child{grid-column:1;border-radius:13px 0 0 13px}
-#app .direction-grid .fine-controls button:last-child{grid-column:3;border-radius:0 13px 13px 0}
-#app .direction-grid button.range-label{grid-column:2;align-self:center;gap:1px;font-size:12px;letter-spacing:.06em;font-weight:500;text-align:center;color:#b3d4d2;background:#081f2b;border-inline:0;border-radius:0}
-#app .direction-grid output{font-size:19px;line-height:1.1;font-weight:700;color:#fffdf1;letter-spacing:0}
-#app .direction-grid :is(.fine-controls button,button.range-label):enabled:active{background:#97ead6;color:#092f37;box-shadow:none}
-#app .direction-grid button.range-label:active output{color:#092f37}
-#app .direction-grid button.range-label:enabled output{text-decoration:underline dotted #80ada9;text-underline-offset:3px}
+#app .direction-grid .fine-controls button:first-child{grid-column:2}
+#app .direction-grid .fine-controls button:last-child{grid-column:4}
+#app .direction-grid button.range-label{grid-column:1;text-align:left;align-self:center;justify-content:start;gap:1px;font:500 13px/1.15 system-ui,sans-serif;color:#526962;background:none}
+#app .direction-grid output{font:700 20px/1.1 Arial,sans-serif;color:#154849;letter-spacing:-.5px}
+#app .direction-grid .fine-controls button:enabled:active{background:radial-gradient(circle,#1a7066 64%,transparent 65%);color:white}
+#app .direction-grid button.range-label:active{background:#ccebdd}
 #app .direction-grid button:focus-visible{z-index:1}
-#app .direction-grid :is(.throttle-fader,.pitch-dial){grid-column:4;grid-row:1;justify-self:center}
-#app .throttle-fader{height:44px;width:calc(100% - 16px)}
-#app .throttle-fader::before{content:"";position:absolute;inset:5px 10px auto;height:5px;background:linear-gradient(90deg,#86b2ae 1px,transparent 1px) left/25% 100%;border-right:1px solid #86b2ae;pointer-events:none}
+#app .direction-grid :is(.throttle-fader,.pitch-dial){grid-column:3;grid-row:1;justify-self:center}
+#app .throttle-fader{height:44px;width:calc(100% - 12px)}
 #app .fader-scale{display:none}
 #app #throttleSlider{writing-mode:horizontal-tb;direction:ltr;height:44px;width:100%;min-width:0;cursor:ew-resize}
-#app #throttleSlider::-webkit-slider-runnable-track{width:100%;height:7px;background:linear-gradient(to right,#6de2c1 var(--level),#42636d var(--level))}
-#app #throttleSlider::-webkit-slider-thumb{margin:-9px 0 0;width:20px;height:25px;border-radius:6px;background:linear-gradient(90deg,#e3fbef 42%,#397775 42% 58%,#e3fbef 58%);border:3px solid #e3fbef;box-shadow:0 2px 5px #06202991}
-#app #throttleSlider::-moz-range-track{width:100%;height:7px;background:linear-gradient(to right,#6de2c1 var(--level),#42636d var(--level))}
-#app #throttleSlider::-moz-range-thumb{width:16px;height:20px;background:#e3fbef}
-#app #pitchDial{width:min(58px,100%);height:auto}
-#pitchDial .dial-face{fill:#143c46;stroke:#6a9998;stroke-width:2.5px}
-#pitchDial .dial-ring{fill:#081f2b;stroke:#417475}
+#app #throttleSlider::-webkit-slider-runnable-track{width:100%;height:7px;background:linear-gradient(to right,#208c79 var(--level),#ccddd3 var(--level))}
+#app #throttleSlider::-webkit-slider-thumb{margin:-7px 0 0;width:20px;height:20px;border-radius:50%;background:#147465;border:4px solid #fffdf0;box-shadow:0 0 0 1px #479585,0 2px 4px #143a323d}
+#app #throttleSlider::-moz-range-track{width:100%;height:7px;background:linear-gradient(to right,#208c79 var(--level),#ccddd3 var(--level))}
+#app #throttleSlider::-moz-range-thumb{width:16px;height:16px;background:#147465;border-radius:50%;border:3px solid #fffdf0}
+#app #pitchDial{width:min(56px,100%);height:auto}
+#pitchDial .dial-face{fill:#fff9e6;stroke:#b19155;stroke-width:3px}
+#pitchDial .dial-ring{fill:#174d4d;stroke:#d3b36b;stroke-width:3px;r:64px}
 #pitchDial .dial-labels{display:none}
-#pitchDial .dial-ticks{stroke:#93c7bd;stroke-width:2.8px}
-#pitchDial .dial-needle{fill:#ffc365}
-#pitchDial .dial-hub{fill:#112e36;stroke:#ffde94;stroke-width:4px}
+#pitchDial .dial-ticks{stroke:#bce1d1;stroke-width:3px;transform:scale(1.2);transform-origin:50% 50%}
+#pitchDial .dial-needle{fill:#ffd07a}
+#pitchDial .dial-hub{fill:#173e3b;stroke:#fff6d9;stroke-width:4px}
 #app .fine-center{grid-column:2;grid-row:1/3;display:grid;grid-template-rows:54px 58px;gap:2px;align-items:center;text-align:center}
-#app .fine-center strong{grid-row:2;color:#b4ccce;font-weight:550;font-size:14px}
-#app .fine-center strong[data-lit=true]{color:#78ebc5}
+#app .fine-center strong{grid-row:2;color:#47635a;font-weight:550;font-size:13px}
+#app .fine-center strong[data-lit=true]{color:#157560}
 #app .fine-center strong::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;vertical-align:2px;margin-right:5px}
 #app .fine-center:not(:has(#secondaryCommand[hidden])) strong{display:none}
 #app .fine-center button,#app #secondaryCommand{width:100%}
-#app .fine-center button{margin:0;min-height:48px;padding:4px 1px;border-radius:12px;font-size:14px;box-shadow:0 2px 0 #051e29}
+#app .fine-center button{margin:0;min-height:48px;padding:4px 1px;border-radius:16px;font-size:14px;box-shadow:0 2px #a8c4b2}
 #app .fine-center #secondaryCommand{grid-row:2}
-#app .fine-center #igniteButton{grid-row:1;font-size:18px;letter-spacing:.08em;background:linear-gradient(#ffcf77,#f6b54c);border:1px solid #ffdc93;color:#452700;box-shadow:0 2px 0 #a6681d}
-#app .fine-center strong[data-lit=true]+#igniteButton{background:#a6ecda;color:#103e3c;border-color:#c1ffeb;box-shadow:0 2px 0 #4f958c}
-#app .fine-center #secondaryCommand button{background:#265260;border-color:#629297;color:#f5fffa}
-#app .fine-center button:active:enabled{transform:translateY(1px)}
-
+#app .fine-center #igniteButton{
+  grid-row:1;font-size:17px;letter-spacing:.04em;background:linear-gradient(#ffdf89,#ffc14f);border:1px solid #d19238;
+  color:#503010;box-shadow:inset 0 0 0 2px #fff2bd,0 3px #bd7f31,0 4px 6px #72532636;
+  display:flex;align-items:center;justify-content:center;gap:3px
+}
+#app .fine-center #igniteButton::before{content:"";width:25px;height:25px;position:static;display:block;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg transform='rotate(36 20 20)' stroke='%236e3619' stroke-width='1.7' stroke-linejoin='round'%3E%3Cpath fill='%23cb562b' d='M15 17Q8 20 8 32L17 27M25 17Q32 20 32 32L23 27'/%3E%3Cpath fill='%23fff9de' d='M15 28Q10 11 20 2Q30 11 25 28Z'/%3E%3Cpath fill='%23e16a2b' d='M15 9Q16 6 20 2Q24 6 25 9Z'/%3E%3Ccircle cx='20' cy='16' r='3.5' fill='%2362b7b4'/%3E%3Cpath fill='%23fce391' d='M17 30Q16 34 20 38Q24 34 23 30Z'/%3E%3C/g%3E%3C/svg%3E") center/contain no-repeat}
+#app .fine-center strong[data-lit=true]+#igniteButton{background:#1a6960;color:#fffdf0;border-color:#174f4a;box-shadow:inset 0 0 0 2px #42897d,0 2px #15493e}
+#app .fine-center strong[data-lit=true]+#igniteButton::before{width:12px;height:12px;border-radius:2px;background:#fff9e5;margin-right:4px}
+#app .fine-center #secondaryCommand button{background:#fffdf2;border-color:#8bb3a4;color:#194c47}
+#app .fine-center button:active:enabled{transform:translateY(2px);box-shadow:none}
+@media(max-width:679px){
+ #app .fine-center:has(#secondaryCommand[hidden]){grid-template-rows:86px 24px;gap:0}
+ #app .fine-center:has(#secondaryCommand[hidden]) #igniteButton{height:80px;width:80px;border-radius:50%;justify-self:center;flex-direction:column;gap:0}
+ #app .fine-center strong[data-lit=false]+#igniteButton:has(+#secondaryCommand[hidden])::before{width:36px;height:36px}
+}
 #app #actionsDock .lunar-actions{display:flex;margin:0;gap:8px}
 #app #actionsDock button{flex:1;margin:0;min-height:44px}
 #app #autoStatus{font-size:14px;font-weight:bold;text-align:center;line-height:18px}
-#app #autoStatus.warning{color:#ffce89}
+#app #autoStatus.warning{color:#9b4219}
 #app.flying:has(#autoStatus.warning:not([hidden])){--deck:156px}
 #app.flying.compact-flight:not(.landing-choice) #flightControls{display:flex;align-items:center;justify-content:center}
 #app #flightControls>#returnWorkshop{margin:0;min-height:44px;white-space:nowrap}
 #app #toast{position:fixed;bottom:calc(var(--deck,0px) + 12px);left:50%;top:auto;transform:translateX(-50%);width:max-content;max-width:88vw;pointer-events:none;z-index:8}
+#app.flying:has(#orbitLegend:not([hidden])) #toast{bottom:calc(var(--deck) + env(safe-area-inset-bottom) + 46px)}
 #app #instruments{padding:0;border:1px solid #d6e2d5;border-radius:18px;background:#fffef6;color:#183f40;width:min(440px,95vw);max-height:89dvh;box-shadow:0 15px 55px #08182445}
 #app #instruments[open]{display:flex;flex-direction:column}
 #instruments::backdrop{background:#061b2780}
@@ -527,19 +552,26 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
  #app:not(.flying) #workspace{grid-template-rows:minmax(0,1fr) clamp(245px,37dvh,352px)}
 }
 @media(max-width:365px){
- #app.flying #controlPanel{padding-inline:5px}
+ #app.flying #controlPanel{padding-inline:8px 5px}
  #app .direction-grid{column-gap:4px;grid-template-columns:minmax(0,1fr) 82px}
- #app .direction-grid .control-setting{grid-template-columns:44px 60px 44px minmax(0,1fr)}
- #app .throttle-fader{width:calc(100% - 10px)}
+ #app .direction-grid .control-setting{grid-template-columns:54px 44px minmax(0,1fr) 44px}
+ #app .throttle-fader{width:calc(100% - 17px)}
  #app .direction-grid output{font-size:17px}
  #dataButton small{font-size:12px}
+ #dataButton .hud-main>span{grid-template-columns:auto minmax(0,70px);column-gap:3px}
+ #dataButton .hud-main svg{width:20px}
+ #dataButton .hud-main b{font-size:17px}
+ #dataButton .hud-main .long-reading{font-size:15px}
+ #dataButton .hud-main>span:last-child::after{right:2px}
  #app.flying .sim-header{gap:0;padding-inline:2px!important}
  #app.flying .sim-header :is(#viewButton,#playButton,#toggleFlightControls,#timeWarp){padding-inline:4px;font-size:13px;gap:3px}
  #app.flying .sim-header #viewButton svg{display:none}
 }
 @media(min-width:680px){
  #app.flying #dataButton{grid-template-columns:3fr 4fr}
- #dataButton .hud-guidance{border-top:none;border-left:1px solid #b1dfd42b}
+ #dataButton .hud-guidance{border-bottom:0;height:100%;border-radius:18px 0 0 0}
+ #dataButton .hud-main svg{width:21px}
+ #dataButton .hud-main>span{grid-template-columns:auto minmax(0,72px);column-gap:3px}
  #app.flying #dataButton small{font-size:12px}
  #app.flying #dataButton b{font-size:clamp(14px,1.9vw,16px)}
  #app.flying #dataButton .long-reading{font-size:13px}
@@ -550,9 +582,11 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
  #app .fine-center :is(strong,#secondaryCommand){grid-column:2;grid-row:1}
  #app .fine-center #igniteButton{grid-column:1;grid-row:1}
  #app .fine-center button{min-width:84px;white-space:nowrap;padding:6px 3px}
- #app .direction-grid .control-setting{grid-template-columns:44px 60px 44px minmax(0,1fr)}
+ #app .direction-grid .control-setting{grid-template-columns:54px 44px minmax(0,1fr) 44px}
 }
 @media(min-width:1100px){
+ #app.flying .flight-crest{visibility:hidden}
+ #dataButton .hud-guidance{border-radius:0 0 16px 16px}
  #app.flying #dataButton{position:absolute;left:50%;transform:translateX(-50%);width:min(calc(100vw - 380px),860px);top:0;height:var(--bar);padding:env(safe-area-inset-top) 4px 0;z-index:21;background:transparent;box-shadow:none;border:0}
 }
 @media(max-height:520px){
@@ -563,6 +597,6 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 @media(max-width:679px) and (max-height:520px){
  #app #missionOverlay .highlight{flex-direction:row;position:static}
  #dataButton>span{padding:2px 0}
- #dataButton small{font-size:11px}
+ #dataButton small{font-size:12px}
  #app.flying #dataButton b{font-size:13px}
 }
