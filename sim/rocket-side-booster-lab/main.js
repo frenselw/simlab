@@ -218,6 +218,9 @@ function resetView(){
 }
 d.resetView.addEventListener('click',resetView);
 function updateNavigationMarkers(){
+  const drift=controller.state?.flight?.moon?.surface?.driftSurface;
+  const arrow=drift&&d.hudHorizontal.dataset.grade&&!renderLost?scene?.driftArrow(drift):'';
+  if(d.hudHorizontalLabel.dataset.arrow!==arrow)d.hudHorizontalLabel.dataset.arrow=arrow||'';
   const adjusted=scene&&(scene.orbitOrientation||scene.orbitFocus||scene.cameraLock||scene.zoom!==1);
   d.resetView.dataset.returning=String(!!scene?.cameraReturn);
   d.resetView.hidden=!adjusted||renderLost||!controller.state?.flight;
@@ -318,7 +321,7 @@ function render(){
     const warpText=separation.active?'分離 · 1×':f?.lunar?lunarStatus:
       controller.running?'實際 '+fmt(actualWarp,1)+'×':limit===1?'發射 · 1×':limit===20?'上限 20×':'最高 '+limit+'×';
     if(d.warpStatus.textContent!==warpText)d.warpStatus.textContent=warpText;
-    if(f&&editable){d.timeValue.textContent=fmt(f.t)+' s';const stageLabel=f.capsule?.detached?(f.lunar?.landingMission?'登月艙':'太空艙'):s.flight?.upperStage?'二級／核心級':f.craft.stages.length===1?'主級':f.active?'上級':'下級';d.playButton.textContent=controller.running?'暫停':'繼續';const flightState=controller.ignitionHold>0&&f.status==='pad'?(controller.running?'點火 · 準備離台':'點火程序已暫停'):phase==='pad'?'待發射 · 點火後開始':phase==='ended'?'試飛已結束':controller.running?'飛行中'+(P.burning(f)?' · 固體燃燒中':!f.controls.lit?' · 主引擎關閉，滑行中':''):'已暫停';d.flightState.textContent=stageLabel+' · '+flightState;d.flightState.title=d.flightState.textContent;d.throttleValue.textContent=fmt(f.controls.throttle*100,0)+'%';d.pitchValue.textContent=fmt(f.controls.mode==='tilt'&&(!f.capsule?.detached||f.capsule.chute.phase==='stowed')?f.controls.angle:RocketRecovery.localAngle(f),0)+'°';d.throttleSlider.value=Math.round(f.controls.throttle*100);d.throttleSlider.style.setProperty('--level',d.throttleSlider.value+'%');if(dialGesture&&(!flightControlAllowed('angle')||dialGesture.target!==controlTarget()))cancelDial();paintDial(dialGesture?.angle??currentAngle(),Boolean(dialGesture));d.boosterStatus.textContent=f.boosters?({ready:'固體就緒；首次點火會同時點燃助推器。',burning:'固體燃燒中，可提早全部分離；分離後繼續燃燒。',spent:'固體已燃盡，可全部分離；附著乾重 '+(f.craft.boosters*P.BOOSTER.dry)+' kg。',jettisoned:'全部側助推器已分離。'})[f.boosters.status]:'';const useMoon=f.lunar?.landingMission&&f.moon.height<20000000;
+    if(f&&editable){d.timeValue.textContent=fmt(f.t)+' s';const stageLabel=f.capsule?.detached?(f.lunar?.landingMission?'登月艙':'太空艙'):s.flight?.upperStage?'二級／核心級':f.craft.stages.length===1?'主級':f.active?'上級':'下級';d.playButton.textContent=controller.running?'暫停':'繼續';const flightState=controller.ignitionHold>0&&f.status==='pad'?(controller.running?'點火 · 準備離台':'點火程序已暫停'):phase==='pad'?'待發射 · 點火後開始':phase==='ended'?'試飛已結束':controller.running?'飛行中'+(P.burning(f)?' · 固體燃燒中':!f.controls.lit?' · 主引擎關閉，滑行中':''):'已暫停';d.flightState.textContent=stageLabel+' · '+flightState;d.flightState.title=d.flightState.textContent;d.throttleValue.textContent=fmt(f.controls.throttle*100,0)+'%';d.throttleSlider.value=Math.round(f.controls.throttle*100);d.throttleSlider.style.setProperty('--level',d.throttleSlider.value+'%');if(dialGesture&&(!flightControlAllowed('angle')||dialGesture.target!==controlTarget()))cancelDial();paintDial(dialGesture?.angle??currentAngle(),Boolean(dialGesture));d.boosterStatus.textContent=f.boosters?({ready:'固體就緒；首次點火會同時點燃助推器。',burning:'固體燃燒中，可提早全部分離；分離後繼續燃燒。',spent:'固體已燃盡，可全部分離；附著乾重 '+(f.craft.boosters*P.BOOSTER.dry)+' kg。',jettisoned:'全部側助推器已分離。'})[f.boosters.status]:'';const useMoon=f.lunar?.landingMission&&f.moon.height<20000000;
       const restLabel=f.status==='pad'?'待發射':f.status==='landed'?'已着陸':
         f.status==='impact'?(f.lunar?.outcome==='moon-hard-landing'?'硬着陸':'已撞擊'):'';
       const resting=Boolean(restLabel);
@@ -533,7 +536,7 @@ function renderScene(){
     const horizontal=surface?.horizontal??(air?Math.sqrt(Math.max(0,air.speed**2-radial**2)):orbit.tangential);
     const speed=surface?Math.hypot(radial,horizontal):air?.speed??orbit.speed;
     for(const [id,value] of [['totalSpeed',speed],['verticalSpeed',Math.abs(radial)<.05?0:radial],['speed',Math.abs(horizontal)]]){
-      const shown=landed?0:value,km=Math.abs(shown)>=1000;
+      const shown=landed&&!f.lunar?.touchdown?0:value,km=Math.abs(shown)>=1000;
       d[id+'Value'].textContent=fmt(km?shown/1000:shown,km?2:1);
       d[id+'Unit'].textContent=km?'km/s':'m/s';
     }
@@ -670,7 +673,7 @@ d.separateButton.addEventListener('click',()=>{
 d.playButton.addEventListener('click',togglePlay);
 function flightControlAllowed(key){const f=RocketRecovery.selected(controller.state?.flight);return Boolean(!watching&&f&&controller.editable&&EDIT_PHASE()!=='ended'&&!renderLost&&!RocketRecovery.terminal(f)&&
   (!f.lunar||!RocketLunar.guidanceLocked(f)&&!f.lunar.maneuver&&!f.lunar.entry)&&(key!=='angle'||!f.capsule?.detached||f.capsule.chute.phase==='stowed'));}
-function currentAngle(){const f=RocketRecovery.selected(controller.state?.flight);if(f?.lunar&&(RocketLunar.guidanceLocked(f)||f.controls.mode!=='tilt'))return f.pitch;return f?(f.controls.mode==='tilt'&&(!f.capsule?.detached||f.capsule.chute.phase==='stowed')?f.controls.angle:RocketRecovery.localAngle(f)):0;}
+function currentAngle(){const f=RocketRecovery.selected(controller.state?.flight);if(f?.lunar?.handoff==='manual'&&f.controls.mode!=='tilt')return f.controls.mode==='radial-out'?0:f.lunar.manualPitch;if(f?.lunar&&(RocketLunar.guidanceLocked(f)||f.controls.mode!=='tilt'))return f.pitch;return f?(f.controls.mode==='tilt'&&(!f.capsule?.detached||f.capsule.chute.phase==='stowed')?f.controls.angle:RocketRecovery.localAngle(f)):0;}
 // One CSS pixel per degree. Keep ticks on both sides of the 359° / 0° seam.
 const wrapPitch=angle=>((Math.round(angle)%360)+360)%360;
 for(let angle=-405;angle<=405;angle+=45){

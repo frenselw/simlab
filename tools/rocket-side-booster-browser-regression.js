@@ -1459,10 +1459,17 @@ async function followPose(){
     return {x:craft.x/r.width,y:craft.y/r.height,roll:camera.matrixWorld.elements[1],zoom:s.zoom,forward,
       interaction:app.diagnostics().interaction};`);
 }
+// A level follow camera yaws around local up. The 3D angle between its
+// sightlines shrinks with elevation, even for exactly the same finger twist.
+function followYaw(before,after){
+  const heading=pose=>Math.atan2(pose.forward[0],pose.forward[2]);
+  const delta=heading(after)-heading(before);
+  return Math.abs(Math.atan2(Math.sin(delta),Math.cos(delta)));
+}
 function checkFollowTurn(before,after,minTurn){
   assert(Math.abs(after.x-.5)<.01&&Math.abs(after.y-.5)<.01&&Math.abs(after.roll)<1e-6,JSON.stringify(after));
-  const dot=before.forward.reduce((sum,v,i)=>sum+v*after.forward[i],0);
-  const turn=Math.acos(Math.max(-1,Math.min(1,dot)));
+  const turn=followYaw(before,after);
+  assert(Math.abs(after.forward[1]-before.forward[1])<.001,JSON.stringify({before,after}));
   assert(turn>=minTurn,JSON.stringify({before,after,turn}));
   return turn;
 }
@@ -1481,11 +1488,10 @@ async function followTouchGestures(){
     for(let step=1;step<=6;step++)await send('touchMove',pair(gesture===0?60:50,step*Math.PI/18));
     const before=turns.at(-1)??start;
     await wait(async()=>{
-      const {forward}=await followPose();
-      return forward.reduce((sum,v,i)=>sum+v*before.forward[i],0)<Math.cos(.96);
+      return followYaw(before,await followPose())>=.96;
     },'two-finger follow turn');
     const after=await followPose();
-    checkFollowTurn(before,after,.96);
+    assert(Math.abs(checkFollowTurn(before,after,.96)-Math.PI/3)<.05);
     assert(Math.abs(after.zoom-1.2)<.015,JSON.stringify(after));
     turns.push(after);
     if(gesture===2){
@@ -2256,8 +2262,8 @@ async function lunarLanding(base,label){
     return {height,vertical,after:f.moon.surface.height,rate,label:d.getElementById('timeWarpLabel').textContent,
       limited:!d.getElementById('timeWarpLimit').hidden};`);
   assert(manualDescentRate.height>0&&manualDescentRate.height<145&&manualDescentRate.vertical<0&&
-    manualDescentRate.after<manualDescentRate.height&&manualDescentRate.label==='20×'&&!manualDescentRate.limited&&
-    Math.abs(manualDescentRate.rate-20)<1e-7,JSON.stringify(manualDescentRate));
+    manualDescentRate.after<manualDescentRate.height&&manualDescentRate.label==='20×'&&manualDescentRate.limited&&
+    Math.abs(manualDescentRate.rate-2)<1e-7,JSON.stringify(manualDescentRate));
   await call(`const c=app.controller;Object.assign(c,window.__lunarFinished);app.view('follow',true);c.emit();`);
   await call(`const c=app.controller;
     Object.assign(c,structuredClone(window.__lunarOrbit));
@@ -2391,6 +2397,16 @@ async function lunarLanding(base,label){
     window.nearSurface(5,0);
     RocketLunar.advance(c.state,.01,100,c.lunarTable);
     c.emit();`);
+  await call(`d.getElementById('landingBrake').addEventListener('click',e=>window.brakeTrusted=e.isTrusted);`);
+  await click('#landingUpright',mobile);
+  await click('#landingBrake',mobile);
+  assert(await call(`const f=app.controller.state.flight;
+    return d.getElementById('pitchValue').textContent==='0°'&&window.brakeTrusted&&f.lunar.braking&&f.controls.mode==='radial-out'&&
+      d.getElementById('hudPeriLabel').textContent.includes('傾角')&&
+      d.getElementById('landingBrake').getAttribute('aria-pressed')==='true';`));
+  await shot(label+'-lunar-manual-brake');
+  await click('#landingBrake',mobile);
+  assert(await call('return !app.controller.state.flight.lunar.braking;'));
   const dust=await call(`const c=app.controller,s=app.getScene(),f=c.state.flight;
     const sample=throttle=>{
       c.command({type:'control',key:'throttle',value:throttle});s.draw();
@@ -2412,7 +2428,7 @@ async function lunarLanding(base,label){
     return {remaining,after:e.userData.particles,strength:e.userData.strength};`);
   assert(dust.shutdown.remaining>0&&dust.shutdown.after===0&&dust.shutdown.strength===0,JSON.stringify(dust));
   const contacts=[];
-  for(const [speed,tilt,outcome] of [[1,0,'moon-landed'],[3,.03,'moon-hard-landing'],[24,0,'moon-impact']]){
+  for(const [speed,tilt,outcome] of [[1,0,'moon-landed'],[4,.03,'moon-hard-landing'],[24,0,'moon-impact']]){
     const visual=await call(`const c=app.controller,s=app.getScene(),f=window.nearSurface(.85,${speed},${tilt});
       RocketLunar.advance(c.state,1,100,c.lunarTable,c.record);
       c.emit();
@@ -2420,6 +2436,9 @@ async function lunarLanding(base,label){
       return {outcome:f.lunar.outcome,feet:window.footTravel(),rocket:s.rocket.visible,
         crater:s.moonGround.userData.impactCrater,flash:s.lunarEffects.getObjectByName('lunar-impact-flash').visible};`);
     assert.equal(visual.outcome,outcome,JSON.stringify(visual));
+    assert(await call(`return d.getElementById('hudSpeedLabel').textContent==='接地速率'&&
+      d.getElementById('autoStatus').textContent.includes('下降超限')===${outcome!=='moon-landed'}&&
+      d.getElementById('landingBrake').hidden;`));
     if(outcome==='moon-impact')assert(visual.crater>1&&visual.flash&&!visual.rocket,JSON.stringify(visual));
     else assert(visual.rocket&&Math.max(...visual.feet)>.04&&!visual.crater,JSON.stringify(visual));
     contacts.push(visual);

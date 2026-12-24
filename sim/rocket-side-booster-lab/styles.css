@@ -517,6 +517,21 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 }
 #app #actionsDock .lunar-actions{display:flex;margin:0;gap:8px}
 #app #actionsDock button{flex:1;margin:0;min-height:44px}
+#app #actionsDock:has(#landingBrake:not([hidden])) .lunar-actions{gap:5px}
+#app #actionsDock:has(#landingBrake:not([hidden])) button{min-width:0;padding:4px;font-size:15px;white-space:nowrap}
+#app #actionsDock button[aria-pressed=true]{background:#155d56;color:white;border-color:#124740}
+#app #actionsDock button[aria-pressed=true]::before{content:"✓ ";font-size:13px}
+#dataButton .hud-guidance b[data-grade=safe]{color:#bdffda}
+#dataButton .hud-guidance b[data-grade=hard]{color:#ffdb84}
+#dataButton .hud-guidance b[data-grade=impact]{color:#ffada2}
+#dataButton .hud-guidance b[data-grade=hard]::before{content:"! ";font-size:13px}
+#dataButton .hud-guidance b[data-grade=impact]::before{content:"× ";font-size:13px}
+#hudHorizontalLabel::before{content:attr(data-arrow);font-weight:700}
+@media(max-width:380px){
+ #dataButton .hud-guidance b[data-grade]{font-size:14px}
+ #dataButton .hud-guidance b[data-grade] span{font-size:12px}
+ #dataButton .hud-guidance b[data-grade].long-reading{font-size:12px}
+}
 #app #autoStatus{font-size:14px;font-weight:bold;text-align:center;line-height:18px}
 #app #autoStatus.warning{color:#9b4219}
 #app.flying:has(#autoStatus.warning:not([hidden])){--deck:156px}

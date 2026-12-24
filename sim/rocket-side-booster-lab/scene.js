@@ -1205,6 +1205,13 @@ export class RocketScene{
     if(settling&&redraw)this.draw();
     return Boolean(settling);
   }
+  driftArrow(drift){
+    if(this.view!=='follow'||!this.worldRotation)return '';
+    const v=worldVector(drift).applyQuaternion(this.worldRotation).applyQuaternion(this.camera.quaternion.clone().invert());
+    // Do not invent a direction when looking directly along the drift.
+    if(v.length()<.08||Math.hypot(v.x,v.y)<.25*v.length())return '';
+    return '→↗↑↖←↙↓↘'[(Math.round(Math.atan2(v.y,v.x)*4/Math.PI)+8)%8];
+  }
   project(position){const p=position.clone().project(this.camera);const r=this.host.getBoundingClientRect();return {x:(p.x+1)*r.width/2,y:(1-p.y)*r.height/2,visible:p.z>=-1&&p.z<=1&&Math.abs(p.x)<.98&&Math.abs(p.y)<.98};}
   mapMarkers(){
     const f=this.data?.flight;

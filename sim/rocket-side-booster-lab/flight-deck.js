@@ -126,25 +126,66 @@ export function installFlightDeck(d,api){
     gauge(d.primaryFuel,d.hudFuelLabel,d.hudFuel,primary);
     if(companion)gauge(d.parallelFuel,d.parallelFuelLabel,d.parallelFuelValue,companion);
   }
-  function readouts(f){
+  const landingCells=[
+    ['vertical','下降',d.hudVerticalLabel,d.hudVertical],
+    ['horizontal','水平',d.hudHorizontalLabel,d.hudHorizontal],
+    ['tilt','傾角',d.hudPeriLabel,d.hudPeri],
+    ['slope','坡度',d.hudApoLabel,d.hudApo]
+  ];
+  function approachReadings(surface){
+    const faults=[];
+    for(const [key,name,label,cell] of landingCells){
+      const grade=RocketLunar.landingGrade(surface,key);
+      const limits=RocketLunar.LANDING_LIMITS[key];
+      const angle=key==='tilt'||key==='slope';
+      const value=surface[key],ascending=key==='vertical'&&value>.05;
+      const limit=limits[grade-1];
+      const unit=angle?'°':' m/s',km=!angle&&Math.abs(value)>=1000;
+      const amount=fmt(km?value/1000:Math.abs(value)<.05?0:value,km?2:1);
+      // Never round a failing measurement down to the displayed limit.
+      const over=grade&&Math.abs(value)<limit+.05;
+      reading(cell,over?(value<0?'＜−':'＞')+limit+unit:amount+(km?' km/s':unit));
+      set(label,key==='vertical'?(ascending?'上升':'垂直 ≥−'+limits[0]):name+' ≤'+limits[0]+(angle?'°':''));
+      const severity=['safe','hard','impact'][grade];
+      if(cell.dataset.grade!==severity)cell.dataset.grade=severity;
+      if(grade)faults.push({name,grade});
+    }
+    return faults;
+  }
+  function readouts(f,watch){
     const value=(n,u)=>n.textContent+' '+u.textContent;
     set(d.hudHeightLabel,d.heightLabel.textContent);
     reading(d.hudHeight,value(d.heightValue,d.heightUnit));
     set(d.hudSpeedLabel,d.totalSpeedLabel.textContent);
     reading(d.hudSpeed,value(d.totalSpeedValue,d.totalSpeedUnit));
-    reading(d.hudVertical,value(d.verticalSpeedValue,d.verticalSpeedUnit));
-    reading(d.hudHorizontal,value(d.speedValue,d.speedUnit));
-    set(d.hudPeriLabel,d.periapsisLabel.textContent);
-    set(d.hudApoLabel,d.apoapsisLabel.textContent);
-    reading(d.hudPeri,d.periapsisValue.textContent);
-    reading(d.hudApo,d.apoapsisValue.textContent);
+    const surface=!watch&&f.lunar?.landingMission&&f.moon.surface;
+    const approach=surface&&surface.height<=RocketLunar.approachHeight;
+    let faults;
+    if(approach){
+      faults=approachReadings(surface);
+      if(f.lunar.touchdown)set(d.hudSpeedLabel,'接地速率');
+    }else{
+      if(d.hudVertical.dataset.grade){
+        for(const [,,,cell] of landingCells)delete cell.dataset.grade;
+        delete d.hudHorizontalLabel.dataset.arrow;
+      }
+      set(d.hudVerticalLabel,'垂直速度');
+      set(d.hudHorizontalLabel,'水平速度');
+      reading(d.hudVertical,value(d.verticalSpeedValue,d.verticalSpeedUnit));
+      reading(d.hudHorizontal,value(d.speedValue,d.speedUnit));
+      set(d.hudPeriLabel,d.periapsisLabel.textContent);
+      set(d.hudApoLabel,d.apoapsisLabel.textContent);
+      reading(d.hudPeri,d.periapsisValue.textContent);
+      reading(d.hudApo,d.apoapsisValue.textContent);
+    }
     d.dataButton.hidden=d.controlPanel.hidden;
     d.playButton.hidden=d.playButton.disabled&&!controller.ignitionHold;
     const reentry=!d.reentryGauge.hidden;
     const status=reentry?d.heatReadout.textContent+' · '+d.heatTarget.textContent:
       f.lunar?.landingMission?d.lunarLandingStatus.textContent:
       f.lunar?.freeReturn?d.lunarMilestone.textContent:d.flightState.textContent;
-    set(d.autoStatus,status);
+    const reasons=f.lunar?.touchdown&&faults?.filter(item=>item.grade===(f.lunar.outcome==='moon-impact'?2:1));
+    set(d.autoStatus,reasons?.length?status+' · '+reasons.map(item=>item.name).join('、')+'超限':status);
     d.autoStatus.hidden=!reentry&&!grid.hidden;
     d.autoStatus.classList.toggle('warning',reentry);
   }
@@ -320,7 +361,7 @@ export function installFlightDeck(d,api){
     const manual=!watch&&!ended&&(!locked||f.status==='pad')&&!l?.entry;
     grid.hidden=!manual;
     d.igniteButton.hidden=!manual;
-    d.actionsDock.hidden=!!watch||!l?.landingMission||ended||l.handoff==='manual'&&d.resumeLanding.hidden||!l.handoff;
+    d.actionsDock.hidden=!!watch||!l?.landingMission||ended||l.handoff==='manual'&&d.resumeLanding.hidden&&d.landingBrake.hidden||!l.handoff;
     d.app.classList.toggle('compact-flight',!manual);
     d.app.classList.toggle('landing-choice',!d.actionsDock.hidden);
     d.app.classList.toggle('can-resume',manual&&!d.actionsDock.hidden);
@@ -331,7 +372,7 @@ export function installFlightDeck(d,api){
     if(ended&&d.returnWorkshop.parentElement!==d.flightControls)d.flightControls.append(d.returnWorkshop);
     else if(!ended&&d.returnWorkshop.parentElement!==options)d.designStatus.before(d.returnWorkshop);
     if(d.controlPanel.hidden&&ended)api.expand();
-    readouts(f);
+    readouts(f,watch);
     if(watch){
       set(d.watchReturn,'返回'+d.bodySelectLabel.textContent+'操控');
       const vehicle=watch.sample;

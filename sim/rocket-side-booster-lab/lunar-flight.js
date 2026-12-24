@@ -14,6 +14,19 @@
   const GROUND_RETURN={epoch:3210876.071472819,bearing:148.1440749642866,fuel:17.693382291934025,pitchTrim:3.3915660663192986};
   const LANDER={dry:220,fuel:260,thrust:3000,isp:300};
   const LANDER_RCS={thrust:320,isp:240};
+  const LANDING_LIMITS=Object.freeze({
+    vertical:[3,7],horizontal:[2,4],tilt:[10,20],slope:[12,22]
+  });
+  const approachHeight=1000;
+  function landingGrade(surface,key){
+    const value=key==='vertical'?-surface.vertical:surface[key];
+    const [safe,hard]=LANDING_LIMITS[key];
+    return value<=safe?0:value<=hard?1:2;
+  }
+  function landingOutcome(surface){
+    const severity=Math.max(...Object.keys(LANDING_LIMITS).map(key=>landingGrade(surface,key)));
+    return ['moon-landed','moon-hard-landing','moon-impact'][severity];
+  }
   const LANDING_LAUNCHER={scale:3,upper:{dry:1400,fuel:14000,thrust:240000,isp:410}};
   const MOON_MU=4.902800118e12,ORBIT_LOW=80000,ORBIT_HIGH=120000,ORBIT_SETTLE=60;
   const LANDING_FUEL_MIN=250,FOOT_HEIGHT=.55,FOOT_SPREAD=1.85;
@@ -133,7 +146,7 @@
       normal=unit(C.fromColumns(basis,add(add(fixed,eastward,-dx),northward,-dz)));
       slope=Math.atan(Math.hypot(dx,dz))/DEG;
     }
-    const vertical=dot(normal,velocity),horizontal=norm(add(velocity,normal,-vertical));
+    const vertical=dot(normal,velocity),drift=add(velocity,normal,-vertical),horizontal=norm(drift);
     const tilt=Math.acos(Math.max(-1,Math.min(1,dot(f.axis,normal))))/DEG;
     const clearanceAt=position=>{
       const elevation=close?C.moonTerrain(...C.moonMap(C.toColumns(basis,position))):0;
@@ -143,7 +156,7 @@
     const feet=[-1,1].flatMap(a=>[-1,1].map(b=>
       add(add(base,f.bodyRight,a*FOOT_SPREAD),crossbar,b*FOOT_SPREAD)));
     const gaps=feet.map(clearanceAt),clearance=Math.min(...gaps);
-    const surface={height:Math.max(0,clearance),clearance,vertical,horizontal,tilt,slope};
+    const surface={height:Math.max(0,clearance),clearance,vertical,horizontal,tilt,slope,drift};
     if(touchdown){
       surface.feet=gaps;
       surface.point=unit(C.toColumns(basis,feet[gaps.indexOf(clearance)]));
@@ -201,6 +214,11 @@
         f.moon.surface=f.lunar.touchdown??moonSurface(f,motion);
         // Moon-relative m/s in the same [up, east, north] axes as body.axisSurface.
         f.moon.surface.velocity=surfaceVector(frame,motion.velocity);
+        f.moon.surface.driftSurface=surfaceVector(frame,f.moon.surface.drift);
+        if(f.lunar.handoff==='manual'){
+          updateManualHeading(f,motion);
+          if(f.moon.surface.height>approachHeight||f.capsule.fuel<=1e-8)f.lunar.braking=false;
+        }
       }
     }
   }
@@ -425,11 +443,30 @@
     if(DIRECTIONS.includes(mode))return burnAxis(q,mode);
     return f.axis;
   }
+  // Follow the flight path at orbital speeds. Near hover transport the last
+  // heading in the tangent plane, including through a reversal of the drift.
+  function updateManualHeading(f,{up,velocity}){
+    const along=add(velocity,up,-dot(up,velocity));
+    const last=f.lunar.heading;
+    let forward=norm(along)>25||!last&&norm(along)>.05?along:last||f.bodyRight;
+    forward=add(forward,up,-dot(up,forward));
+    if(norm(forward)<1e-6)forward=cross(up,Math.abs(up[0])<.8?[1,0,0]:[0,1,0]);
+    f.lunar.heading=unit(forward);
+    f.lunar.manualPitch=(Math.atan2(dot(f.axis,f.lunar.heading),dot(f.axis,up))/DEG+360)%360;
+  }
+  function manualBrake(f){
+    const surface=f.moon.surface;
+    if(!f.lunar.braking||surface.height>approachHeight||f.capsule.fuel<=1e-8)return null;
+    // Only the component perpendicular to the thrust axis is available to RCS.
+    // Taper thrust near zero so the last correction cannot flip the velocity.
+    const sideways=add(surface.drift,f.axis,-dot(surface.drift,f.axis));
+    const speed=norm(sideways);
+    return speed<.002?null:scale(sideways,-Math.min(1.8*flightMass(f),LANDER_RCS.thrust/speed));
+  }
   function lunarManualAxis(f,table,q){
     const relative=moonRelative(table,f,f.t,q),mode=f.controls.mode;
     if(mode==='tilt'){
-      const {up,velocity}=moonMotion(table,f,f.t,q),along=add(velocity,up,-dot(up,velocity));
-      const horizontal=norm(along)>.05?unit(along):unit(add(f.bodyRight,up,-dot(up,f.bodyRight)));
+      const up=unit(relative.slice(0,3)),horizontal=f.lunar.heading;
       return unit(add(scale(up,Math.cos(f.controls.angle*DEG)),horizontal,Math.sin(f.controls.angle*DEG)));
     }
     return DIRECTIONS.includes(mode)?burnAxis(relative,mode):f.axis;
@@ -623,6 +660,7 @@
     f.controls.lit=false;
     f.rcsTranslation=null;
     f.lunar.outcome=reason;
+    if(f.lunar.braking)f.lunar.braking=false;
     f.lunar.maneuver=null;
     f.status=['moon-impact','earth-impact','moon-hard-landing'].includes(reason)?'impact':
       reason==='moon-landed'?'landed':reason==='landed'||reason==='destroyed'?reason:'completed';
@@ -724,7 +762,7 @@
     processEvents(s,table,report);
     if(s.phase==='ended')return 0;
     const auto=l.handoff==='auto'?autoLanding(s,table,report):null;
-    const lateral=auto?.lateral;
+    const lateral=l.handoff==='manual'?manualBrake(f):auto?.lateral;
     const lateralFlow=lateral?flow(norm(lateral),LANDER_RCS.isp):0;
     const mult=l.landingMission?LANDING_LAUNCHER.scale:1;
     const core=coreSettings(f),booster=P.burning(f)?mult*P.BOOSTER.thrust*f.craft.boosters:0;
@@ -765,6 +803,11 @@
     const at=duration=>C.rk4(derivative,t,f.eci,duration);
     let h=dt,q=at(dt),after=lunarDistance(table,f,t+dt,q),reason;
     const locate=predicate=>firstCrossing(dt,time=>predicate(at(time),time));
+    // Sample foot positions and tilt at the same instant as the contact velocity.
+    const feetAt=(state,time,contact=false)=>{
+      const pose=time===dt?turn:capsuleTurn(f,target,time);
+      return moonSurface({axis:pose.axis,bodyRight:pose.right},moonMotion(table,f,t+time,state),contact);
+    };
     if(l.entry&&returnClearance(f,q,t+dt)<=0){
       h=locate((state,time)=>returnClearance(f,state,t+time)<=0);
       const state=at(h),contact=returnAir(f,state);
@@ -773,12 +816,11 @@
       const direction=S.direction(surfaceVector(C.earthFrame(epoch(f)+t+h),state.slice(0,3)));
       const [lon,lat]=S.geographic(...direction);
       l.landing={lon,lat,speed:contact.speed,water:S.waterAt(...direction)};
-    }else if(landingApproach(l)&&after.height<C.MOON_RELIEF_LIMIT+FOOT_SPREAD*2+FOOT_HEIGHT&&moonSurface(f,moonMotion(table,f,t+dt,q)).clearance<=0){
-      h=locate((state,time)=>moonSurface(f,moonMotion(table,f,t+time,state)).clearance<=0);
-      const contact=moonSurface(f,moonMotion(table,f,t+h,at(h)),true);
+    }else if(landingApproach(l)&&after.height<C.MOON_RELIEF_LIMIT+FOOT_SPREAD*2+FOOT_HEIGHT&&feetAt(q,dt).clearance<=0){
+      h=locate((state,time)=>feetAt(state,time).clearance<=0);
+      const contact=feetAt(at(h),h,true);
       l.touchdown=contact;
-      reason=contact.vertical>=-2&&contact.horizontal<=1&&contact.tilt<=10&&contact.slope<=12?'moon-landed':
-        contact.vertical>=-5&&contact.horizontal<=3&&contact.tilt<=20&&contact.slope<=22?'moon-hard-landing':'moon-impact';
+      reason=landingOutcome(contact);
     }else if(!landingApproach(l)&&after.height<=0){
       h=locate((state,time)=>lunarDistance(table,f,t+time,state).height<=0);
       reason='moon-impact';
@@ -951,8 +993,15 @@
     if(s.phase==='ended'||l.entry)return false;
     const type=action.type,value=action.value;
     if(l.landingMission){
+      if(type==='moon-brake'&&l.handoff==='manual'&&f.moon.surface.height<=approachHeight&&f.capsule.fuel>1e-8){
+        l.braking=!l.braking;
+        if(!l.braking)f.rcsTranslation=null;
+        return true;
+      }
       if(type==='moon-interrupt'&&l.handoff==='auto'){
         l.handoff='manual';
+        updateManualHeading(f,moonMotion(table,f,f.t,f.eci));
+        f.rcsTranslation=null;
         // Hold the current inertial axis until a new attitude is commanded.
         f.controls.mode='hold';
         l.auto.hoverSince=null;
@@ -965,11 +1014,15 @@
         if(a.origin&&a.site&&a.phase==='final'&&f.moon.surface.height>120)a.phase='translate';
         a.since=f.t;
         l.handoff='auto';
+        l.braking=false;
+        l.heading=null;
+        f.rcsTranslation=null;
         f.controls.mode='hold';
         return true;
       }
       if(l.handoff==='ready'&&(type==='moon-takeover'||type==='moon-auto-land')){
         l.handoff=type==='moon-takeover'?'manual':'auto';
+        if(l.handoff==='manual')updateManualHeading(f,moonMotion(table,f,f.t,f.eci));
         l.guided=false;
         l.capturePhase=null;
         if(l.handoff==='auto'){
@@ -1029,7 +1082,10 @@
   function warpLimit(f){
     if(f.lunar.landingMission){
       if(f.lunar.handoff==='ready')return 100;
-      if(f.lunar.handoff==='manual'&&f.moon.surface.height<1000)return 20;
+      if(f.lunar.handoff==='manual'&&f.moon.surface.height<=approachHeight){
+        const h=f.moon.surface.height;
+        return h<=50?1:h<=200?2:5;
+      }
       if(f.lunar.handoff==='auto'){
         if(['survey','translate','final'].includes(f.lunar.auto.phase)||f.moon.height<244)return 1;
         return f.lunar.auto.phase==='coast'?30:20;
@@ -1131,5 +1187,5 @@
     return [up,right,depth];
   });}
   const flightUtc=f=>C.utc(epoch(f)+f.t);
-  return Object.freeze({LAUNCH,FAST_WARP,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,trajectory,forecast,moonForecast});
+  return Object.freeze({LAUNCH,FAST_WARP,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,trajectory,forecast,moonForecast});
 });

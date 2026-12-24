@@ -441,7 +441,9 @@ const verifiedOrbit=launchLander(580).controller.state;
   assert(c.command({type:'moon-interrupt'}));c.pause();
   assert.deepEqual([f.eci,f.t,f.capsule.fuel,f.controls.throttle,f.controls.lit],before);
   assert(c.command({type:'control',key:'throttle',value:.15}));
+  assert(c.command({type:'moon-brake'})&&f.lunar.braking);
   assert(c.command({type:'moon-resume'}));
+  assert(!f.lunar.braking&&!c.command({type:'moon-brake'}));
   assert.deepEqual([f.eci,f.t,f.capsule.fuel],before.slice(0,3));
   c.play();
   for(let i=0;c.running&&i<2000;i++)c.tick(.1,200);
@@ -510,20 +512,64 @@ assert(C.moonTerrain(...landingMap)===0);
 assert(floor<-7&&shoulder-floor>8);
 const seam=[C.moonTerrain(-Math.PI*L.MOON_RADIUS,420000),C.moonTerrain(Math.PI*L.MOON_RADIUS,420000)];
 assert(Math.abs(seam[0]-seam[1])<1e-8);
-for(const [down,horizontal,outcome] of [
-  [1,0,'moon-landed'],[3,0,'moon-hard-landing'],[1,5,'moon-impact'],[12,0,'moon-impact']
-]){
+const level={vertical:-3,horizontal:2,tilt:10,slope:12};
+assert.equal(L.landingOutcome(level),'moon-landed');
+for(const [key,limit] of Object.entries({vertical:-7,horizontal:4,tilt:20,slope:22})){
+  assert.equal(L.landingOutcome({...level,[key]:level[key]*1.0001}),'moon-hard-landing');
+  assert.equal(L.landingOutcome({...level,[key]:limit}),'moon-hard-landing');
+  assert.equal(L.landingOutcome({...level,[key]:limit*1.0001}),'moon-impact');
+}
+function approach(down,horizontal,altitude=.65){
   const state=structuredClone(verifiedOrbit),f=state.flight;
   assert(L.command(state,{type:'moon-takeover'},table));
   const moon=table.body(f.lunar.epoch+f.t,0);
   const lon=landingMap[0]/L.MOON_RADIUS,lat=landingMap[1]/L.MOON_RADIUS;
   const up=C.fromColumns(C.moonFrame(moon),[Math.cos(lat)*Math.cos(lon),Math.sin(lat),Math.cos(lat)*Math.sin(lon)]);
   const right=C.unit(C.cross(up,[0,0,1]));
-  const position=C.scale(up,L.MOON_RADIUS+.65);
+  const position=C.scale(up,L.MOON_RADIUS+altitude);
   const spin=C.scale(C.cross(moon.slice(0,3),moon.slice(3)),1/C.norm(moon.slice(0,3))**2);
   const velocity=C.add(C.add(C.cross(spin,position),up,-down),right,horizontal);
   f.eci=[...C.add(moon.slice(0,3),position),...C.add(moon.slice(3),velocity)];
   f.axis=up;f.bodyRight=right;
+  L.advance(state,.001,1000,table);
+  return state;
+}
+for(const [altitude,limit] of [[999,5],[201,5],[200,2],[51,2],[50,1]]){
+  assert.equal(warpLimit(approach(1,0,altitude).flight),limit);
+}
+{
+  const state=approach(1,.45,30),f=state.flight;
+  const cmd=(type,key,value)=>L.command(state,{type,key,value},table);
+  assert(cmd('control','angle',350)&&cmd('control','throttle',.26)&&cmd('ignite'));
+  const forward=f.lunar.heading;
+  L.advance(state,4,100,table);
+  assert(C.dot(forward,f.lunar.heading)>.99&&C.dot(forward,f.moon.surface.drift)<-.2);
+  assert(cmd('control','mode','radial-out')&&cmd('stop')&&cmd('moon-brake'));
+  const fuel=f.capsule.fuel;
+  L.advance(state,3,100,table);
+  assert(f.moon.surface.horizontal<.03&&f.capsule.fuel<fuel);
+  assert(!f.controls.lit&&f.controls.throttle===.26);
+  assert(cmd('moon-brake')&&!f.lunar.braking);
+  f.capsule.fuel=0;
+  assert(!cmd('moon-brake'));
+}
+{
+  const state=approach(1,2,1100);
+  assert(!L.command(state,{type:'moon-brake'},table));
+}
+{
+  const state=approach(1,0,.67),f=state.flight;
+  const up=f.axis.slice();
+  assert(L.command(state,{type:'control',key:'angle',value:30},table));
+  L.advance(state,.5,100,table);
+  const actual=Math.acos(Math.min(1,C.dot(up,f.axis)))/C.DEG;
+  assert(actual>.01&&Math.abs(f.lunar.touchdown.tilt-actual)<.001);
+}
+for(const [down,horizontal,outcome] of [
+  [1,0,'moon-landed'],[2.6,1.8,'moon-landed'],[4,0,'moon-hard-landing'],[6,3.6,'moon-hard-landing'],
+  [1,5,'moon-impact'],[12,0,'moon-impact']
+]){
+  const state=approach(down,horizontal),f=state.flight;
   if(down===1&&horizontal===0){
     // Refresh the surface reading through the production integrator.
     L.advance(state,.01,1000,table);
@@ -535,9 +581,9 @@ for(const [down,horizontal,outcome] of [
     controller.lunarTable=table;
     controller.play();
     const time=f.t;
-    assert.equal(warpLimit(f),20);
-    assert(Math.abs(advanceFrame(controller,.002,1000)-20)<1e-6);
-    assert(Math.abs(f.t-time-.04)<1e-7);
+    assert.equal(warpLimit(f),1);
+    assert(Math.abs(advanceFrame(controller,.002,1000)-1)<1e-6);
+    assert(Math.abs(f.t-time-.002)<1e-7);
     advanceFrame(controller,.1,20);
     assert(!controller.running);
   }

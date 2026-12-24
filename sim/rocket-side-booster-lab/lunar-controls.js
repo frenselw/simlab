@@ -76,6 +76,8 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
   d.lunarAutoLand.addEventListener('click',()=>{
     if(command({type:'moon-auto-land'}))controller.play();
   });
+  d.landingBrake.onclick=()=>command({type:'moon-brake'});
+  d.landingUpright.onclick=()=>command({type:'control',key:'mode',value:'radial-out'});
   d.lunarOrientation.addEventListener('click',event=>{
     const button=event.target.closest('[data-moon-mode]');
     if(button)command({type:'control',key:'mode',value:button.dataset.moonMode});
@@ -156,10 +158,21 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
         l.handoff==='auto'?landingPhases[l.auto.phase]:
         l.capturePhase==='align'?'自動轉向':l.capturePhase==='burn'?'自動制動入軌':
         l.capturePhase==='settle'?'環月滑行及軌道核對':f.t>=l.transferCutoff?'自由返回航線 · 奔月途中':'自動發射及奔月點火');
+      const surface=f.moon.surface,limits=L().LANDING_LIMITS;
+      const assist=manual&&!ended&&surface.height<=L().approachHeight;
+      d.landingUpright.hidden=d.landingBrake.hidden=!assist;
+      d.landingUpright.setAttribute('aria-pressed',String(f.controls.mode==='radial-out'));
+      d.landingBrake.setAttribute('aria-pressed',String(!!l.braking));
+      d.landingBrake.disabled=f.capsule.fuel<=1e-8;
+      d.landingBrake.textContent=d.landingBrake.disabled?'燃料耗盡':l.braking?'制動中':'水平制動';
+      d.resumeLanding.textContent=assist?'恢復自動':'恢復自動登月';
+      const thresholds=i=>'下降 '+limits.vertical[i]+' m/s、水平 '+limits.horizontal[i]+' m/s、傾角 '+limits.tilt[i]+'°、坡度 '+limits.slope[i]+'°';
+      d.landingAdvice.textContent='安全上限為'+thresholds(0)+'。硬着陸上限為'+thresholds(1)+'。'+
+        (ended?'':'最後 1 km 可選垂直向上及水平制動。制動會消耗燃料，請自行控制油門。近景箭嘴指示橫移方向。');
       d.lunarMilestone.textContent=status;
       if(d.lunarLandingStatus.textContent!==status)d.lunarLandingStatus.textContent=status;
       const readout=f.moon.surface?
-        (l.touchdown?'接地一刻':'離月面 '+distance(f.moon.surface.height))+' · 垂直速度 '+fmt(f.moon.surface.vertical,1)+' m/s · 橫移 '+fmt(f.moon.surface.horizontal,1)+' m/s · 傾角 '+fmt(f.moon.surface.tilt,0)+'° · 餘油 '+fmt(f.capsule.fuel,1)+' kg':
+        (l.touchdown?'接地一刻':'離月面 '+distance(f.moon.surface.height))+' · 垂直速度 '+fmt(f.moon.surface.vertical,1)+' m/s · 橫移 '+fmt(f.moon.surface.horizontal,1)+' m/s · 傾角 '+fmt(f.moon.surface.tilt,1)+'° · 坡度 '+fmt(f.moon.surface.slope,1)+'° · 餘油 '+fmt(f.capsule.fuel,1)+' kg':
         '距月面 '+fmt(f.moon.height/1000,0)+' km';
       const offset=l.auto?.phase==='translate'?' · 距落點 '+distance(l.auto.offset):'';
       d.lunarLandingTelemetry.textContent=readout+offset;

@@ -26,8 +26,8 @@
         </span>
       </span>
       <span class="hud-guidance">
-        <span><small>垂直速度</small><b id="hudVertical"></b></span>
-        <span><small>水平速度</small><b id="hudHorizontal"></b></span>
+        <span><small id="hudVerticalLabel">垂直速度</small><b id="hudVertical"></b></span>
+        <span><small id="hudHorizontalLabel">水平速度</small><b id="hudHorizontal"></b></span>
         <span><small id="hudPeriLabel"></small><b id="hudPeri"></b></span>
         <span><small id="hudApoLabel"></small><b id="hudApo"></b></span>
       </span>
@@ -103,7 +103,10 @@
       <div id="lunarLandingControls" hidden>
           <p id="lunarLandingStatus" class="small-copy" role="status"></p>
           <p id="lunarLandingTelemetry" class="small-copy"></p>
+          <p id="landingAdvice" class="small-copy"></p>
           <div class="lunar-actions">
+            <button id="landingUpright" type="button" aria-pressed="false" hidden>垂直向上</button>
+            <button id="landingBrake" type="button" aria-pressed="false" aria-describedby="landingAdvice" hidden>水平制動</button>
             <button type="button" id="interruptLanding" hidden>接管並暫停</button><button type="button" id="resumeLanding" hidden>恢復自動登月</button><button id="lunarAutoLand" class="primary" type="button" hidden>自動登月</button>
             <button id="lunarTakeover" type="button" hidden>接手登月艙</button>
           </div>
