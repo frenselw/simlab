@@ -165,13 +165,25 @@
   }
   // The debris integrator uses inertial metres. Produce a read-only
   // camera sample in the same rotating frame as the active vehicle.
-  function stageSample(f,body,table){
+  function stagePose(f,eci,axis,right){
     const frame=C.earthFrame(epoch(f)+f.t);
     const surface=v=>surfaceVector(frame,v);
-    const axisSurface=surface(body.axis);
-    return {state:[...surface(body.eci.slice(0,3)),...surface(body.eci.slice(3,6))],
-      axisSurface,rightSurface:surface(body.bodyRight),attitude:Math.atan2(axisSurface[1],axisSurface[0]),
-      orbit:elements(body.eci),t:f.t,sky:f.sky,moon:moonOrbit(table,f,f.t,body.eci)};
+    const axisSurface=surface(axis);
+    return {state:[...surface(eci.slice(0,3)),...surface(eci.slice(3,6))],
+      axisSurface,rightSurface:surface(right),attitude:Math.atan2(axisSurface[1],axisSurface[0]),t:f.t};
+  }
+  function stageSample(f,body,table){
+    return {...stagePose(f,body.eci,body.axis,body.bodyRight),
+      orbit:elements(body.eci),sky:f.sky,moon:moonOrbit(table,f,f.t,body.eci)};
+  }
+  function boosterSample(f,body,mount){
+    // Follow the same outward tilt as advanceDrops. Keep each mounting
+    // bracket on the side that used to face the launch vehicle.
+    const axis=M.boosterDirection(body,f.t),pivot=cross(body.axis,body.out);
+    const bodyRight=mount[0]?scale(cross(pivot,axis),mount[0]):scale(pivot,-mount[1]);
+    const turnVelocity=scale(pivot,(.525-M.boosterTilt(f.t-body.start))/1.5);
+    return {...stagePose(f,body.eci,axis,bodyRight),axis,bodyRight,turnVelocity,
+      eci:body.eci,lunar:f.lunar,start:body.start,fuel:body.fuel,status:body.status||'flying'};
   }
   function sync(f,table){
     const frame=C.earthFrame(epoch(f)+f.t);
@@ -1217,5 +1229,5 @@
     return [up,right,depth];
   });}
   const flightUtc=f=>C.utc(epoch(f)+f.t);
-  return Object.freeze({LAUNCH,FAST_WARP,engineSpec,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,trajectory,forecast,localForecast,moonForecast});
+  return Object.freeze({LAUNCH,FAST_WARP,engineSpec,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,boosterSample,trajectory,forecast,localForecast,moonForecast});
 });

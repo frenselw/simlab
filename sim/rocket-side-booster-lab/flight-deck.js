@@ -437,17 +437,19 @@ export function installFlightDeck(d,api){
     if(d.controlPanel.hidden&&ended)api.expand();
     readouts(f,watch);
     if(watch){
+      d.igniteButton.disabled=d.separateButton.disabled=d.chuteArm.disabled=d.autoDispose.disabled=true;
       set(d.watchReturn,'返回'+d.bodySelectLabel.textContent+'操控');
       const vehicle=watch.sample;
       const moon=vehicle.lunar?.landingMission&&vehicle.moon.height<20000000;
       const radial=moon?vehicle.moon.radial:vehicle.orbit?.radial??RocketOrbit.elements(vehicle.state).radial;
-      const direction=vehicle.status==='landed'?'已著陸':vehicle.controls.lit?'推進中':radial<0?'下降中':radial>1?'上升中':'滑行中';
+      const direction=vehicle.status==='landed'?'已著陸':RocketModel.thrust(vehicle)>0?'推進中':vehicle.controls.lit?'零推力':radial<0?'下降中':radial>1?'上升中':'滑行中';
       set(d.autoStatus,'觀察'+watch.name+' · '+direction);
       d.autoStatus.hidden=false;
       d.autoStatus.classList.remove('warning');
       set(d.hudApoLabel,moon?'遠月點':'遠地點');set(d.hudPeriLabel,moon?'近月點':'近地點');set(d.hudSpeedLabel,moon?'相對月面速率':'總速率');
     }
-    set(d.engineBadge,body.controls.lit?'已點火':d.igniteButton.disabled?'不可點火':'已關機');
+    const boostersOnly=RocketParts.burning(body)&&(!body.controls.lit||body.controls.throttle===0);
+    set(d.engineBadge,boostersOnly?'助推中':body.controls.lit?(body.controls.throttle===0?'零推力':'已點火'):d.igniteButton.disabled?'不可點火':'已關機');
     d.engineBadge.dataset.lit=String(body.controls.lit);
     set(d.returnWorkshop,'返回工廠');
     updateViews();

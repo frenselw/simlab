@@ -320,6 +320,7 @@ export class RocketScene{
       coast.state[3]-=1.5*Math.cos(mission.attitude);
       coast.state[4]-=1.5*Math.sin(mission.attitude);
       this.lowerStage={coast,start:mission.t,attitude:mission.attitude,
+        join:RocketRecovery.stageHeight(coast)+.65,
         mass:P.dry(prior.craft.stages[0])+prior.fuel[0]+60};
     }
     const drop=this.lowerStage;
@@ -327,11 +328,22 @@ export class RocketScene{
     const {coast,mass}=drop;
     for(let i=0;i<20000&&coast.t<mission.t-1e-8&&coast.status==='flying';i++){
       M.step(coast,Math.min(O.elements(coast.state).height<120000?.1:2,mission.t-coast.t),{mass});
+      // The integrated point is the coupling. Either end of the discarded
+      // stage can touch a slope, even without a visible separation mesh.
+      const q=coast.state;
+      if(coast.status!=='flying'||Math.hypot(q[0],q[1])-P.R>12000)continue;
+      const clearance=S.clearance(q,coast.t);
+      if(clearance>drop.join+3)continue;
+      const slope=RocketRecovery.contactVelocity(q,coast.t).slope;
+      const angle=Math.atan2(q[1],q[0])-drop.attitude-Math.atan(slope);
+      const extent=drop.join*Math.max(0,Math.cos(angle))+1.47*Math.abs(Math.sin(angle));
+      if(clearance<=extent*Math.hypot(1,slope))coast.status='impact';
     }
     return drop;
   }
   setData(data){
     const previous=this.data?.flight,f=data.flight,craft=JSON.stringify(data.craft),key=JSON.stringify([data.craft,f?.separated,f?.capsule?.detached,Boolean(f?.lunar)]);
+    const mission=data.mission||f,effectCraft=JSON.stringify(mission?.craft||data.craft);
     // The flight is updated in place. Remember which map the saved pan
     // belongs to even when we cross the boundary in another view.
     const moonMap=Boolean(f?.lunar?.landingMission&&f.moon.height<RocketLunar.MOON_MAP_HEIGHT);
@@ -350,7 +362,7 @@ export class RocketScene{
     if(sameFlight&&this.lastChutePhase==='stowed'&&chute!=='stowed')this.chuteFrameAge=0;else if(!sameFlight||chute==='stowed')this.chuteFrameAge=1.2;
     this.lastChutePhase=chute;
     if(!data.live||!this.data?.live||!data.mission?.separated||data.mission.t<this.separation?.start||data.mission.upperStage)this.clearSeparation();
-    if(!data.live||!this.data?.live||!f||f.t<(this.lastFlightTime||0)||craft!==this.effectCraft){this.launchEffects?.clear();this.launchStarted=Boolean(f&&(f.t>0||f.status!=='pad'));this.launchArmAge=this.launchStarted?1.1:0;this.impacts?.clear();this.impacted=false;this.pendingImpact=false;this.pendingBurnup=false;}
+    if(!data.live||!this.data?.live||!mission||mission.t<(this.lastMissionTime||0)||effectCraft!==this.effectCraft){this.launchEffects?.clear();this.launchStarted=Boolean(f&&(f.t>0||f.status!=='pad'));this.launchArmAge=this.launchStarted?1.1:0;this.impacts?.clear();this.impacted=false;this.pendingImpact=false;this.pendingBurnup=false;}
     if(data.live&&this.data?.live&&key===this.craftKey&&f?.status==='impact'&&!f.lunar&&this.lastFlightStatus==='flying')this.pendingImpact=true;
     if(data.live&&this.data?.live&&key===this.craftKey&&f?.status==='destroyed'&&this.lastFlightStatus==='flying')this.pendingBurnup=true;
     const drop=this.trackLower(data.mission);
@@ -365,7 +377,7 @@ export class RocketScene{
       const animate=data.workshop&&this.data?.workshop&&this.view==='factory'&&!this.reducedMotion&&this.assemblyCommand;
       let outgoing=null;
       if(this.rocket){
-        if(drop&&data.live&&this.data?.live&&f?.separated&&previous&&!previous.separated&&craft===this.effectCraft){
+        if(drop&&data.live&&this.data?.live&&f?.separated&&previous&&!previous.separated&&!this.data.watching&&craft===this.effectCraft){
           this.clearSeparation();
           this.separation={body:this.rocket,...drop,visualAge:0,join:this.rocket.userData.ranges[1].base,height:this.rocket.userData.height};
           for(const child of this.rocket.children)child.visible=Boolean(child.userData.part&&child.userData.part.part!=='boosters'&&(child.userData.part.stage===0||child.userData.part.part==='separator'));
@@ -378,34 +390,52 @@ export class RocketScene{
       this.canopy=null;this.rocket=buildRocket(data.craft,Boolean(f?.separated),Boolean(f?.capsule?.detached),Boolean(f?.lunar),Boolean(f?.lunar?.landingMission));this.scene.add(this.rocket);this.craftKey=key;
       if(outgoing&&!this.hangar.rig.prepare(animate.action,this.rocket,outgoing,data.craft,dispose,animate.chime,initial))dispose(outgoing);
     }
-    if(this.boosterDrop&&(!data.live||!f||f.t<this.boosterDrop.start||craft!==this.effectCraft))this.clearBoosterDrop();
-    if(data.live&&this.data?.live&&!f?.lunar&&f?.boosters?.status==='jettisoned'&&['burning','spent'].includes(this.lastBoosterStatus)&&this.rocket){
+    if(this.boosterDrop&&(!data.live||!mission||mission.t<this.boosterDrop.start||effectCraft!==this.effectCraft))this.clearBoosterDrop();
+    if(data.live&&this.data?.live&&mission?.boosters?.status==='jettisoned'&&['burning','spent'].includes(this.lastBoosterStatus)&&this.rocket?.userData.boosterFlames.length){
       this.clearBoosterDrop();const body=new THREE.Group(),pieces=[];
-      for(const [i,mount]of P.boosterMounts(f.craft.boosters).entries()){
+      const debris=mission.lunar?.drops.filter(item=>item.kind==='booster');
+      for(const [i,mount]of P.boosterMounts(mission.craft.boosters).entries()){
+        const source=debris?.[i];
+        if(mission.lunar&&!source)continue;
         const piece=this.rocket.userData.boosters.clone(true);for(const child of [...piece.children])if(child.userData.booster!==i)piece.remove(child);
         const center=new THREE.Box3().setFromObject(piece).getCenter(new THREE.Vector3());
         const flame=this.rocket.userData.boosterFlames[i].clone();piece.add(flame);
         piece.traverse(o=>{if(o.isMesh){o.geometry=o.geometry.clone();o.material=o.material.clone();}});
         for(const child of piece.children)child.position.sub(center);
-        const coast=M.boosterFlight(f,mount,center.toArray());body.add(piece);pieces.push({body:piece,coast,center,mount,side:mount[0],flame,impact:false});
+        const coast=source?RocketLunar.boosterSample(mission,source,mount):M.boosterFlight(mission,mount,center.toArray());
+        body.add(piece);pieces.push({body:piece,coast,source,center,mount,side:mount[0],flame,impact:false});
       }
-      this.scene.add(body);this.boosterDrop={body,pieces,start:f.t,attitude:f.attitude};
+      this.scene.add(body);this.boosterDrop={body,pieces,start:debris?.[0]?.start??mission.t,attitude:mission.attitude};
     }
-    this.lastBoosterStatus=f?.boosters?.status;
+    this.lastBoosterStatus=mission?.boosters?.status;
 
 
     if(otherKey!==this.otherKey){if(this.otherRocket){this.scene.remove(this.otherRocket);dispose(this.otherRocket);}this.otherRocket=other?buildRocket(other.craft,Boolean(other.separated),Boolean(other.capsule?.detached)):null;if(this.otherRocket)this.scene.add(this.otherRocket);this.otherKey=otherKey;this.lastOtherStatus=other?.status;}
     if(carriedCanopy){const body=f?.capsule?.detached?this.rocket:this.otherRocket;body.add(carriedCanopy);body.userData.parachute=carriedCanopy;if(carriedLanding)body.userData.landingMotion=carriedLanding;}
-    this.data=data;this.effectCraft=craft;this.lastFlightStatus=f?.status;this.lastFlightTime=f?.t||0;this.draw();
+    this.data=data;this.effectCraft=effectCraft;this.lastMissionTime=mission?.t||0;this.lastFlightStatus=f?.status;this.lastFlightTime=f?.t||0;this.draw();
   }
   drawEffects(f,space,theta){
     if(this.boosterDrop&&f){
       const drop=this.boosterDrop,angle=space?0:theta,units=space?3/P.R:.001,scale=space?this.rocket.scale.y:.001;
       for(const piece of drop.pieces){
-        const started=performance.now();while(piece.coast.t<f.t-1e-8&&piece.coast.status==='flying'&&performance.now()-started<4){const t=piece.coast.t;M.stepBooster(piece.coast,Math.min(piece.coast.fuel>0||Math.hypot(...piece.coast.state.slice(0,3))-P.R<120000?.1:2,f.t-t));if(piece.coast.t<=t)break;}
-        const dx=piece.coast.state[0]-f.state[0],dy=piece.coast.state[1]-f.state[1],offset=new THREE.Vector3(dy*Math.cos(angle)-dx*Math.sin(angle),dx*Math.cos(angle)+dy*Math.sin(angle),piece.coast.state[2]-f.state[2]);
+        if(piece.impact)continue;
+        let offset;
+        if(piece.source){
+          // Lunar debris already advances in the mission integrator. Only
+          // transform its pose into the selected camera's rotating frame.
+          const mission=this.data.mission||f;
+          if(piece.coast.t!==mission.t)piece.coast=RocketLunar.boosterSample(mission,piece.source,piece.mount);
+          offset=worldVector(piece.coast.state).sub(worldVector(f.state)).applyQuaternion(this.worldRotation);
+          lunarPose(piece.body,piece.coast,this.worldRotation);
+        }else{
+          const started=performance.now();while(piece.coast.t<f.t-1e-8&&piece.coast.status==='flying'&&performance.now()-started<4){const t=piece.coast.t;M.stepBooster(piece.coast,Math.min(piece.coast.fuel>0||Math.hypot(...piece.coast.state.slice(0,3))-P.R<120000?.1:2,f.t-t));if(piece.coast.t<=t)break;}
+          const dx=piece.coast.state[0]-f.state[0],dy=piece.coast.state[1]-f.state[1];
+          offset=new THREE.Vector3(dy*Math.cos(angle)-dx*Math.sin(angle),dx*Math.cos(angle)+dy*Math.sin(angle),piece.coast.state[2]-f.state[2]);
+          const age=piece.coast.t-drop.start,base=new THREE.Quaternion().setFromAxisAngle(viewAxis,angle-drop.attitude),tilt=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(piece.mount[1],0,-piece.mount[0]),M.boosterTilt(age));
+          piece.body.quaternion.copy(base.multiply(tilt));
+        }
         piece.body.position.copy(this.rocket.position).addScaledVector(offset,units);piece.body.scale.setScalar(scale);
-        const age=piece.coast.t-drop.start,base=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),angle-drop.attitude),tilt=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(piece.mount[1],0,-piece.mount[0]),M.boosterTilt(age));piece.body.quaternion.copy(base.multiply(tilt));piece.flame.visible=piece.coast.fuel>0&&piece.coast.status==='flying';
+        piece.flame.visible=piece.coast.fuel>0&&piece.coast.status==='flying';
         if(piece.flame.visible)this.drawBoosterJet(piece.flame,Math.hypot(piece.coast.state[0],piece.coast.state[1],piece.coast.state[2])-P.R,piece.coast.t,piece.coast);
         piece.body.visible=piece.coast.status==='flying';
         if(piece.coast.status==='impact'&&!piece.impact){piece.impact=true;this.impacts.emit(piece.coast.state,piece.coast.t,Math.max(.006,scale*6.6));}
@@ -422,11 +452,6 @@ export class RocketScene{
     const units=space?3/P.R:.001,scale=space?this.rocket.scale.y:.001;
     drop.body.scale.setScalar(scale);drop.body.position.copy(this.rocket.position).addScaledVector(offset,units).addScaledVector(axis,-drop.join*scale);drop.body.rotation.z=angle-drop.attitude;
     drop.body.updateMatrixWorld(true);
-    if(!space&&S.clearance(drop.coast.state,drop.coast.t)<drop.join+drop.height+10){
-      const p=drop.body.position,q=drop.coast.state.slice();q[0]=f.state[0]+(p.y*Math.cos(theta)-p.x*Math.sin(theta))*1000;q[1]=f.state[1]+(p.y*Math.sin(theta)+p.x*Math.cos(theta))*1000;
-      const slope=RocketRecovery.contactVelocity(q,drop.coast.t).slope,minimum=hullMinimum(drop.body,Math.atan2(q[1],q[0])-drop.attitude-Math.atan(slope));
-      if(S.clearance(q,drop.coast.t)/Math.sqrt(1+slope*slope)+minimum<=0){drop.coast.status='impact';this.impacts.emit(q,drop.coast.t,Math.max(.015,scale*drop.join*.6));this.clearSeparation();}
-    }
   }
   line(name,points,color,dashed=false){
     const old=this.lines[name];if(old){this.scene.remove(old);old.geometry.dispose();old.material.dispose();delete this.lines[name];}if(points.length<2)return;
@@ -1297,7 +1322,9 @@ export class RocketScene{
   }
   slotPoints(part=null,source=null){
     if(!this.rocket)return [];this.rocket.updateMatrixWorld();const engine=part?.startsWith('engine-'),tank=['small','medium','large'].includes(part);
-    const point=(stage,y,at,gap=false)=>{const p=this.project(this.rocket.localToWorld(new THREE.Vector3(0,y,0))),bodyX=p.x,bodyY=p.y;if(part)p.x=Math.max(28,Math.min(this.host.clientWidth-28,p.x+(engine||gap?-1:1)*58));else p.x+=48;p.y=Math.max(28,Math.min(this.host.clientHeight-96,p.y));return {...p,bodyX,bodyY,localY:y,stage,at,gap,compatible:!part||source?.stage===stage||P.canFit(this.data.craft,stage,part)};};
+    const accepts=stage=>!part||source?.stage===stage||
+      (P.canFit(this.data.craft,stage,part)&&(!source||!P.transferBlock(this.data.craft,source.stage,part,stage)));
+    const point=(stage,y,at,gap=false)=>{const p=this.project(this.rocket.localToWorld(new THREE.Vector3(0,y,0))),bodyX=p.x,bodyY=p.y;if(part)p.x=Math.max(28,Math.min(this.host.clientWidth-28,p.x+(engine||gap?-1:1)*58));else p.x+=48;p.y=Math.max(28,Math.min(this.host.clientHeight-96,p.y));return {...p,bodyX,bodyY,localY:y,stage,at,gap,compatible:accepts(stage)};};
     if(part==='boosters')return [-1,1].map(side=>{const q=this.project(this.rocket.localToWorld(new THREE.Vector3(side*2.4,3.5,0)));return {...q,bodyX:q.x,bodyY:q.y,localY:3.5,stage:0,compatible:source?.part==='boosters'||P.canFit(this.data.craft,0,'boosters')};});
     if(part==='capsule')return [point(this.data.craft.stages.length-1,this.rocket.userData.bodyTop,undefined)];
     if(part==='separator')return [source?point(1,this.rocket.userData.separatorY,undefined):point(0,this.rocket.userData.ranges[0].joins.at(-1)+.325,undefined)];

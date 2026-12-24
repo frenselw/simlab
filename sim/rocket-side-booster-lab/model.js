@@ -92,9 +92,10 @@
       }
       case 'transfer':{
         if(n.phase!=='workshop'||!Number.isInteger(action.from)||action.to!==null&&!Number.isInteger(action.to))break;
+        if(P.transferBlock(n.craft,action.from,action.part,action.to))break;
         if(action.part==='boosters'){if(action.from===0&&action.to===null)delete n.craft.boosters;break;}
         if(action.part==='capsule'){if(action.from===n.craft.stages.length-1&&action.to===null&&action.at===undefined&&(action.ordinal===undefined||action.ordinal===0)&&P.hasCapsule(n.craft))n.craft.capsule=false;break;}
-        if(action.part==='separator'){const upper=n.craft.stages[1];if(action.from===1&&action.to===null&&action.at===undefined&&(action.ordinal===undefined||action.ordinal===0)&&n.craft.separator&&upper&&upper.engine===null&&!upper.small&&!upper.medium&&!upper.large&&!P.hasCapsule(n.craft)){n.craft.stages.pop();n.craft.separator=false;}break;}
+        if(action.part==='separator'){if(action.from===1&&action.to===null&&action.at===undefined&&(action.ordinal===undefined||action.ordinal===0)&&n.craft.separator&&n.craft.stages[1]){n.craft.stages.pop();n.craft.separator=false;}break;}
         const st=n.craft.stages[action.from],part=action.part,engine=['engine-0','engine-1','engine-2'].includes(part),same=action.from===action.to;
         if(!st||!(engine?st.engine===Number(part.slice(-1)):['small','medium','large'].includes(part)&&st[part]>0)||action.to!==null&&!same&&!P.canFit(n.craft,action.to,part))break;
         if(engine){if(same||action.at!==undefined)break;st.engine=null;if(action.to!==null)n.craft.stages[action.to].engine=Number(part.slice(-1));break;}

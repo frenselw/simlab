@@ -50,6 +50,34 @@ function falling(height,phase='main'){const state=P.clone(chuteState),f=state.fl
 assert.equal(warpLimit(falling(1000,'stowed').flight),20);
 for(const phase of ['drogue-opening','drogue','main-opening','main'])for(const rate of [1,5,10,20,100,1000]){const fast=new Controller(),normal=new Controller();fast.state=falling(1000,phase);normal.state=P.clone(fast.state);assert.equal(warpLimit(fast.state.flight),1000);fast.play();normal.play();assert(Math.abs(advanceFrame(fast,.01,rate)-rate)<1e-6);for(let remaining=.01*rate;remaining>1e-9;){const dt=Math.min(.1,remaining);advanceFrame(normal,dt,1);remaining-=dt;}for(let i=0;i<6;i++)assert(Math.abs(fast.state.flight.state[i]-normal.state.flight.state[i])<.001,phase+' '+rate);T.validate(fast.state);}
 const poweredUpper=falling(1000);poweredUpper.flight.upperStage.status='flying';poweredUpper.flight.upperStage.controls.lit=true;poweredUpper.flight.upperStage.auto.mode='burning';assert.equal(warpLimit(poweredUpper.flight),1000);poweredUpper.flight.capsule.chute.phase='stowed';assert.equal(warpLimit(poweredUpper.flight),20);
+{
+  const pilot=new Controller();
+  pilot.state=falling(2000);
+  pilot.state.flight.upperStage.status='flying';
+  pilot.state.flight.upperStage.auto.mode='coasting';
+  const limit=()=>warpLimit(pilot.state.flight);
+  const select=value=>assert(pilot.command({type:'select-body',value}));
+  select('upper');
+  assert.equal(limit(),1000); // vacuum coast
+  assert(pilot.command({type:'ignite'}));
+  assert.equal(limit(),20);
+  const fuel=pilot.state.flight.upperStage.fuel[0];
+  pilot.play();
+  assert(Math.abs(advanceFrame(pilot,.05,1000)-20)<1e-6);
+  assert(pilot.state.flight.upperStage.fuel[0]>0&&pilot.state.flight.upperStage.fuel[0]<fuel);
+  select('main');
+  assert.equal(limit(),20); // the manual burn is still live
+  assert(pilot.command({type:'auto-dispose'}));
+  assert.equal(limit(),1000);
+  select('upper');
+  assert.equal(limit(),20);
+  assert(pilot.command({type:'stop'}));
+  assert.equal(limit(),1000);
+  pilot.state.flight.upperStage.state=O.circular(75000);
+  assert.equal(limit(),20);
+  select('main');
+  assert.equal(limit(),1000);
+}
 const chuteBudget=new Controller();chuteBudget.state=falling(1000);chuteBudget.play();const capped=advanceFrame(chuteBudget,1,1000);assert(capped>0&&capped<1000);T.validate(chuteBudget.state);
 for(const rate of [100,1000]){const descent=new Controller();descent.state=falling(1);descent.play();advanceFrame(descent,.1,rate);const f=descent.state.flight;assert.equal(f.status,'landed');assert(!descent.running);assert.equal(O.elements(f.state).speed,0);assert(Math.abs(surface.clearance(f.state,f.t))<1e-6);const stopped=P.clone(descent.state);assert.equal(advanceFrame(descent,.1,rate),0);assert.deepEqual(descent.state,stopped);}
 let ready=false;

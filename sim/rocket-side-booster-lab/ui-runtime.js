@@ -153,7 +153,19 @@
       const wait=R.chuteWait(flight,M.atmosphere(O.elements(flight.state).height));
       if(wait&&wait!=='ready')return 1;
     }
-    if(flight.capsule?.detached&&flight.status==='flying'&&flight.capsule.chute.phase!=='stowed')return 1000;if(flight.capsule?.detached){const bodies=[flight,flight.upperStage].filter(f=>f&&!['landed','impact','destroyed','escaped'].includes(f.status));return bodies.some(f=>f.controls.lit||O.elements(f.state).height<120000)||['waiting','turning','burning'].includes(flight.upperStage?.auto.mode)?20:1000;}
+    if(flight.capsule?.detached){
+      const upper=flight.upperStage;
+      const activeUpper=upper&&!R.terminal(upper);
+      const underChute=flight.status==='flying'&&flight.capsule.chute.phase!=='stowed';
+      // A background disposal burn may run at parachute warp. Protect a
+      // pilot's burn even after control switches back to the descending pod.
+      if(underChute&&flight.controlled!=='upper'){
+        return activeUpper&&upper.auto?.mode==='manual'&&upper.controls.lit?20:1000;
+      }
+      const needsFineRate=body=>body.controls.lit||O.elements(body.state).height<120000;
+      if(activeUpper&&(needsFineRate(upper)||['waiting','turning','burning'].includes(upper.auto?.mode)))return 20;
+      return !underChute&&!R.terminal(flight)&&needsFineRate(flight)?20:1000;
+    }
     const {height}=O.elements(flight.state);
     if(flight.source==='own'&&!flight.separated&&flight.t<REALTIME_LAUNCH-1e-8&&height<20000&&['pad','flying'].includes(flight.status))return 1;
     return flight.controls.lit||P.burning(flight)||height<120000?20:1000;}

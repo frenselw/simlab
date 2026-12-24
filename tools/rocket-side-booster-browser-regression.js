@@ -202,7 +202,30 @@ async function factoryRig(base,label){
   report.flows.push({case:'mechanical-assembly',label,...sample,trustedTouch:true});
 }
 
-async function assembly(base,label){await factoryRig(base,label);await viewport(390,844);await open(base);
+async function assemblyConstraints(base,label){
+  await viewport(390,844);await open(base);
+  const ready=await call(`const s=app.getScene();s.reducedMotion=true;
+    const command=(type,props={})=>app.command({type,...props});
+    command('part',{stage:0,part:'engine',value:0});
+    command('part',{stage:0,part:'small',value:1});command('capsule');
+    command('transfer',{from:0,to:null,part:'small',ordinal:0});
+    return [d.getElementById('buildStep').textContent,d.querySelectorAll('[data-part].suggested').length];`);
+  assert.deepEqual(ready,['先取下太空艙',0]);
+  await shot(label+'-tank-repair');
+  const slots=await call(`const s=app.getScene();
+    app.command({type:'transfer',from:0,to:null,part:'capsule',ordinal:0});
+    app.command({type:'part',stage:0,part:'small',value:1});
+    app.command({type:'boosters'});app.command({type:'separator'});
+    const compatible=part=>s.slotPoints(part,{part,stage:0,ordinal:0}).filter(p=>p.stage===1).map(p=>p.compatible);
+    const engine=compatible('engine-0');
+    app.command({type:'part',stage:1,part:'engine',value:1});
+    const last=compatible('small');
+    app.command({type:'part',stage:0,part:'small',value:2});
+    return [engine,last,compatible('small')];`);
+  assert(slots.every(list=>list.length)&&slots[0].every(x=>!x)&&slots[1].every(x=>!x)&&slots[2].every(Boolean),JSON.stringify(slots));
+  report.flows.push({case:'assembly-constraints',label,ready,slots});
+}
+async function assembly(base,label){await assemblyConstraints(base,label);await factoryRig(base,label);await viewport(390,844);await open(base);
   const install=part=>click('[data-part="'+part+'"]');
   for(const part of ['engine-0','large','large','separator','boosters'])await install(part);
   await click('#slot1');
@@ -452,6 +475,17 @@ async function stageCamera(base,label){
   await click('#sheetClose',true);
   await click('#separateButton',true);
   assert.deepEqual(await gauges(),['一級','68%','二級','100%']);
+  assert(await call(`const s=app.getScene();window.observedBoosters=s.boosterDrop;
+    return s.boosterDrop?.pieces.length===4&&s.boosterDrop.pieces.every(p=>p.flame.visible);`));
+  await click('#separateButton',true);
+  await click('[data-watch="lower"]',true);
+  assert(await call(`const s=app.getScene(),c=app.controller;
+    c.play();c.tick(.25,30);c.pause();
+    return s.data.watching?.id==='lower'&&s.boosterDrop===window.observedBoosters&&
+      s.boosterDrop.pieces.every(p=>p.coast.t>45)&&!app.command({type:'ignite'});`));
+  await click('#watchReturn',true);
+  assert(await call('return app.getScene().boosterDrop===window.observedBoosters;'));
+  await shot(label+'-boosters-after-camera-switch');
   const state=T.launched(),f=state.flight;
   f.status='flying';state.phase='coast';f.t=118;f.controls.lit=false;f.fuel[0]*=.13;
   f.state=[P.R+82000,0,0,1700,2050,0];
@@ -477,10 +511,29 @@ async function stageCamera(base,label){
   assert((await follow('upper')).label.startsWith('二級'));
   assert.deepEqual(await gauges(),['二級','100%','太空艙','30.0 kg']);
   await follow('lower');
+  assert(await call(`const s=app.getScene(),c=app.controller,drop=s.lowerStage;
+    if(app.command({type:'chute-arm'})||!d.getElementById('chuteArm').disabled)return false;
+    // With no separation mesh, a vertical first stage still contacts the
+    // ground when its nozzle reaches it, before the coupling itself hits.
+    const q=drop.coast.state=[RocketParts.R,0,0,-1,0,0];
+    q[0]=RocketSurface.radius(q,drop.coast.t)+drop.join-.5;drop.attitude=0;
+    c.play();c.tick(.1,20);c.pause();
+    return drop.coast.status==='impact'&&!s.data.watching;`));
   assert((await follow('main')).label.startsWith('太空艙'));
   assert.deepEqual(await gauges(),['太空艙','30.0 kg','二級','100%']);
   await click('#returnWorkshop',true);
   assert(await call('return !app.getScene().lowerStage&&d.getElementById("stageViews").hidden'));
+  const single=T.singlePad();
+  single.phase='coast';single.flight.status='flying';single.flight.t=120;
+  single.flight.state=[P.R+160000,0,0,-100,7200,0];
+  const split=M.change(single,{type:'capsule-separate'});
+  assert(split.flight.upperStage);
+  await open(base,split);
+  await click('#bodySelect',true);
+  assert.equal(await call(`return d.querySelector('[data-control-body="upper"]').textContent;`),'主級');
+  await click('[data-control-body="upper"]',true);
+  assert(await call(`return d.getElementById('bodySelectLabel').textContent==='主級'&&
+    d.getElementById('igniteButton').getAttribute('aria-label').startsWith('主級');`));
   report.flows.push({label,case:'stage-camera',obstruction,modelUnchanged:true,trustedTouch:true});
 }
 async function launchCamera(base,label){
@@ -2208,6 +2261,30 @@ async function lunarGroundReturn(base,label){
   report.flows.push({case:'lunar-ground-return',label,width,height,start,cutoff,near,landed,cold,outbound,downloaded});
 }
 
+async function manualIgnition(label,mobile){
+  await click('#lunarTakeover',mobile);
+  await call("app.controller.pause();app.view('follow',true);");
+  await click('#igniteButton',mobile);
+  const zero=await call(`const c=app.controller;c.pause();const f=c.state.flight;
+    return [f.controls.lit,f.controls.throttle,d.getElementById('engineBadge').textContent,
+      d.getElementById('engineStatus').textContent];`);
+  assert(zero[0]&&zero[1]===0&&zero[2]==='零推力'&&zero[3].includes('增加油門'),JSON.stringify(zero));
+  await shot(label+'-zero-thrust');
+  await click('[data-throttle="1"]',mobile);
+  assert(await call("return d.getElementById('engineBadge').textContent==='已點火'"));
+  report.flows.push({case:'manual-ignition',label,zero});
+}
+async function lunarBoosters(label){
+  const result=await call(`const c=app.controller,s=app.getScene(),f=c.state.flight;
+    RocketLunar.advance(c.state,60.9,2000,c.lunarTable);c.emit();
+    RocketLunar.advance(c.state,.6,100,c.lunarTable);c.emit();
+    return {time:f.t,count:s.boosterDrop?.pieces.length,
+      visible:s.boosterDrop?.pieces.every((p,i)=>p.source===f.lunar.drops[i]&&
+        p.body.visible&&!p.flame.visible&&p.coast.t===f.t&&p.body.position.toArray().every(Number.isFinite))};`);
+  assert(result.count===4&&result.visible,JSON.stringify(result));
+  await shot(label+'-lunar-boosters');
+  report.flows.push({case:'lunar-boosters',label,...result});
+}
 async function lunarLanding(base,label){
   const mobile=label==='source',width=mobile?390:1000,height=mobile?844:700;
   await viewport(width,height);
@@ -2236,6 +2313,7 @@ async function lunarLanding(base,label){
   assert(shortcut.trusted&&shortcut.hp>80000&&shortcut.ha<120000&&shortcut.fuel===260&&shortcut.choices);
   assert(shortcut.events===0&&shortcut.detached&&!shortcut.lit);
   await shot(label+'-lunar-direct-orbit');
+  await manualIgnition(label,mobile);
   // Reproduce the 89 km / 7.8 km coast and cross the limb during a retrograde burn.
   await call(`const c=app.controller,C=RocketCelestial,L=RocketLunar;
     // Use a fixed departure epoch regardless of the initial 100× playback duration.
@@ -2299,6 +2377,7 @@ async function lunarLanding(base,label){
   await H.waitForCondition(()=>call('return Boolean(window.moonStarted&&!app.controller.running);'),'landing mission starts at pad',60000);
   assert.deepEqual(await call('return {trusted:window.launchTrusted,...window.moonStarted};'),{trusted:true,t:0,lit:true,running:true,pad:true});
   await shot(label+'-lunar-landing-launch');
+  await lunarBoosters(label);
   const separation=await call(`const c=app.controller,f=c.state.flight;
     const split=f.lunar.sequence.find(([,type])=>type==='capsule-separate')[0];
     c.play();

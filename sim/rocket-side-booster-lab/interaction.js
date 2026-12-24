@@ -30,9 +30,10 @@
         const inside=x>=0&&x<=rect.width&&y>=0&&y<=rect.height;
         const slots=api.slots(a.part,a.source);
         a.snap=a.returning||!inside?null:nearest(slots,x,y,a.touch?42:30);
-        d.dragPartGhost.hidden=a.snap!==null;d.dragPartGhost.style.left=e.clientX+'px';d.dragPartGhost.style.top=e.clientY+'px';d.dragPartGhost.classList.toggle('fits',a.snap!==null||a.returning);d.dragPartGhost.classList.toggle('blocked',!a.returning&&a.snap===null&&x>=0&&y>=0&&x<=rect.width&&y<=rect.height);
-        [d.slot0,d.slot1].forEach((slot,i)=>slot.classList.toggle('snap',a.snap===i));d.controlPanel.classList.toggle('return-active',a.returning);
-        d.returnZone.hidden=!a.source;d.returnZone.textContent=a.returning?'放手，將零件放回元件箱':'元件箱 · 拖到這裏即可取出零件';d.returnZone.style.left=panel.left+8+'px';d.returnZone.style.top=panel.top+8+'px';d.returnZone.style.width=panel.width-16+'px';
+        const warning=a.source?api.removalHint(a.source):'';
+        d.dragPartGhost.hidden=a.snap!==null;d.dragPartGhost.style.left=e.clientX+'px';d.dragPartGhost.style.top=e.clientY+'px';d.dragPartGhost.classList.toggle('fits',a.snap!==null||a.returning&&!warning);d.dragPartGhost.classList.toggle('blocked',!!warning||!a.returning&&a.snap===null&&x>=0&&y>=0&&x<=rect.width&&y<=rect.height);
+        [d.slot0,d.slot1].forEach((slot,i)=>slot.classList.toggle('snap',a.snap===i));d.controlPanel.classList.toggle('return-active',a.returning&&!warning);
+        d.returnZone.hidden=!a.source;d.returnZone.textContent=warning||(a.returning?'放手，將零件放回元件箱':'元件箱 · 拖到這裏即可取出零件');d.returnZone.style.left=panel.left+8+'px';d.returnZone.style.top=panel.top+8+'px';d.returnZone.style.width=panel.width-16+'px';
         api.drag(a.part,x,y,a.snap,a.source,a.returning);
         if(a.touch&&inside&&a.snap!==null){
           const slot=slots[a.snap];
@@ -45,7 +46,7 @@
       if(!active||e.pointerId!==active.id)return;const a=active,target=a.snap===null?null:api.slots(a.part,a.source)[a.snap];diagnostics.up++;release();if(a.moved)suppressClick=true;
       if(a.doubleMode)suppressClick=true;
       else if(a.kind==='camera'&&(a.blank||!a.touch&&api.canTwist())&&!a.moved&&performance.now()-a.started<=320){const now=performance.now();if(lastTap&&lastTap.touch===a.touch&&now-lastTap.time<=320&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<=24){lastTap=null;suppressClick=true;diagnostics.reset++;api.resetCamera();}else lastTap={time:now,x:e.clientX,y:e.clientY,touch:a.touch};}
-      if(a.part){if(!a.moved){if(a.source)api.selectedInstalled(a.source);}else if(a.returning)api.transfer(a.source,null);else if(a.snap!==null){if(a.source)api.transfer(a.source,target.stage,target.at);else api.attach(target.stage,target.at);}else{const r=d.stage.getBoundingClientRect();if(a.lastX>=r.left&&a.lastX<=r.right&&a.lastY>=r.top&&a.lastY<=r.bottom)api.missed();}}
+      if(a.part){if(!a.moved){if(a.source)api.selectedInstalled(a.source);}else if(a.returning)api.transfer(a.source,null);else if(a.snap!==null){if(a.source)api.transfer(a.source,target.stage,target.at);else api.attach(target.stage,target.at);}else{const r=d.stage.getBoundingClientRect();if(a.lastX>=r.left&&a.lastX<=r.right&&a.lastY>=r.top&&a.lastY<=r.bottom)api.missed(a.source);}}
       api.end();
     }
     function releaseTouches(){for(const id of touches.keys())try{d.cameraSurface.releasePointerCapture(id);}catch(_){}}

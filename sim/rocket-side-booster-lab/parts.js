@@ -16,8 +16,20 @@
   const hasCapsule=c=>c.capsule!==false,stageComplete=s=>s.engine!==null&&s.small+(s.medium||0)+s.large>0;
   const bodyComplete=c=>c.stages.length>0&&c.stages.every(stageComplete)&&c.separator===(c.stages.length===2);
   const complete=c=>bodyComplete(c)&&hasCapsule(c);
+  // Check the source as well as the destination. Reordering tanks within
+  // one stage never removes a booster support from that stage.
+  function transferBlock(c,from,part,to){
+    if(from===to)return null;
+    if(part==='separator'&&to===null){
+      const upper=c.stages[1];
+      if(upper&&(hasCapsule(c)||upper.engine!==null||tanks(upper).length))return 'separator';
+    }
+    if(from===0&&c.boosters&&typeof part==='string'&&(part.startsWith('engine-')||
+      (['small','medium','large'].includes(part)&&tanks(c.stages[0]).length===1)))return 'boosters';
+    return null;
+  }
   function canFit(c,stage,part){const s=c.stages[stage];if(part==='boosters')return stage===0&&(c.boosters||0)<4&&stageComplete(c.stages[0]);if(part==='capsule')return stage===c.stages.length-1&&bodyComplete(c)&&!hasCapsule(c);if(part==='separator')return stage===0&&c.stages.length===1&&stageComplete(c.stages[0])&&!hasCapsule(c);return Boolean(s&&(['engine-0','engine-1','engine-2'].includes(part)?s.engine===null:['small','medium','large'].includes(part)&&s.engine!==null&&!hasCapsule(c)&&s.small+(s.medium||0)+s.large<4));}
   function mass(f,fuel=f.fuel){if(f.capsule?.detached)return 180+f.capsule.fuel;return (hasCapsule(f.craft)?(f.capsule?180+f.capsule.fuel:PAYLOADS[f.craft.payload]):0)+f.craft.stages.reduce((sum,s,i)=>sum+(f.separated&&i===0?0:dry(s)+(fuel[i]||0)),0)+(f.craft.separator&&!f.separated?60:0)+(attached(f)?f.craft.boosters*(BOOSTER.dry+f.boosters.fuel):0);}
   function twr(c){if(!complete(c))return 0;const f={capsule:{fuel:30},craft:c,fuel:c.stages.map(capacity),separated:false,boosters:c.boosters?{status:'ready',fuel:BOOSTER.fuel}:null};return (ENGINES[c.stages[0].engine].thrust+(c.boosters||0)*BOOSTER.thrust)/(mass(f)*MU/R**2);}
-  return Object.freeze({BOOSTER,boosterMounts,attached,burning,R,MU,G0,PAYLOADS,CORE_DRAG_AREA,ENGINES,clone,emptyStage,emptyCraft,tanks,setTanks,capacity,dry,hasCapsule,stageComplete,bodyComplete,complete,canFit,mass,twr});
+  return Object.freeze({BOOSTER,boosterMounts,attached,burning,R,MU,G0,PAYLOADS,CORE_DRAG_AREA,ENGINES,clone,emptyStage,emptyCraft,tanks,setTanks,capacity,dry,hasCapsule,stageComplete,bodyComplete,complete,canFit,transferBlock,mass,twr});
 });
