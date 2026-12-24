@@ -210,7 +210,59 @@ async function assembly(base,label){await factoryRig(base,label);await viewport(
   for(const part of ['engine-1','boosters','large','capsule'])await install(part);
   assert(await call('const c=app.getState().craft;return c.boosters===4&&c.stages[0].large===2&&c.stages[1].large===1&&RocketParts.complete(c);'));
   await click('#launchButton');assert.equal(await call('return app.getState().phase;'),'pad');await click('#igniteButton');await wait(()=>call('return app.getState().flight.status==="flying";'),'native liftoff');await click('#playButton');assert(!await call('return app.controller.running;'));const before=await call('return app.getState().flight.state;');await click('#separateButton');assert(await call('return app.getState().flight.boosters.status==="jettisoned"&&app.getScene().boosterDrop.pieces.length===4;'));assert.deepEqual(await call('return app.getState().flight.state;'),before);await call('app.controller.play();app.controller.tick(1,20000);app.controller.pause();');assert(await call('return app.getScene().boosterDrop.pieces.every(p=>p.coast.fuel>0&&p.flame.visible);'));await shot(label+'-explorer-boosters');await click('#separateButton');assert(await call('return app.getState().flight.active===1&&!app.getState().flight.controls.lit;'));await click('#igniteButton');assert(await call('return app.controller.running&&app.getState().flight.controls.lit;'));await call('app.controller.pause();');await click('#returnWorkshop');assert(await call('return app.getState().phase==="workshop"&&RocketParts.complete(app.getState().craft);'));await click('#launchButton');assert.equal(await call('return app.getState().phase;'),'pad');await cdp.send('Page.reload');await wait(()=>call('return Boolean(app?.getScene());'),'fresh refresh');assert.deepEqual(await call('return app.getState();'),M.fresh());assert(await call('return window.__lmsReads===0&&window.__lmsWrites===0&&window.__storageWrites===0;'));report.flows.push({label,case:'assembly',trustedTouch:true,fourPoweredBoosters:true,twoStages:true,repeatable:true,freshRefresh:true});}
-async function controls(base,label){for(const [width,height]of [[320,568],[390,844],[844,390],[1280,800]]){await viewport(width,height);const state=T.launched();state.flight.state=[P.R+100000,0,0,300,400,0];state.flight.status='flying';state.flight.controls.lit=false;state.phase='coast';await open(base,state);await call('window.__touches=[];d.getElementById("flightControls").addEventListener("pointerdown",e=>window.__touches.push({id:e.target.id,trusted:e.isTrusted,type:e.pointerType}));');for(const angle of [0,347,12,47,90,180,270,350]){await pitch(angle);assert.equal(await call('return app.getState().flight.controls.angle;'),angle);}for(const value of [0,20,23,23,50,80,100]){await throttle(value);const actual=await call('return Number(d.getElementById("throttleSlider").value);');
+async function heldControls(base,label){
+  await viewport(390,844);
+  const state=T.launched(),f=state.flight;
+  f.state=[P.R+3000,0,0,260,0,0];f.status='flying';f.attitude=.58;
+  f.controls={lit:true,angle:33,mode:'tilt',throttle:.5};state.phase='ascent';
+  await open(base,state);
+  const get=()=>call('const u=app.controller.state.flight.controls;return [Math.round(u.throttle*100),u.angle];');
+  const holds=[];
+  for(const [key,direction] of [['throttle',1],['throttle',-1],['pitch',1],['pitch',-1]]){
+    const selector='[data-'+key+'="'+direction+'"]',index=Number(key==='pitch');
+    const a=await get();
+    await click(selector,true);
+    const b=await get();
+    assert.equal(b[index]-a[index],direction);
+    const point=await call(`const r=d.querySelector('${selector}').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};`);
+    point.id=touchId++;
+    const touch=(type,touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+    await touch('touchStart',[point]);
+    await wait(async()=>((await get())[index]-b[index])*direction>=3,'continuous '+selector);
+    if(key==='pitch'&&direction===1)await touch('touchMove',[{...point,y:point.y-65}]);
+    if(key==='throttle'&&direction===-1)await touch('touchCancel',[]);
+    else await touch('touchEnd',[]);
+    const final=await get();
+    await new Promise(resolve=>setTimeout(resolve,400));
+    assert.deepEqual(await get(),final);
+    holds.push({key,direction,b,final});
+  }
+  const jet=await call(`const s=app.getScene(),f=app.controller.state.flight;
+    const bend=s.rocket.userData.flame.children[0].material.uniforms.bend.value;
+    const inAir=bend.x;
+    s.plumeFlow(bend,{...f,angularVelocity:0},10,0);
+    const vacuum=bend.x;
+    s.plumeFlow(bend,{...f,angularVelocity:.2},10,0);
+    const turn=bend.x;s.draw();return {inAir,vacuum,turn};`);
+  assert(jet.inAir>.1&&jet.vacuum===0&&jet.turn>0&&jet.turn<.005,JSON.stringify(jet));
+  await shot(label+'-turning-jet');
+  const capsule=M.change(T.reachOrbit(),{type:'capsule-separate'});
+  const body=capsule.flight;
+  body.state=[P.R+3500,0,0,-40,0,0];body.t+=10;body.attitude=Math.PI;
+  body.controls={lit:false,angle:180,mode:'tilt',throttle:.5};
+  body.upperStage.status='impact';body.upperStage.controls.lit=false;
+  await open(base,capsule);
+  await click('#chuteArm',true);
+  const blocked=await call(`const c=app.controller;c.play();c.tick(.5,100);c.pause();
+    const f=c.state.flight;return [f.capsule.chute.phase,d.getElementById('autoStatus').innerText,RocketRuntime.warpLimit(f)];`);
+  assert(blocked[0]==='stowed'&&blocked[1].includes('暫緩開傘')&&blocked[2]===1,JSON.stringify(blocked));
+  await shot(label+'-inverted-chute');
+  assert(await call(`const c=app.controller;c.command({type:'control',key:'angle',value:0});
+    c.play();c.tick(19,5000);c.pause();return c.state.flight.capsule.chute.phase!=='stowed';`));
+  await shot(label+'-corrected-chute');
+  report.flows.push({case:'held-controls',holds,jet,blocked});
+}
+async function controls(base,label){await heldControls(base,label);for(const [width,height]of [[320,568],[390,844],[844,390],[1280,800]]){await viewport(width,height);const state=T.launched();state.flight.state=[P.R+100000,0,0,300,400,0];state.flight.status='flying';state.flight.controls.lit=false;state.phase='coast';await open(base,state);await call('window.__touches=[];d.getElementById("flightControls").addEventListener("pointerdown",e=>window.__touches.push({id:e.target.id,trusted:e.isTrusted,type:e.pointerType}));');for(const angle of [0,347,12,47,90,180,270,350]){await pitch(angle);assert.equal(await call('return app.getState().flight.controls.angle;'),angle);}for(const value of [0,20,23,23,50,80,100]){await throttle(value);const actual=await call('return Number(d.getElementById("throttleSlider").value);');
     assert(Math.abs(actual-value)<=3,JSON.stringify({actual,value,width}));assert.equal(await call('return app.getState().flight.controls.throttle;'),actual/100);}await click('[data-pitch="1"]');
   assert.equal(await call('return app.getState().flight.controls.angle;'),351);
   await click('#exactButton');

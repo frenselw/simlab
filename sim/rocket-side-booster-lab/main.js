@@ -379,7 +379,7 @@ function render(){
 
 function renderRecovery(){const f=controller.state?.flight,c=f?.capsule,detached=c?.detached,body=RocketRecovery.selected(f),editable=controller.editable;
   d.recoveryControls.hidden=!editable||!f||(!detached&&!RocketRecovery.canSeparate(f));
-  d.chuteArm.hidden=false;d.chuteArm.disabled=!detached||f.controlled==='upper'||Boolean(c?.chute.armed)||RocketRecovery.terminal(f||{});d.chuteArm.title=!detached?'分離太空艙後可令降落傘待命':f.controlled==='upper'?'切換至太空艙以操控降落傘':'待命後，下降至安全高度及速度時自動展開';d.chuteArm.textContent=c?.chute.armed?'降落傘已待命':'降落傘待命';d.autoDispose.hidden=!detached||f.controlled!=='upper';const manual=f?.upperStage?.auto.mode==='manual';d.autoDispose.disabled=!manual||Boolean(f?.upperStage&&RocketRecovery.terminal(f.upperStage));d.autoDispose.textContent=manual?'恢復自動離軌':'自動離軌已啟用';
+  d.chuteArm.hidden=false;d.chuteArm.disabled=!detached||f.controlled==='upper'||Boolean(c?.chute.armed)||RocketRecovery.terminal(f||{});d.chuteArm.title=!detached?'分離太空艙後可令降落傘待命':f.controlled==='upper'?'切換至太空艙以操控降落傘':'待命後，下降至合適高度、速度及姿態才會展開';d.chuteArm.textContent=c?.chute.armed?'降落傘已待命':'降落傘待命';d.autoDispose.hidden=!detached||f.controlled!=='upper';const manual=f?.upperStage?.auto.mode==='manual';d.autoDispose.disabled=!manual||Boolean(f?.upperStage&&RocketRecovery.terminal(f.upperStage));d.autoDispose.textContent=manual?'恢復自動離軌':'自動離軌已啟用';
   for(const button of document.querySelectorAll('[data-throttle],[data-pitch]'))button.disabled=!flightControlAllowed(button.hasAttribute('data-pitch')?'angle':'throttle');d.throttleSlider.disabled=!flightControlAllowed('throttle');const dialDisabled=!flightControlAllowed('angle');d.pitchDial.setAttribute('aria-disabled',String(dialDisabled));d.pitchDial.tabIndex=dialDisabled?-1:0;if(dialDisabled)cancelDial();
   const modes={waiting:'等待安全距離',turning:'逆行轉向',burning:'離軌燃燒',coasting:'已進入再入軌道','no-fuel':'燃料不足，離軌未完成',manual:'手動操控',done:'已結束'};
   d.recoveryStatus.textContent=detached?'太空艙：'+({landed:'安全着陸',impact:'硬着陸／撞毀',destroyed:'隔熱防護耗盡',escaped:'離開範圍'}[f.status]||'飛行中')+' · 隔熱盾 '+fmt((1-c.heat)*100,0)+'% · 二級：'+(modes[f.upperStage?.auto.mode]||'已分離')+(c.touchdown?' · 接地總速率 '+fmt(Math.hypot(c.touchdown.normal,c.touchdown.tangent),2)+' m/s':''):c?'內置返航引擎、隔熱盾及兩階段降落傘；關機後可分艙。':'舊試飛沿用原設定，重新試飛使用新版太空艙。';
@@ -411,7 +411,7 @@ function renderCommandZones(f,body){if(!f)return;const phase=EDIT_PHASE(),dead=R
   d.playButton.hidden=false;d.playButton.disabled=phase==='pad'||phase==='ended'||renderLost;
 }
 
-function recoveryHUD(){const f=selectedFlight();if(!f?.capsule?.detached)return;if(f.status==='landed'){d.orbitStatus.textContent='返航完成';}const c=f.capsule.chute;d.flightHint.textContent=f.status==='landed'?'安全着陸！可以回到工廠，換個設計再出發。':f.status==='destroyed'?'隔熱防護耗盡，太空艙再入解體。下次嘗試讓隔熱盾迎向來流。':f.status==='impact'?'硬着陸／撞毀。':c.phase!=='stowed'?({'drogue-opening':'小減速傘展開中',drogue:'小減速傘已開，等待主傘條件','main-opening':'主降落傘展開中',main:'主降落傘已開，正在下降'})[c.phase]:c.armed?'降落傘已待命；下降至離地8 km、速度≤250 m/s且動壓合適時開小傘。':RocketSurface.clearance(f.state,f.t)<1000?'低空分艙後請及時點火；分離只提供輕微彈出速度，仍受重力影響。':'返航：逆行減速，把近地點降至50–70 km後關機，並按降落傘待命。';}
+function recoveryHUD(){const f=selectedFlight();if(!f?.capsule?.detached)return;if(f.status==='landed'){d.orbitStatus.textContent='返航完成';}const c=f.capsule.chute;d.flightHint.textContent=f.status==='landed'?'安全着陸！可以回到工廠，換個設計再出發。':f.status==='destroyed'?'隔熱防護耗盡，太空艙再入解體。下次嘗試讓隔熱盾迎向來流。':f.status==='impact'?'硬着陸／撞毀。':c.phase!=='stowed'?({'drogue-opening':'小減速傘展開中',drogue:'小減速傘已開，等待主傘條件','main-opening':'主降落傘展開中',main:'主降落傘已開，正在下降'})[c.phase]:c.armed?'降落傘已待命。下降至離地 8 km 內、速度 ≤250 m/s，關閉推力，盾偏 ≤60°、轉速 ≤8°/s 且動壓合適才會開小傘。':RocketSurface.clearance(f.state,f.t)<1000?'低空分艙後請及時點火；分離只提供輕微彈出速度，仍受重力影響。':'返航：逆行減速，把近地點降至50–70 km後關機，並按降落傘待命。';}
 d.chuteArm.addEventListener('click',()=>command({type:'chute-arm'}));d.autoDispose.addEventListener('click',()=>command({type:'auto-dispose'}));
 
 // Build both displays from the mission. The selected model may be a
@@ -622,6 +622,20 @@ function renderScene(){
   if(f?.lunar)return;
   recoveryHUD();
   const heat=f?.capsule?.detached?RocketRecovery.reentry(f,M.atmosphere):null;d.reentryGauge.hidden=!heat||f.capsule.chute.phase!=='stowed'||!['flying','destroyed'].includes(f.status)||heat.flux<.0001;if(!d.reentryGauge.hidden){d.reentryGauge.classList.toggle('warning',!heat.protected);d.heatReadout.textContent='盾偏 '+fmt(heat.shieldAngle,0)+'° · 防護 '+fmt((1-f.capsule.heat)*100,0)+'%';d.heatTarget.textContent=f.status==='destroyed'?'熱防護耗盡 · 再入解體':'目標 β '+fmt(Math.round(heat.targetAngle)%360,0)+'°';}
+  if(heat&&f.capsule.chute.armed){
+    const wait=RocketRecovery.chuteWait(f,M.atmosphere(O.elements(f.state).height));
+    if(wait&&wait!=='ready'){
+      const small=f.capsule.chute.phase==='stowed';
+      d.reentryGauge.hidden=false;
+      d.heatReadout.textContent=({attitude:small?'暫緩開傘，盾偏 '+fmt(heat.shieldAngle,0)+'°':'小傘穩定艙身中',
+        spin:'暫緩開傘，轉速過高',engine:'暫緩開傘，請關機',slack:'等待氣流拉緊傘繩'})[wait];
+      d.heatTarget.textContent=wait==='attitude'?(small?'轉向 '+Math.round(heat.targetAngle)%360+'°':'盾偏 ≤30° 開主傘'):
+        wait==='spin'?'降至 8°/s 以下':'降落傘待命';
+      d.chuteArm.textContent=small?'暫緩開傘':'等待主傘';
+    }else if(f.capsule.chute.phase!=='stowed'){
+      d.chuteArm.textContent=f.capsule.chute.phase.startsWith('main')?'主傘減速':'小傘減速';
+    }
+  }
   if(displayMission()&&f===s.flight.upperStage){const u=f,o=O.elements(u.state),auto=u.auto.mode!=='manual';d.flightHint.textContent=RocketRecovery.terminal(u)?'二級已結束：'+(u.status==='destroyed'?'再入解體':u.status==='impact'?'已觸地':'離開範圍'):auto?'二級自動離軌：'+({waiting:'等待10秒及50m安全距離',turning:'調整減速朝向',burning:'減速中',coasting:'已進入再入軌道','no-fuel':'燃料耗盡，無法繼續減速'})[u.auto.mode]+'。近地點 '+(o.bound?fmt(o.hp/1000)+' km':'—')+'；目標≤60 km。':'二級由你手動操控；可按恢復自動離軌。';}
 
   const drop=scene?.separation;d.separationReadout.hidden=!drop;
@@ -821,8 +835,6 @@ d.throttleSlider.addEventListener('input',()=>{
 });
 d.throttleSlider.addEventListener('keydown',e=>{if(!flightControlAllowed('throttle'))return;const direction={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:1,PageDown:-1}[e.key];if(direction===undefined&&!['Home','End'].includes(e.key))return;e.preventDefault();const value=Number(d.throttleSlider.value),next=e.key==='Home'?0:e.key==='End'?100:value+direction*(e.key.startsWith('Page')?10:1);controls('throttle',Math.max(0,Math.min(100,next))/100);});
 for(const event of ['blur','pagehide'])window.addEventListener(event,cancelDial);d.controlPanel.addEventListener('scroll',cancelDial,{passive:true});document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelDial();});
-document.querySelectorAll('[data-throttle]').forEach(b=>b.addEventListener('click',()=>{if(flightControlAllowed('throttle'))controls('throttle',Math.max(0,Math.min(1,Math.round(RocketRecovery.selected(controller.state.flight).controls.throttle*100+Number(b.dataset.throttle))/100)));}));
-document.querySelectorAll('[data-pitch]').forEach(b=>b.addEventListener('click',()=>{if(flightControlAllowed('angle'))controls('angle',(currentAngle()+Number(b.dataset.pitch)+360)%360);}));
 function closeBodyMenu(focus=false){if(d.bodyMenu.hidden)return;d.bodyMenu.hidden=true;d.bodySelect.setAttribute('aria-expanded','false');if(focus&&!d.bodySelect.disabled&&!d.flightDeck.hidden)d.bodySelect.focus({preventScroll:true});}
 function openBodyMenu(keyboard=false){if(d.bodySelect.disabled||d.flightDeck.hidden)return;closeWarpMenu();d.bodyMenu.hidden=false;d.bodySelect.setAttribute('aria-expanded','true');const anchor=d.bodySelect.getBoundingClientRect(),menu=d.bodyMenu.getBoundingClientRect();d.bodyMenu.dataset.anchorTop=String(anchor.top);d.bodyMenu.style.left=Math.max(8,Math.min(anchor.left,innerWidth-menu.width-8))+'px';d.bodyMenu.style.top=Math.max(8,Math.min(anchor.bottom+4,innerHeight-menu.height-8))+'px';if(keyboard)d.bodyMenu.querySelector('[aria-pressed="true"]:not([hidden])')?.focus({preventScroll:true});}
 d.bodySelect.addEventListener('click',e=>d.bodyMenu.hidden?openBodyMenu(e.detail===0):closeBodyMenu());

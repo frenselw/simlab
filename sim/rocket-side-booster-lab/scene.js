@@ -406,7 +406,7 @@ export class RocketScene{
         const dx=piece.coast.state[0]-f.state[0],dy=piece.coast.state[1]-f.state[1],offset=new THREE.Vector3(dy*Math.cos(angle)-dx*Math.sin(angle),dx*Math.cos(angle)+dy*Math.sin(angle),piece.coast.state[2]-f.state[2]);
         piece.body.position.copy(this.rocket.position).addScaledVector(offset,units);piece.body.scale.setScalar(scale);
         const age=piece.coast.t-drop.start,base=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),angle-drop.attitude),tilt=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(piece.mount[1],0,-piece.mount[0]),M.boosterTilt(age));piece.body.quaternion.copy(base.multiply(tilt));piece.flame.visible=piece.coast.fuel>0&&piece.coast.status==='flying';
-        if(piece.flame.visible)this.drawBoosterJet(piece.flame,Math.hypot(piece.coast.state[0],piece.coast.state[1],piece.coast.state[2])-P.R,piece.coast.t);
+        if(piece.flame.visible)this.drawBoosterJet(piece.flame,Math.hypot(piece.coast.state[0],piece.coast.state[1],piece.coast.state[2])-P.R,piece.coast.t,piece.coast);
         piece.body.visible=piece.coast.status==='flying';
         if(piece.coast.status==='impact'&&!piece.impact){piece.impact=true;this.impacts.emit(piece.coast.state,piece.coast.t,Math.max(.006,scale*6.6));}
       }
@@ -435,14 +435,49 @@ export class RocketScene{
     const options={color,transparent:true,opacity:.95,depthWrite:false},mat=dashed?new THREE.LineDashedMaterial(options):new THREE.LineBasicMaterial(options),line=new THREE.Line(geometry,mat);
     if(dashed)line.computeLineDistances();this.scene.add(line);this.lines[name]=line;
   }
-  drawJet(nozzle,jet,throttle,width,length,height,t){
+  plumeFlow(bend,f,length,air,booster=false){
+    bend.set(0,0);
+    if(!f)return;
+    // Local transverse velocity and rate of change of the thrust axis.
+    // Translational speed alone cannot bend a jet in a vacuum.
+    let vx=0,vz=0,wx=f.angularVelocity||0,wz=0;
+    if(f.eci&&f.axis&&f.bodyRight){
+      const C=RocketCelestial,side=f.bodyRight,depth=C.cross(f.axis,side);
+      const rate=C.cross(f.turnVelocity||[0,0,0],f.axis);
+      wx=C.dot(rate,side);wz=C.dot(rate,depth);
+      if(air&&f.lunar?.pole){
+        const velocity=C.add(f.eci.slice(3),C.spin(f.lunar.pole,f.eci.slice(0,3)),-1);
+        vx=C.dot(velocity,side);vz=C.dot(velocity,depth);
+      }
+    }else if(f.out&&f.axis){
+      const [x,y]=f.axis,mx=f.out[1]*x-f.out[0]*y,mz=f.out[2];
+      const tilt=M.boosterTilt(f.t-f.start),omega=(.525-tilt)/1.5;
+      const outward=f.out.reduce((v,n,i)=>v+n*f.state[3+i],0);
+      const axial=f.state[3]*x+f.state[4]*y;
+      const correction=(Math.cos(tilt)-1)*outward-Math.sin(tilt)*axial;
+      vx=f.state[4]*x-f.state[3]*y+mx*correction;vz=f.state[5]+mz*correction;
+      wx=omega*mx;wz=omega*mz;
+    }else{
+      vx=f.state[4]*Math.cos(f.attitude)-f.state[3]*Math.sin(f.attitude);
+      vz=f.state[5];
+    }
+    // Exit-speed proxy from effective Isp. The slower mixing layer is
+    // entrained by crossflow, bounded so the luminous core stays attached.
+    const isp=booster?P.BOOSTER.isp:f.capsule?.detached?300:P.ENGINES[f.craft.stages[f.active].engine].isp;
+    const age=length/(isp*P.G0);
+    const drift=air*.42/Math.hypot(160,vx,vz);
+    bend.set(wx*age-vx*drift,wz*age-vz*drift);
+  }
+  drawJet(nozzle,jet,throttle,width,length,height,t,f){
     const air=Math.sqrt(M.atmosphere(height)/1.225),expansion=1-air;
     jet.set(width*(.75+.25*throttle),length*(.28+.72*Math.sqrt(throttle))*(1+.65*expansion),expansion,this.reducedMotion?0:(t%1000)*18);
+    const uniforms=(nozzle.material||nozzle.children[0].material).uniforms;
+    this.plumeFlow(uniforms.bend.value,f,jet.y,air,!!nozzle.material);
     const smoke=this.airExhaust*air*throttle;
     if(smoke>.1)this.launchEffects?.sample(nozzle,smoke,t);
   }
-  drawBoosterJet(flame,height,t){
-    this.drawJet(flame,flame.material.uniforms.jet.value,1,.67,8.5,height,t);
+  drawBoosterJet(flame,height,t,f){
+    this.drawJet(flame,flame.material.uniforms.jet.value,1,.67,8.5,height,t,f);
   }
   updateLaunchLights(padVisible,padDaylight,thrust,agl){
     const night=1-padDaylight;
@@ -473,10 +508,12 @@ export class RocketScene{
     if(jet){
       const height=Math.hypot(f.state[0],f.state[1],f.state[2])-P.R;
       const upperScale=f.separated?1.2:1;
-      this.drawJet(flame,jet,throttle,(clustered?.46:.92)*upperScale,(clustered?10:13)*upperScale,height,f.t);
+      this.drawJet(flame,jet,throttle,(clustered?.46:.92)*upperScale,(clustered?10:13)*upperScale,height,f.t,f);
       return;
     }
     const width=.35+.65*throttle,length=(.2+.8*throttle)*(this.reducedMotion?.9:.9+.03*Math.sin(f.t*16));
+    const altitude=Math.hypot(...f.state.slice(0,3))-P.R;
+    this.plumeFlow(flame.userData.bend,f,.8*length,Math.sqrt(M.atmosphere(altitude)/1.225));
     const matrix=new THREE.Matrix4(),scale=new THREE.Vector3(width,length,width);
     for(const plume of flame.children){
       const half=plume.geometry.parameters.height*length/2;
@@ -1140,7 +1177,7 @@ export class RocketScene{
     if(this.assemblyPreview?.visible){this.assemblyPreview.position.copy(this.rocket.position);this.assemblyPreview.quaternion.copy(this.rocket.quaternion);this.assemblyPreview.scale.copy(this.rocket.scale);}
     for(const flame of this.rocket.userData.boosterFlames){
       flame.visible=Boolean(f&&P.burning(f));
-      if(flame.visible)this.drawBoosterJet(flame,altitude,f.t);
+      if(flame.visible)this.drawBoosterJet(flame,altitude,f.t,f);
     }
     this.drawEngine(this.rocket,f);
     this.drawEffects(f,space,theta);

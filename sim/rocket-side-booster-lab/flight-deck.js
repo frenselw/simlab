@@ -338,43 +338,53 @@ export function installFlightDeck(d,api){
     else if(near&&peri.t-f.t>.25*span&&peri.t-f.t<.86*span)mark(peri.t-f.t, peri.height,'Pe '+distance(peri.height),color);
   }
 
-  let repeat=null,skipClick=null;
+  let repeat=null;
+  const bodyKey=()=>[controller.state.flight?.controlled,selectedFlight()?.active,selectedFlight()?.capsule?.detached].join('/');
   function cancelRepeat(){
-    clearTimeout(repeat?.timer);
+    if(!repeat)return;
+    clearTimeout(repeat.timer);
+    repeat.button.classList.remove('holding');
     repeat=null;
   }
-  const bodyKey=()=>[controller.state.flight?.controlled,selectedFlight()?.active,selectedFlight()?.capsule?.detached].join('/');
   for(const button of grid.querySelectorAll('[data-throttle],[data-pitch]')){
     const key=button.hasAttribute('data-pitch')?'angle':'throttle';
     const step=Number(button.dataset.pitch||button.dataset.throttle);
+    function adjust(){
+      if(button.disabled||!flightControlAllowed(key))return false;
+      const n=key==='angle'?Math.round(currentAngle()):Math.round(selectedFlight().controls.throttle*100);
+      const value=key==='angle'?(n+step+360)%360:Math.max(0,Math.min(100,n+step));
+      if(n===value)return false;
+      api.controls(key,key==='angle'?value:value/100);
+      return true;
+    }
     button.addEventListener('pointerdown',e=>{
       if(e.button!==0||!e.isPrimary||repeat||button.disabled)return;
-      skipClick=null;
-      const id=e.pointerId,body=bodyKey();
-      button.setPointerCapture(id);
+      e.preventDefault();
+      button.setPointerCapture(e.pointerId);
+      const press=repeat={id:e.pointerId,body:bodyKey(),button,key};
+      button.classList.add('holding');
+      const start=performance.now();
       function next(){
-        if(!repeat||button.disabled||bodyKey()!==body||!flightControlAllowed(key))return cancelRepeat();
-        skipClick=button;
-        const f=selectedFlight();
-        const v=key==='angle'?(Math.round(currentAngle())+step+360)%360:
-          Math.max(0,Math.min(100,Math.round(f.controls.throttle*100)+step))/100;
-        api.controls(key,v);
-        if(repeat)repeat.timer=setTimeout(next,155);
+        if(repeat!==press)return;
+        if(bodyKey()!==press.body||!button.getClientRects().length||!adjust())return cancelRepeat();
+        if(repeat===press)press.timer=setTimeout(next,performance.now()-start<1100?105:65);
       }
-      repeat={id,timer:setTimeout(next,475)};
+      if(adjust()&&repeat===press)press.timer=setTimeout(next,320);
+      else cancelRepeat();
     });
     button.addEventListener('pointermove',e=>{
       if(repeat?.id!==e.pointerId)return;
       const r=button.getBoundingClientRect();
-      if(e.clientX<r.left||e.clientY<r.top||e.clientX>r.right||e.clientY>r.bottom){skipClick=button;cancelRepeat()}
+      if(e.clientX<r.left||e.clientY<r.top||e.clientX>r.right||e.clientY>r.bottom)cancelRepeat();
     });
     for(const name of ['pointerup','pointercancel','lostpointercapture']){
       button.addEventListener(name,e=>{if(repeat?.id===e.pointerId)cancelRepeat()});
     }
-    button.addEventListener('click',e=>{
-      if(skipClick===button&&e.detail){skipClick=null;e.stopImmediatePropagation()}
-    },true);
+    // Native activation by keyboard and assistive technologies has no pointer press.
+    button.addEventListener('click',e=>{if(e.detail===0&&!e.pointerType)adjust();});
+    button.addEventListener('contextmenu',e=>e.preventDefault());
   }
+  document.addEventListener('pointerdown',e=>{if(repeat&&e.pointerId!==repeat.id)cancelRepeat();},true);
   window.addEventListener('blur',cancelRepeat);
   document.addEventListener('visibilitychange',cancelRepeat);
   d.controlPanel.addEventListener('scroll',cancelRepeat,{passive:true});
@@ -404,6 +414,7 @@ export function installFlightDeck(d,api){
     const f=controller.state?.flight,body=selectedFlight();
     const watch=api.watching();
     d.app.classList.toggle('watching-stage',!!watch);
+    if(repeat&&(!f||watch||d.controlPanel.hidden||bodyKey()!==repeat.body||!flightControlAllowed(repeat.key)))cancelRepeat();
     mountFlight(!!f);
     d.flightControls.hidden=!f;
     d.missionActions.hidden=!f?.upperStage||d.bodySelect.disabled;

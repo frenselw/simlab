@@ -33,11 +33,32 @@
     const age=Math.max(0,f.t-(c.since??f.t)),smooth=x=>{x=Math.min(1,x);return x*x*(3-2*x);},opened=c.phase==='drogue-opening'?8*smooth(age/2):c.phase==='drogue'?8:c.phase==='main-opening'?8+110.5*smooth(age/4):118.5;return 1.5+opened*chuteLoad(f);
   }
 
-  function chute(f,rho,report){const c=f.capsule.chute,o=O.elements(f.state),h=S.clearance(f.state,f.t),q=.5*rho*o.speed**2;if(!c.armed||terminal(f)||o.radial>=0||thrust(f)>0||rho<=0)return;
-    if(c.phase==='stowed'&&h<=8000&&o.speed<=250&&q<=10000){c.phase='drogue-opening';c.since=f.t;f.controls.lit=false;report?.(c.phase,c.since,f);}
+  // Teaching limits, measured from the shield into the relative airflow.
+  // Only a sheltered top hatch can extract a pilot chute without routing
+  // lines around the hull. Require the drogue to settle before main release.
+  function deploymentBlock(phase,facing,rate,pressure){
+    if(pressure<5)return 'slack';
+    if(facing<Math.cos((phase==='stowed'?60:30)*Math.PI/180)-1e-10)return 'attitude';
+    if(Math.abs(rate)>8*Math.PI/180)return 'spin';
+    return '';
+  }
+  function chuteWait(f,rho){
+    const c=f.capsule.chute;
+    if(!c.armed||terminal(f)||!['stowed','drogue'].includes(c.phase)||rho<=0)return '';
+    const o=O.elements(f.state),small=c.phase==='stowed',q=.5*rho*o.speed**2;
+    if(o.radial>=0||o.speed>(small?250:80)||q>(small?10000:4000)||
+       S.clearance(f.state,f.t)>(small?8000:3000))return '';
+    if(thrust(f)>0)return 'engine';
+    const facing=-(Math.cos(f.attitude)*f.state[3]+Math.sin(f.attitude)*f.state[4])/Math.max(o.speed,1e-9);
+    return deploymentBlock(c.phase,facing,f.angularVelocity||0,q)||'ready';
+  }
+  function chute(f,rho,report){
+    const c=f.capsule.chute;
     if(c.phase==='drogue-opening'&&f.t-c.since>=2)c.phase='drogue';
-    if(c.phase==='drogue'&&h<=3000&&o.speed<=80&&q<=4000){c.phase='main-opening';c.since=f.t;report?.(c.phase,c.since,f);}
     if(c.phase==='main-opening'&&f.t-c.since>=4)c.phase='main';
+    if(chuteWait(f,rho)!=='ready')return;
+    c.phase=c.phase==='stowed'?'drogue-opening':'main-opening';
+    c.since=f.t;f.controls.lit=false;report?.(c.phase,c.since,f);
   }
   function settle(f){if(['landed','impact'].includes(f.status)){f.state[3]=f.state[4]=f.state[5]=0;f.controls.lit=false;const r=Math.hypot(f.state[0],f.state[1]),ground=S.radius(f.state,f.t);f.state[0]*=ground/r;f.state[1]*=ground/r;f.maxHeight=Math.max(f.maxHeight,ground-P.R);}}
   function contactVelocity(q,t){
@@ -143,5 +164,5 @@
     return {elapsed:f.t-start,steps,limited:f.t<target-1e-7};
   }
   const selected=f=>f?.controlled==='upper'&&f.upperStage?f.upperStage:f;
-  return Object.freeze({fresh,mass,thrust,targetAttitude,angleDelta,turn,stopTurn,rcsDirection,localAngle,reentry,chuteLoad,area,stageHeight,contact,resolveContact,contactVelocity,landingPose,terminal,canSeparate,separate,advance,selected,stepCapsule});
+  return Object.freeze({fresh,mass,thrust,targetAttitude,angleDelta,turn,stopTurn,rcsDirection,localAngle,reentry,chuteLoad,chuteWait,deploymentBlock,area,stageHeight,contact,resolveContact,contactVelocity,landingPose,terminal,canSeparate,separate,advance,selected,stepCapsule});
 });

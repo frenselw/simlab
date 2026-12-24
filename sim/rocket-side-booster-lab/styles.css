@@ -457,6 +457,8 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
   background:radial-gradient(circle,#e1f2e9 0 61%,#a4c9b9 62% 64%,transparent 65%);
   touch-action:manipulation;user-select:none;-webkit-touch-callout:none;font-variant-numeric:tabular-nums
 }
+#app .direction-grid .fine-controls button{-webkit-touch-callout:none;-webkit-user-select:none}
+#app .direction-grid .fine-controls button.holding{color:white;background:radial-gradient(circle,#12685e 0 62%,#edd08a 63% 67%,transparent 68%)}
 #app .direction-grid .fine-controls button:first-child{grid-column:2}
 #app .direction-grid .fine-controls button:last-child{grid-column:4}
 #app .direction-grid button.range-label{grid-column:1;text-align:left;align-self:center;justify-content:start;gap:1px;font:500 13px/1.15 system-ui,sans-serif;color:#526962;background:none}

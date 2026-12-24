@@ -1,4 +1,4 @@
-(function(root,factory){const node=typeof module==='object'&&module.exports,api=factory(node?require('./parts.js'):root.RocketParts,node?require('./model.js'):root.RocketModel,node?require('./orbit.js'):root.RocketOrbit,node?()=>require('./lunar-flight.js'):()=>root.RocketLunar);if(node)module.exports=api;root.RocketRuntime=api;})(typeof window==='undefined'?globalThis:window,function(P,M,O,lunar){
+(function(root,factory){const node=typeof module==='object'&&module.exports,api=factory(node?require('./parts.js'):root.RocketParts,node?require('./model.js'):root.RocketModel,node?require('./orbit.js'):root.RocketOrbit,node?require('./recovery.js'):root.RocketRecovery,node?()=>require('./lunar-flight.js'):()=>root.RocketLunar);if(node)module.exports=api;root.RocketRuntime=api;})(typeof window==='undefined'?globalThis:window,function(P,M,O,R,lunar){
   'use strict';
   const IGNITION_HOLD=1.5, REALTIME_LAUNCH=6;
   const SEPARATION_LEAD=2, SEPARATION_TAIL=6;
@@ -148,7 +148,12 @@
     pause(){this.running=false;this.emit();}
     play(){if(this.state.flight&&!['ended','workshop'].includes(this.state.phase)){this.running=true;this.emit();}}
   }
-  function warpLimit(flight,playback=separationPlayback(flight)){if(playback.active)return 1;if(flight.lunar)return lunar().warpLimit(flight);if(flight.capsule?.detached&&flight.status==='flying'&&flight.capsule.chute.phase!=='stowed')return 1000;if(flight.capsule?.detached){const bodies=[flight,flight.upperStage].filter(f=>f&&!['landed','impact','destroyed','escaped'].includes(f.status));return bodies.some(f=>f.controls.lit||O.elements(f.state).height<120000)||['waiting','turning','burning'].includes(flight.upperStage?.auto.mode)?20:1000;}
+  function warpLimit(flight,playback=separationPlayback(flight)){if(playback.active)return 1;if(flight.lunar)return lunar().warpLimit(flight);
+    if(flight.capsule?.detached&&flight.capsule.chute.armed&&flight.capsule.chute.phase==='stowed'){
+      const wait=R.chuteWait(flight,M.atmosphere(O.elements(flight.state).height));
+      if(wait&&wait!=='ready')return 1;
+    }
+    if(flight.capsule?.detached&&flight.status==='flying'&&flight.capsule.chute.phase!=='stowed')return 1000;if(flight.capsule?.detached){const bodies=[flight,flight.upperStage].filter(f=>f&&!['landed','impact','destroyed','escaped'].includes(f.status));return bodies.some(f=>f.controls.lit||O.elements(f.state).height<120000)||['waiting','turning','burning'].includes(flight.upperStage?.auto.mode)?20:1000;}
     const {height}=O.elements(flight.state);
     if(flight.source==='own'&&!flight.separated&&flight.t<REALTIME_LAUNCH-1e-8&&height<20000&&['pad','flying'].includes(flight.status))return 1;
     return flight.controls.lit||P.burning(flight)||height<120000?20:1000;}

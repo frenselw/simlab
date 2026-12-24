@@ -717,9 +717,10 @@
     if(f.capsule.heat>=1)return 'destroyed';
     const set=phase=>{chute.phase=phase;chute.since=f.t;log(f,phase);report?.(phase,f.t,f);};
     const agl=r.agl=r.altitude<16000?returnClearance(f,f.eci,f.t):r.altitude;
-    if(chute.phase==='stowed'&&r.radial<0&&agl<=8000&&r.speed<=250&&pressure<=10000)set('drogue-opening');
+    const blocked=R.deploymentBlock(chute.phase,facing,norm(f.turnVelocity||[0,0,0]),pressure);
+    if(!blocked&&chute.phase==='stowed'&&r.radial<0&&agl<=8000&&r.speed<=250&&pressure<=10000)set('drogue-opening');
     else if(chute.phase==='drogue-opening'&&f.t-chute.since>=2)chute.phase='drogue';
-    else if(chute.phase==='drogue'&&r.radial<0&&agl<=3000&&r.speed<=80&&pressure<=4000)set('main-opening');
+    else if(!blocked&&chute.phase==='drogue'&&r.radial<0&&agl<=3000&&r.speed<=80&&pressure<=4000)set('main-opening');
     else if(chute.phase==='main-opening'&&f.t-chute.since>=4)chute.phase='main';
     return null;
   }

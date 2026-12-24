@@ -450,7 +450,7 @@ export function createLaunchEffects(){
  root.sample=(nozzle,strength,t)=>{
    let s=sources.get(nozzle);
    if(!s){
-     s={point:new THREE.Vector3(),last:new THREE.Vector3(),direction:new THREE.Vector3(),time:-1,carry:0};
+     s={point:new THREE.Vector3(),last:new THREE.Vector3(),direction:new THREE.Vector3(),previous:new THREE.Vector3(),time:-1,carry:0};
      sources.set(nozzle,s);
    }
    s.active=true;s.strength=strength;s.t=t;
@@ -491,12 +491,15 @@ export function createLaunchEffects(){
        const total=s.carry+dt*28*rate,number=Math.floor(total);
        for(let i=0;i<number;i++){
          const p=spawn(.55+randomize()*.35,s.strength,false);
-         p.origin.copy(s.last).lerp(s.point,(i+1-s.carry)/(total-s.carry)).addScaledVector(s.direction,3);
-         p.velocity.copy(s.direction).multiplyScalar(13+randomize()*10);
+         const u=(i+1-s.carry)/(total-s.carry);
+         const dir=end.copy(s.previous).lerp(s.direction,u).normalize();
+         p.origin.copy(s.last).lerp(s.point,u).addScaledVector(dir,3);
+         // The last resolved nozzle speed plus a mixed, slower exhaust stream.
+         p.velocity.subVectors(s.point,s.last).multiplyScalar(1/(s.t-s.time)).addScaledVector(dir,105+randomize()*30);
        }
        s.carry=total-number;
      }else s.carry=0;
-     s.last.copy(s.point);s.time=s.t;
+     s.last.copy(s.point);s.previous.copy(s.direction);s.time=s.t;
    }
    return changed;
  };
@@ -505,7 +508,7 @@ export function createLaunchEffects(){
    root.getWorldQuaternion(rotation).invert().multiply(camera.quaternion);
    let count=0,ground=0;
    for(const p of particles)if(p.age>=0){
-     const a=p.age,progress=a/p.life,advance=p.ground?Math.log1p(a*1.5)/1.5:a;
+     const a=p.age,progress=a/p.life,advance=p.ground?Math.log1p(a*1.5)/1.5:-Math.expm1(-5*a)/5;
      pose.position.copy(p.origin).addScaledVector(p.velocity,advance);
      if(p.ground){ground++;pose.position.y+=a*a*1.05;}
      const width=p.size*(p.ground?17+a*11:2.8+a*8);
@@ -527,11 +530,12 @@ function exhaustGeometry(){
 function exhaustMaterial(color,brightness=1.12){
  return new THREE.ShaderMaterial({
    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,
-   uniforms:{edge:{value:new THREE.Color(color)},brightness:{value:brightness},jet:{value:new THREE.Vector4(1,5,0,0)}},
+   uniforms:{edge:{value:new THREE.Color(color)},brightness:{value:brightness},bend:{value:new THREE.Vector2()},jet:{value:new THREE.Vector4(1,5,0,0)}},
    vertexShader:`
      #include <common>
      #include <logdepthbuf_pars_vertex>
      uniform vec4 jet;
+     uniform vec2 bend;
      varying vec3 vExhaust;
      void main(){
        float along=-position.y;
@@ -541,6 +545,7 @@ function exhaustMaterial(color,brightness=1.12){
        #ifdef USE_INSTANCING
          p=instanceMatrix*p;
        #endif
+       p.xz+=bend*jet.y*along*along;
        vec4 view=modelViewMatrix*p;
        gl_Position=projectionMatrix*view;
        #include <logdepthbuf_vertex>
@@ -1025,7 +1030,15 @@ export function buildRocket(c,separated,capsuleOnly=false,lunar=false,lander=fal
   const flame=new THREE.Group(),clustered=capsuleOnly||c.stages[separated?1:0].engine===0,exits=capsuleOnly?capsulePorts:clustered?[[-.61,-.61],[-.61,.61],[.61,-.61],[.61,.61]]:[[0,0]];flame.position.y=capsuleOnly?0:-.04;flame.userData.ports=capsuleOnly?capsulePorts:null;
   if(capsuleOnly){
     for(const [radius,length,color,opacity]of [[.14,.80,'#6fcdff',.64],[.095,.55,'#a9e7ff',.85],[.055,.34,'#fff9ef',1]]){
-      const plume=instances(flame,new THREE.ConeGeometry(radius,length,20).rotateZ(Math.PI),new THREE.MeshBasicMaterial({color,transparent:true,opacity,blending:radius>.1?THREE.NormalBlending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}),exits.map(([x,y,z,angle])=>[x+Math.sin(angle)*length/2,y-Math.cos(angle)*length/2,z,1,1,1,0,0,angle]));
+      const plume=instances(flame,new THREE.ConeGeometry(radius,length,20,6).rotateZ(Math.PI),new THREE.MeshBasicMaterial({color,transparent:true,opacity,blending:radius>.1?THREE.NormalBlending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}),exits.map(([x,y,z,angle])=>[x+Math.sin(angle)*length/2,y-Math.cos(angle)*length/2,z,1,1,1,0,0,angle]));
+      // Apply the same exit-tangent constraint to all capsule ports.
+      const bend=flame.userData.bend??=new THREE.Vector2();
+      plume.material.onBeforeCompile=shader=>{
+        shader.uniforms.jetBend={value:bend};
+        shader.vertexShader='uniform vec2 jetBend;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+          '#include <begin_vertex>\nfloat along=0.5-position.y/'+length+'; transformed.xz+=jetBend*'+length+'*along*along;');
+      };
+      plume.material.customProgramCacheKey=()=>'capsule-flow-'+length;
       plume.computeBoundingSphere();
     }
   }else{

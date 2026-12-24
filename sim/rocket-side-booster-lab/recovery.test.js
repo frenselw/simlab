@@ -198,3 +198,37 @@ console.log('Capsule settling: signed contact momentum, continuous direction-sen
  assert.deepEqual(Surface.direction([3,4,0],0),Surface.direction([3,4,0],10000));assert.deepEqual(Surface.direction([3,4,2],0),Surface.direction([3,4,2],10000));
 }
 console.log('Fixed terrain and landed capsule remain anchored across mission time while the independent upper stage continues.');
+
+// A blocked extraction preserves manual control and adds no fictitious drag.
+{
+  const runtime=require('./ui-runtime');
+  const testCraft=(angle,rate=0)=>{
+    const f=M.change(orbit(),{type:'capsule-separate'}).flight;
+    f.state=[P.R+2600,0,0,-30,0,0];f.t=120;
+    f.attitude=angle*Math.PI/180;f.angularVelocity=rate*Math.PI/180;
+    f.controls={mode:'tilt',angle,lit:false,throttle:0};
+    f.capsule.chute.armed=true;
+    return f;
+  };
+  for(const [angle,rate,reason] of [[180,0,'attitude'],[90,0,'attitude'],[0,11,'spin']]){
+    const f=testCraft(angle,rate);
+    assert.equal(R.chuteWait(f,M.atmosphere(2600)),reason);
+    assert.equal(runtime.warpLimit(f),1);
+    R.stepCapsule(f,.05,M.atmosphere);
+    assert.equal(f.capsule.chute.phase,'stowed');
+    assert.equal(R.area(f),1.5);
+  }
+  const f=testCraft(100);
+  f.controls.angle=0;
+  for(let i=0;i<180;i++)R.stepCapsule(f,.1,M.atmosphere);
+  assert.equal(f.capsule.chute.phase,'main');
+  const side=testCraft(55);
+  side.capsule.chute.phase='drogue';
+  R.stepCapsule(side,.1,M.atmosphere);
+  assert.equal(side.capsule.chute.phase,'drogue');
+  for(let i=0;i<35;i++)R.stepCapsule(side,.1,M.atmosphere);
+  assert.equal(side.capsule.chute.phase,'main-opening');
+  const aligned=testCraft(60);
+  R.stepCapsule(aligned,.1,M.atmosphere);
+  assert.equal(aligned.capsule.chute.phase,'drogue-opening');
+}
