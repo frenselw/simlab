@@ -27,11 +27,17 @@
       }
       if(a.part&&a.moved){
         const panel=d.controlPanel.getBoundingClientRect();a.returning=Boolean(a.source&&e.clientX>=panel.left&&e.clientX<=panel.right&&e.clientY>=panel.top&&e.clientY<=panel.bottom);
-        a.snap=a.returning?null:nearest(api.slots(a.part,a.source),x,y,30);
+        const inside=x>=0&&x<=rect.width&&y>=0&&y<=rect.height;
+        const slots=api.slots(a.part,a.source);
+        a.snap=a.returning||!inside?null:nearest(slots,x,y,a.touch?42:30);
         d.dragPartGhost.hidden=a.snap!==null;d.dragPartGhost.style.left=e.clientX+'px';d.dragPartGhost.style.top=e.clientY+'px';d.dragPartGhost.classList.toggle('fits',a.snap!==null||a.returning);d.dragPartGhost.classList.toggle('blocked',!a.returning&&a.snap===null&&x>=0&&y>=0&&x<=rect.width&&y<=rect.height);
         [d.slot0,d.slot1].forEach((slot,i)=>slot.classList.toggle('snap',a.snap===i));d.controlPanel.classList.toggle('return-active',a.returning);
         d.returnZone.hidden=!a.source;d.returnZone.textContent=a.returning?'放手，將零件放回元件箱':'元件箱 · 拖到這裏即可取出零件';d.returnZone.style.left=panel.left+8+'px';d.returnZone.style.top=panel.top+8+'px';d.returnZone.style.width=panel.width-16+'px';
         api.drag(a.part,x,y,a.snap,a.source,a.returning);
+        if(a.touch&&inside&&a.snap!==null){
+          const slot=slots[a.snap];
+          api.preview(slot.bodyX,slot.bodyY,'放手接合');
+        }else d.touchPreview.hidden=true;
       }
       a.lastX=e.clientX;a.lastY=e.clientY;
     }
@@ -113,7 +119,7 @@
     d.stage.addEventListener('gesturechange',e=>{if(!nativeGesture)return;e.preventDefault();if(Number.isFinite(e.scale)&&e.scale>0){const next={x:e.clientX,y:e.clientY,scale:e.scale};zoomAt(next.scale/nativeGesture.scale,nativeGesture,next);nativeGesture=next;}},{passive:false});
     d.stage.addEventListener('gestureend',e=>{if(nativeGesture){e.preventDefault();nativeGesture=null;}},{passive:false});
     function bind(target,kind,part){target.addEventListener('pointerdown',e=>down(e,kind,part));target.addEventListener('pointermove',move);target.addEventListener('pointerup',up);target.addEventListener('pointercancel',cancel);target.addEventListener('lostpointercapture',e=>{if(active?.id===e.pointerId&&!active.target.hasPointerCapture(e.pointerId))cancel();});}
-    d.partsGrid.querySelectorAll('[data-part]').forEach(b=>{bind(b,'part',b.dataset.part);b.addEventListener('click',e=>{if(e.detail!==0&&(draggedCard===b||e.target.closest('[data-part-handle]'))){draggedCard=null;return;}if(api.allowed('part')){api.select(b.dataset.part,null);api.attach();api.end();}});});bind(d.rocketGrip,'installed');bind(d.cameraSurface,'camera');
+    d.partsGrid.querySelectorAll('[data-part]').forEach(b=>{bind(b,'part',b.dataset.part);b.addEventListener('click',e=>{if(e.detail!==0&&draggedCard===b){draggedCard=null;return;}if(api.allowed('part')){api.select(b.dataset.part,null);api.attach();api.end();}});});bind(d.rocketGrip,'installed');bind(d.cameraSurface,'camera');
     d.cameraSurface.addEventListener('keydown',e=>{if(!api.allowed('camera')||e.ctrlKey||e.metaKey||e.altKey)return;const delta={ArrowLeft:[-14,0],ArrowRight:[14,0],ArrowUp:[0,-14],ArrowDown:[0,14]}[e.key];if(delta||['+','=','-','Home'].includes(e.key)){e.preventDefault();cancel();if(delta){const [dx,dy]=delta,r=d.cameraSurface.getBoundingClientRect(),from={x:r.left+r.width/2,y:r.top+r.height/2};if(!e.shiftKey||!api.transformOrbit?.(1,from,{x:from.x+dx,y:from.y+dy}))api.rotate(...delta);}else if(e.key==='Home')api.resetCamera();else api.zoom(api.zoom()*(e.key==='-'?1/1.2:1.2));}});
     document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(active||pinch||nativeGesture||panMode)){e.preventDefault();cancel();setPanMode(false);}});
     return {cancel,resetPan:()=>setPanMode(false),diagnostics,get active(){return active;}};

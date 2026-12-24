@@ -1,3 +1,4 @@
+import {createHangar} from './hangar.js';
 import {surfaceUniforms,surfaceTextureBytes,orientGroundSphere} from './terrain.js';
 import * as THREE from './vendor/three-0.185.1/three.module.min.js';
 import {material,dispose,fadeEnvironment,buildRocket,createPad,createLaunchEffects,createRelief,createLandscape,createPlanet,createSky,skyDisc,createParachute,createReentryEffects,loadFlightArt,loadRegionalSurface,textureBudget,artRecovery,artTexturesReady,restoreArtTextures} from './scene-art.js';
@@ -41,7 +42,7 @@ export class RocketScene{
     shadow.mapSize.setScalar(matchMedia('(pointer: coarse)').matches?512:1024);
     shadow.bias=-.00015;shadow.normalBias=.00035;shadow.radius=1.1;
     this.perspectiveCamera=this.camera;this.orbitCamera=new THREE.OrthographicCamera();this.orbitFocus=null;
-    this.studio=createPad();this.scene.add(this.studio);
+    this.studio=createPad();this.studio.visible=false;this.hangar=createHangar();this.scene.add(this.studio,this.hangar);
     this.localLights=Object.fromEntries(['uTowerLight','uRoadLightA','uRoadLightB','uExhaustLight'].map(name=>[name,{value:new THREE.Vector4(0,0,0,0)}]));
     this.padLights=[this.localLights.uTowerLight,this.localLights.uRoadLightA,this.localLights.uRoadLightB];
     this.shadowUniforms={...this.localLights,uNightSkyFill:{value:0},uShadowPlanetCenter:{value:new THREE.Vector3()},uShadowPlanetRadius:{value:1},uShadowSun:{value:new THREE.Vector3()},uShadowEnabled:{value:0}};
@@ -49,7 +50,7 @@ export class RocketScene{
     this.siteSurface={uLaunchCut:{value:0}};
     clipPadSurface(this.studio.padDeck.material,this.siteSurface,true);clipPadSurface(this.studio.apron.material,this.siteSurface);
     this.starPixelRatio={value:this.renderer.getPixelRatio()};
-    this.velocityArrow=vectorArrow('#137b7e');this.thrustArrow=vectorArrow('#9c5e20');this.velocityArrow.visible=this.thrustArrow.visible=false;this.scene.add(this.velocityArrow,this.thrustArrow);this.lines={};this.data=null;this.cameraViews=new Map();this.view='factory';this.yaw=.55;this.pitch=.18;this.zoom=1;this.lost=false;this.webglLost=false;this.reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.velocityArrow=vectorArrow('#137b7e');this.thrustArrow=vectorArrow('#9c5e20');this.velocityArrow.visible=this.thrustArrow.visible=false;this.scene.add(this.velocityArrow,this.thrustArrow);this.lines={};this.data=null;this.cameraViews=new Map();this.view='factory';this.yaw=.045;this.pitch=.17;this.zoom=1;this.lost=false;this.webglLost=false;this.reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();this.webglLost=this.lost=true;onFault('lost');});this.renderer.domElement.addEventListener('webglcontextrestored',()=>{this.webglLost=false;this.restoreGraphics();});artRecovery.addEventListener('lost',()=>{this.lost=true;onFault('lost');});artRecovery.addEventListener('restored',()=>this.restoreGraphics());
     this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.resize();
   }
@@ -119,7 +120,7 @@ export class RocketScene{
       orbitOrientation:this.orbitOrientation,followManual:this.followManual});
     const saved=!reset&&this.cameraViews.get(view);this.view=view;this.orbitFrame=null;
     this.cameraLock=view==='follow'?lock:null;this.cameraLockUp=null;
-    Object.assign(this,saved||{yaw:view==='plane'?0:view==='orbit'?.45:view==='follow'?-.29:.55,pitch:view==='plane'?0:view==='orbit'?.32:.18,
+    Object.assign(this,saved||{yaw:view==='plane'?0:view==='orbit'?.45:view==='follow'?-.29:.045,pitch:view==='plane'?0:view==='orbit'?.32:view==='factory'?.17:.18,
       zoom:1,orbitFocus:null,orbitOrientation:null,followManual:false});
     this.draw();
   }
@@ -575,16 +576,13 @@ export class RocketScene{
     this.rocket.scale.setScalar(1);this.rocket.position.set(0,0,0);this.rocket.rotation.z=0;
     this.factoryHeight=this.factoryHeight||13;
     const framing=height+(P.hasCapsule(this.data.craft)?0:4.4);
-    if(framing>this.factoryHeight)this.factoryHeight=Math.ceil(framing/5)*5;
+    this.factoryHeight=framing>13?Math.ceil(framing/5)*5:13;
     target.set(0,this.factoryHeight*.44,0);
     return Math.max(24,this.factoryHeight*1.85);
   }
   styleWorkshop(){
-    const backdrop=this.studio.backdrop;
-    const span=Math.min(1,this.host.clientWidth/Math.max(this.host.clientHeight,1)*.56);
-    backdrop.repeat.set(span,1);backdrop.offset.set((1-span)*.5,0);
-    this.scene.background=backdrop;
-    L.shade(this.studio,this.shadowUniforms);L.shade(this.rocket,this.shadowUniforms);
+    this.scene.background=null;
+    L.shade(this.rocket,this.shadowUniforms);
     L.shade(this.assemblyPreview,this.shadowUniforms);L.shade(this.dragGhost,this.shadowUniforms);
     this.renderer.toneMappingExposure=L.exposure(0,1);
   }
@@ -594,7 +592,7 @@ export class RocketScene{
     const pitch=Math.max(this.pitch,Math.asin(Math.max(-1,(-.6-target.y)/distance)));
     this.camera.position.copy(target).add(new THREE.Vector3(Math.sin(this.yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(this.yaw)*Math.cos(pitch)).multiplyScalar(distance));
     this.camera.near=.1;this.camera.far=500;this.camera.lookAt(target);this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld();
-    this.studio.apron.visible=this.studio.launchFixtures.visible=this.studio.flameTrench.visible=this.studio.trenchGrates.visible=false;
+    this.hangar.frame(distance,this.camera);
     this.rocket.visible=!this.assemblyPreview?.visible;
     const pixelsPerUnit=this.host.clientHeight/(2*Math.tan(Math.PI/9)*distance);
     for(const rocket of [this.rocket,this.assemblyPreview])for(const mesh of rocket?.microDetails||[])mesh.visible=pixelsPerUnit>18&&this.quality<2;
@@ -662,7 +660,7 @@ export class RocketScene{
     const localOpacity=(1-THREE.MathUtils.smoothstep(altitude,20000,60000))*(1-THREE.MathUtils.smoothstep(siteDistance,300000,600000)),local=Boolean(f&&!space&&localOpacity>0);
     this.environmentOpacity=localOpacity;this.planetOpacity.value=space?1:1-localOpacity;
     if(factory||!f&&!space)this.styleWorkshop();else this.scene.background=null;
-    this.studio.visible=factory||local;this.landscape.visible=local;this.earth.visible=space||Boolean(f&&!factory);this.halo.visible=this.earth.visible&&this.planetOpacity.value>0;
+    this.hangar.visible=factory;this.studio.visible=local;this.landscape.visible=local;this.earth.visible=space||Boolean(f&&!factory);this.halo.visible=this.earth.visible&&this.planetOpacity.value>0;
     const highClouds=space?1:THREE.MathUtils.smoothstep(altitude,11500,31000);
     this.clouds.visible=this.earth.visible&&highClouds>0;
     this.clouds.material.uniforms.uOpacity.value=highClouds;Object.values(this.lines).forEach(l=>l.visible=space);
@@ -960,14 +958,14 @@ export class RocketScene{
       for(const line of Object.values(this.lines))if(line.material.isLineDashedMaterial){line.material.dashSize=5/pixelsPerUnit;line.material.gapSize=3/pixelsPerUnit;}
     }
     const padDetails=Boolean(local&&!factory&&pixelsPerUnit*.001>.02),groundDetails=padDetails&&this.quality<2;
-    this.studio.workshopFloor.visible=factory||!f;
+    if(factory)this.hangar.frame(distance,this.camera);
     for(const mesh of this.studio.nearDetails)mesh.visible=factory||!f||padDetails;
     for(const mesh of this.landscape.nearDetails)mesh.visible=groundDetails;
     const weather=this.landscape.weather;
     weather.visible=Boolean(f&&!space&&!factory&&altitude<58000);
     if(weather.visible)weather.update(theta,this.globalTerrain,daylight,altitude);
     for(const rocket of [this.rocket,this.assemblyPreview])for(const mesh of rocket?.microDetails||[])mesh.visible=pixelsPerUnit*this.rocket.scale.y>18&&this.quality<2;
-    this.studio.workshopFixtures.visible=factory||!f;this.studio.launchFixtures.visible=padDetails;this.studio.apron.visible=!factory;this.studio.flameTrench.visible=this.studio.trenchGrates.visible=padDetails;if(!f?.separated)this.studio.launchTower.scale.y=Math.max(.3,height/26);this.siteSurface.uLaunchCut.value=Number(padDetails&&localOpacity>=.999);
+    this.studio.launchFixtures.visible=padDetails;this.studio.apron.visible=!factory;this.studio.flameTrench.visible=this.studio.trenchGrates.visible=padDetails;if(!f?.separated)this.studio.launchTower.scale.y=Math.max(.3,height/26);this.siteSurface.uLaunchCut.value=Number(padDetails&&localOpacity>=.999);
     const atPad=Boolean(f&&this.data.live&&!factory&&['pad','flying'].includes(f.status)&&siteDistance<80&&agl<70);
     const thrust=f?M.thrust(f):0,emitting=atPad?Math.min(1.65,thrust/600000)*(1-THREE.MathUtils.smoothstep(agl,16,70)):0;
     const exhaustNearPad=local&&siteDistance<2500&&agl<650?thrust:0;
@@ -1122,7 +1120,7 @@ export class RocketScene{
   }
   nodePoint(angle){if(!this.data?.flight)return null;const o=O.elements(this.data.flight.state);if(!o.bound)return null;const q=O.atAngle(o,angle);return this.project(new THREE.Vector3(q[1]*3/P.R,q[0]*3/P.R,0));}
   angleAt(x,y){const rect=this.host.getBoundingClientRect(),pointer=new THREE.Vector2(x/rect.width*2-1,1-y/rect.height*2),ray=new THREE.Raycaster();ray.setFromCamera(pointer,this.camera);const p=new THREE.Vector3(),hit=ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,0,1),0),p);return hit?O.wrap(Math.atan2(p.x,p.y)):null;}
-  magnify(canvas,x,y){const source=this.renderer.domElement,rect=this.host.getBoundingClientRect(),ratio=source.width/rect.width,context=canvas.getContext('2d');this.draw();context.clearRect(0,0,canvas.width,canvas.height);context.drawImage(source,(x-45)*ratio,(y-30)*ratio,90*ratio,60*ratio,0,0,canvas.width,canvas.height);context.strokeStyle='#eeaf42';context.lineWidth=3;context.beginPath();context.arc(canvas.width/2,canvas.height/2,12,0,Math.PI*2);context.moveTo(canvas.width/2-18,canvas.height/2);context.lineTo(canvas.width/2+18,canvas.height/2);context.moveTo(canvas.width/2,canvas.height/2-18);context.lineTo(canvas.width/2,canvas.height/2+18);context.stroke();}
+  magnify(canvas,x,y){const source=this.renderer.domElement,rect=this.host.getBoundingClientRect(),ratio=source.width/rect.width,context=canvas.getContext('2d');context.clearRect(0,0,canvas.width,canvas.height);context.drawImage(source,(x-45)*ratio,(y-30)*ratio,90*ratio,60*ratio,0,0,canvas.width,canvas.height);context.strokeStyle='#eeaf42';context.lineWidth=3;context.beginPath();context.arc(canvas.width/2,canvas.height/2,12,0,Math.PI*2);context.moveTo(canvas.width/2-18,canvas.height/2);context.lineTo(canvas.width/2+18,canvas.height/2);context.moveTo(canvas.width/2,canvas.height/2-18);context.lineTo(canvas.width/2,canvas.height/2+18);context.stroke();}
   diagnostics(){
     if(!this.flightReady)return {flightReady:false,renderCount:this.renderCount,lost:this.lost,parts:this.rocket?.userData.parts.length||0,ghostVisible:Boolean(this.dragGhost?.visible),assemblyPreviewVisible:Boolean(this.assemblyPreview?.visible),assemblyPreviewCraft:this.assemblyPreviewKey?JSON.parse(this.assemblyPreviewKey):null};
     return {flightReady:true,regionalSurfaceReady:surfaceUniforms.uRegionalSurfaceReady.value===1,lighting:this.lighting,oceanAnchor:this.earth.userData.nearGeometry.userData.groundAnchor?.toArray(),surface:{time:surfaceUniforms.uSurfaceTime.value,detail:surfaceUniforms.uSurfaceDetail.value,textureBytes:surfaceTextureBytes},renderCount:this.renderCount,quality:this.quality,textureBytes:textureBudget(),starCount:this.stars.geometry.attributes.position.count,webgl2:this.renderer.capabilities.isWebGL2!==false,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,geometries:this.renderer.info.memory.geometries,textures:this.renderer.info.memory.textures,programs:this.renderer.info.programs.length,earthAngle:this.earth.rotation.y,earthMapWidth:this.earthMap.image.width,earthSegments:this.earth.geometry.parameters.widthSegments,pixelRatio:this.renderer.getPixelRatio(),lost:this.lost,separatedStage:Boolean(this.separation),rcsDirection:this.rocket?.userData.rcs.some(j=>j.visible)?this.rcsDirection:0,skyFraction:this.skyFraction,landscapeVisible:this.landscape.visible,globalTerrain:this.globalTerrain.userData,contactGround:this.contactGround.visible,contact:this.contactGround.userData,forest:this.forest.userData,impacts:this.impacts.userData,terrainVisible:this.relief.visible,terrain:this.relief.userData,environmentOpacity:this.environmentOpacity,padVisible:this.studio.visible,padPosition:this.studio.position.toArray(),launchArea:this.landscape.userData,parts:this.rocket?.userData.parts.length||0,ghostVisible:Boolean(this.dragGhost?.visible),assemblyPreviewVisible:Boolean(this.assemblyPreview?.visible),assemblyPreviewCraft:this.assemblyPreviewKey?JSON.parse(this.assemblyPreviewKey):null};}

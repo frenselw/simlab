@@ -3,7 +3,7 @@ import {createTerrain,geographicGLSL,groundLight,orbitalLighting,terrainSlopeDet
 import {createGlobalTerrain} from './global-terrain.js';
 import {createTerrainDetail} from './terrain-detail.js';
 import {moonLighting} from './lunar-globe.js';
-import {createMeadow,paintCloudAtlas,paintFloor,paintWorkshop} from './meadow.js';
+import {createMeadow,paintCloudAtlas} from './meadow.js';
 const P=window.RocketParts,cache=new Map(),canvasMaps=new Map(),lostCanvases=new Set();
 export const artRecovery=new EventTarget();
 export function artTexturesReady(){return lostCanvases.size===0&&[...canvasMaps.keys()].every(c=>!c.getContext('2d')?.isContextLost?.());}
@@ -345,9 +345,6 @@ uniform vec3 uSun;uniform float uOpacity;varying vec3 vNormal;varying vec3 vWorl
 }
 export function createPad(){
  const group=new THREE.Group(),add=(g,m,x,y,z)=>{const mesh=new THREE.Mesh(g,m);mesh.position.set(x,y,z);group.add(mesh);return mesh;},concrete=new THREE.MeshLambertMaterial({color:'#b8c6c5',map:surface('concrete')}),steel=material('#71848b',{map:surface('metal'),metalness:.7,roughness:.42});
- group.backdrop=canvasMap('workshop-valley',640,320,paintWorkshop);
- const floorMap=canvasMap('assembly-floor',512,512,paintFloor);
- const floor=add(new THREE.PlaneGeometry(80,80),new THREE.MeshLambertMaterial({color:'#ffffff',map:floorMap}),0,-.8,0);floor.rotation.x=-Math.PI/2;
  const apron=add(new THREE.CylinderGeometry(22,22,.16,64),concrete,0,-.7,0),side=add(new THREE.CylinderGeometry(8,8.3,.7,64,1,true),concrete,0,-.36,0);side.material=concrete;
  const markings=canvasMap('pad',1024,1024,(x,w,h,rng)=>{x.fillStyle='#c2cbca';x.fillRect(0,0,w,h);x.strokeStyle='#9aa9a6';x.lineWidth=2;for(const y of [180,840]){x.beginPath();x.moveTo(130,y);x.lineTo(894,y);x.stroke();}for(let i=0;i<1400;i++){x.fillStyle='#263f4212';x.fillRect(rng()*w,rng()*h,1+rng()*5,1+rng()*2);}x.translate(w/2,h/2);for(let i=0;i<72;i++){x.save();x.rotate(i*Math.PI/36);x.fillStyle=i%2?'#b8a46d':'#485963';x.fillRect(-9,-480,18,32);x.restore();}x.strokeStyle='#e4e8de';x.lineWidth=7;for(const r of [160,330]){x.beginPath();x.arc(0,0,r,0,Math.PI*2);x.stroke();}x.fillStyle='#42616a';x.font='700 110px sans-serif';x.textAlign='center';x.font='700 76px sans-serif';x.fillText('SIMLAB',0,290);});
  const deck=add(new THREE.RingGeometry(1.7,8,64),material('#ffffff',{map:markings,roughness:.85,side:THREE.DoubleSide}),0,.015,0);deck.rotation.x=-Math.PI/2;
@@ -360,28 +357,8 @@ export function createPad(){
  instances(group,new THREE.CylinderGeometry(1,1,1,8),steel,Array.from({length:32},(_,i)=>{const a=i*Math.PI/16;return [6.5*Math.cos(a),.11,6.5*Math.sin(a),.09,.13,.09];}));
  const shadow=canvasMap('shadow',128,128,(x)=>{const g=x.createRadialGradient(64,64,8,64,64,60);g.addColorStop(0,'#19303866');g.addColorStop(1,'#19303800');x.fillStyle=g;x.fillRect(0,0,128,128);}),contact=add(new THREE.PlaneGeometry(7,7),new THREE.MeshBasicMaterial({map:shadow,transparent:true,depthWrite:false}),0,.025,0);contact.rotation.x=-Math.PI/2;
  const fixtureMaterial=material('#ffffff',{roughness:.78,metalness:.18}),boxGeometry=new THREE.BoxGeometry(1,1,1),cylinderGeometry=new THREE.CylinderGeometry(1,1,1,12);
- const workshop=new THREE.Group(),launch=new THREE.Group(),tower=new THREE.Group(),arms=new THREE.Group();group.add(workshop,launch);launch.add(tower);tower.add(arms);tower.position.set(-10,0,-6);
- const bay=[],round=[],box=(rows,x,y,z,w,h,d,color='#657f87',rx=0,ry=0,rz=0)=>rows.push([x,y,z,w,h,d,rx,ry,rz,color]);
- for(const x of [-10,10]){box(bay,x,4.1,-9,.42,9.8,.42);box(bay,x,4.1,3,.42,9.8,.42);box(bay,x,9,-3,.42,.42,12);box(bay,x,2.4,-9,.8,.25,1.1,'#d8c68f');}
- box(bay,0,9,-9,20,.55,.5);box(bay,0,8.35,-9,19,.2,.25,'#d8e7df');
- for(const x of [-11,-7])for(const z of [-1,1])box(bay,x,.1,z,.18,1.8,.18);
- box(bay,-9,1.15,0,4.5,.3,2.4,'#c6d0c8');box(bay,-9,-.25,0,3.8,.8,1.7,'#367f7b');
- for(const x of [8,11])for(const z of [-7,-4])box(bay,x,1.6,z,.16,4.8,.16);
- for(const y of [.2,1.65,3.1]){box(bay,9.5,y,-5.5,3.4,.16,3.2,'#8faaa8');for(const x of [8.7,10.3])box(bay,x,y+.5,-5.5,1,.8,1.3,x<9?'#d2c18d':'#527f86');}
- box(bay,9,.1,3,3.2,.4,1.8,'#367f7b');box(bay,10.3,1,3,.12,1.8,1.7);box(bay,10.3,1.9,3,.15,.15,1.8);
- for(const x of [8,10])for(const z of [2.35,3.65])round.push([x,-.46,z,.32,.18,.32,0,0,Math.PI/2,'#334c55']);
- for(const x of [-10,10]){
-   for(let i=0;i<7;i++){
-     box(bay,x,8.1,-8+i*1.65,.19,2.26,.17,'#437178',i%2?.79:-.79);
-   }
-   for(const z of [-9,3])for(const y of [.2,1.1,6.7,8.6])box(bay,x,y,z,.59,.31,.59,'#ffac44');
-   box(bay,x,7,-3,.27,.28,12,'#305865');
- }
- for(let i=0;i<11;i++)box(bay,-9+i*1.8,8.06,-9,1.24,.12,.55,'#fff3bb');
- for(const x of [-14,14])box(bay,x,1.6,-18,.36,4.7,.46,'#275160');
- for(const y of [0,2.9,3.9])box(bay,0,y,-18,28,.14,.16,y>3?'#efaa43':'#497d82');
- const turntable=new THREE.Mesh(new THREE.CircleGeometry(1.7,32),material('#92aaa5',{metalness:.3,roughness:.6}));turntable.rotation.x=-Math.PI/2;turntable.position.y=.018;workshop.add(turntable);
- instances(workshop,boxGeometry,fixtureMaterial,bay);instances(workshop,cylinderGeometry,fixtureMaterial,round);
+ const launch=new THREE.Group(),tower=new THREE.Group(),arms=new THREE.Group();group.add(launch);launch.add(tower);tower.add(arms);tower.position.set(-10,0,-6);
+ const box=(rows,x,y,z,w,h,d,color='#657f87',rx=0,ry=0,rz=0)=>rows.push([x,y,z,w,h,d,rx,ry,rz,color]);
  const frame=[];for(const x of [-1.5,1.5])for(const z of [-1.5,1.5])box(frame,x,14.6,z,.3,29.2,.3);
  for(const y of [1,7,13,19,25,29]){box(frame,0,y,0,4,.22,4,'#6c9995');for(const z of [-1.8,1.8]){box(frame,0,y+1,z,3.8,.1,.1);for(const x of [-1.8,1.8])box(frame,x,y+.55,z,.1,1.1,.1);}}
  for(let y=4;y<28;y+=6)for(const z of [-1.5,1.5])box(frame,0,y,z,.14,Math.hypot(3,6),.14,'#7f999e',0,0,(y%12===4?1:-1)*Math.atan(.5));
@@ -427,11 +404,10 @@ export function createPad(){
    lampLens(tower,'tower-floodlight','#cbe8ff',1.1,28.7,2.44,1.62,.64,.09),
    ...roadSites.map(([x,z])=>lampLens(launch,'road-lamp','#ffdb9a',x,5.16,z-1.35,.61,.08,.48))
  ];
- const shadowMat=new THREE.MeshBasicMaterial({map:shadow,transparent:true,depthWrite:false});instances(workshop,new THREE.PlaneGeometry(1,1),shadowMat,[[-9,-.77,0,6,4,1,-Math.PI/2],[9.5,-.77,-5.5,5,5,1,-Math.PI/2],[9,-.77,3,4,3,1,-Math.PI/2]]);
  launch.traverse(mesh=>{if(mesh.isMesh)mesh.castShadow=mesh.receiveShadow=true;});
  for(const receiver of [apron,deck,side,grates])receiver.receiveShadow=true;
- group.workshopFloor=floor;group.workshopFixtures=workshop;group.launchFixtures=launch;group.launchTower=tower;group.serviceArms=arms;group.apron=apron;group.padDeck=deck;group.padAnchors=anchors;group.flameTrench=trench;group.trenchGrates=grates;
- group.nearDetails=group.children.filter(o=>o!==floor&&o!==apron);group.userData={flameTrench:true,anchorCount:4,assemblyClearRadius:6,serviceTower:true,waterTower:true};return group;
+ group.launchFixtures=launch;group.launchTower=tower;group.serviceArms=arms;group.apron=apron;group.padDeck=deck;group.padAnchors=anchors;group.flameTrench=trench;group.trenchGrates=grates;
+ group.nearDetails=group.children.filter(o=>o!==apron);group.userData={flameTrench:true,anchorCount:4,assemblyClearRadius:6,serviceTower:true,waterTower:true};return group;
 }
 export function createLaunchEffects(){
  const root=new THREE.Group(),size=56,geometry=new THREE.PlaneGeometry(1,1),alpha=new THREE.InstancedBufferAttribute(new Float32Array(size),1);geometry.setAttribute('aOpacity',alpha);

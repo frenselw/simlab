@@ -378,8 +378,6 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app.flying .sim-header #viewButton{color:#1a675f;font-size:15px}
 #app.flying .sim-header #playButton:enabled{color:#905215;background:radial-gradient(circle at 15px 50%,#ffedbf 14px,transparent 15px),radial-gradient(circle at calc(100% - 15px) 50%,#ffedbf 14px,transparent 15px),linear-gradient(#ffedbf,#ffedbf) center/calc(100% - 30px) 29px no-repeat}
 #app.flying .sim-header #fullscreenButton{order:5}
-#app.flying.controls-collapsed .sim-header #toggleFlightControls{font-size:0;width:44px;min-width:44px;padding:0}
-#app.flying.controls-collapsed .sim-header #toggleFlightControls::after{content:"操控";font-size:14px;color:#21655d;position:static}
 #app.flying .sim-header #timeWarpControl{padding:0;white-space:normal}
 #app.flying .sim-header #timeWarpMenu{white-space:normal;overflow-wrap:anywhere}
 #app.flying .sim-header #timeWarpMenu p{white-space:normal}
@@ -599,4 +597,113 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
  #dataButton>span{padding:2px 0}
  #dataButton small{font-size:12px}
  #app.flying #dataButton b{font-size:13px}
+}
+
+/* Assembly bay. Keep the mission shortcuts separate from the parts tray. */
+#app:not(.flying) .sim-header{
+  position:relative;display:flex!important;align-items:center;flex-wrap:nowrap;gap:4px;
+  padding:env(safe-area-inset-top) max(5px,env(safe-area-inset-right)) 0 max(10px,env(safe-area-inset-left))!important;
+  height:calc(52px + env(safe-area-inset-top));min-height:0;color:#164e4b;
+  background:linear-gradient(106deg,#fff6df,#fffdf3 54%,#e4f3e8);border-bottom:2px solid #d8b574;z-index:20;overflow:visible
+}
+#app:not(.flying) .sim-header .identity{display:flex;flex:1;min-width:0;align-items:center;padding:0;margin:0;white-space:nowrap}
+#app:not(.flying) .identity h1{font-size:clamp(15px,4.4vw,21px);line-height:1.1;margin:0}
+#app:not(.flying) .theme-subtitle{display:none}
+#app:not(.flying) .sim-header :is(#fullscreenButton,#soundButton,#soundControl){position:relative;inset:auto;flex:none;width:44px;height:44px;padding:0;margin:0;order:4}
+#app:not(.flying) .sim-header #fullscreenButton{order:5}
+#app.flying :is(#factoryMissions,#moreMissions){display:none}
+#app #factoryMissions{display:flex;align-items:center;gap:3px;margin:0}
+#app #factoryMissions button{background:transparent;color:#1b5453;min-height:44px;padding:0 6px;box-shadow:none;border:none;white-space:nowrap;width:auto}
+#app #factoryMissions #lunarOrbitStart{display:flex;align-items:center;gap:5px;color:#096963}
+#app #lunarOrbitStart::before{content:"";position:static;display:block;width:17px;height:17px;background:radial-gradient(circle at 70% 27%,#fffbee 46%,#1c7973 48%);border-radius:50%}
+#app #moreMissions{position:absolute;right:max(8px,env(safe-area-inset-right));top:100%;width:min(350px,95vw);grid-template-columns:1fr 1fr;gap:6px;margin:2px 0;background:#fffdf2;padding:10px;border:1px solid #a0c2b3;border-radius:16px;box-shadow:0 5px 25px #04243152}
+#app #moreMissions button{color:#175850;background:#e9f3e8;border:1px solid #a9cbb9}
+#app:not(.flying) #controlPanel{
+  padding:0 max(10px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+  background:linear-gradient(110deg,#fffaed,#f7f8e9 65%,#e8f3e9);color:#194643;scroll-padding-top:62px
+}
+#app #workshopPanel{display:block;padding:0;margin:0}
+#app .workshop-heading{
+  position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;justify-content:flex-start;
+  background:linear-gradient(107deg,#195954,#143e42);color:#fff8df;border-block:2px solid #d9b670;
+  padding:4px 10px;margin:0 -10px 8px;min-height:56px
+}
+#app .build-instruction{flex:1;min-width:0;line-height:1.2}
+#app .build-instruction h2{margin:0 0 2px;padding:0;font-size:17px;line-height:1.15;color:#fff9e8}
+#app .build-instruction h2::before{content:"✦";color:#ffd580;margin-right:6px}
+#app #buildGuide{font-size:13px;color:#c8e6d9}
+#app .workshop-heading button{margin:0;min-width:44px;width:auto;min-height:44px;padding:5px 10px;border-radius:13px;font-size:15px;white-space:nowrap}
+#app #clearCraft{background:transparent;border:1px solid #a2d4c55e;color:#fffaec;box-shadow:none}
+#app #clearCraft:disabled{visibility:hidden}
+#app #launchButton{font-weight:700;background:linear-gradient(#ffe08e,#ffc355);border:1px solid #cd912f;color:#503010;box-shadow:inset 0 0 0 2px #fff2bd,0 2px #a9692b}
+#app #partsGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0;padding:0}
+#app #partsGrid [data-part]{
+  position:relative;display:grid;grid-template-columns:38% 62%;grid-template-rows:auto auto;
+  align-content:center;align-items:center;text-align:left;gap:2px 0;padding:3px 2px 3px 0;margin:0;
+  height:clamp(54px,8.3dvh,76px);min-width:0;min-height:0;white-space:nowrap;
+  background:#fffef5;border:1px solid #cbd8c8;box-shadow:0 2px #b8cabd66;border-radius:13px;
+  color:#25484a;touch-action:pan-y;user-select:none;-webkit-touch-callout:none
+}
+#app #partsGrid b{font-size:clamp(12px,3.4vw,15px);line-height:1.25;font-weight:650;align-self:end}
+#app #partsGrid small{font-size:12px;line-height:1.2;font-family:Arial,system-ui,sans-serif;align-self:start;color:#48665f}
+#app #partsGrid .part-drag{grid-row:1/3;display:grid;place-items:center;justify-self:center;border:0;margin:0;min-width:44px;width:100%;height:100%;min-height:44px;padding:0;background:none;touch-action:none;cursor:grab}
+#app #partsGrid .part-art{display:block;width:min(98%,48px);height:44px;pointer-events:none;margin:0}
+#app #partsGrid [data-part].fits{border-color:#89b8a5;background:#fcfff8}
+#app #partsGrid [data-part].fits.suggested{background:linear-gradient(120deg,#daf1e4,#f4fcf0);border-color:#5fa392;color:#0d5651}
+#app #partsGrid [data-part].fits:hover,#app #partsGrid [data-part]:active{box-shadow:inset 0 0 0 1px #da9c42;background:#fff1c8}
+#app #partSelection{margin:8px 0 0;padding:4px 8px;background:#e3f1e5;color:#20534e;border:0;font-size:14px;border-radius:8px}
+#app .design-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;text-align:center;background:none;box-shadow:none;border:0;margin:10px 0 6px;padding:0}
+#app .design-summary>span{display:block;padding:2px 0;font-size:13px;white-space:nowrap;color:#48615b}
+#app .design-summary>span+span{border-left:1px solid #c7d8c6}
+#app .design-summary b{display:block;color:#144a49;font-size:16px}
+#app #designHint{margin:6px 0;font-size:14px;padding:6px 10px;border-left:3px solid #daac60}
+#app:not(.flying) #viewChoices{position:absolute;top:8px;bottom:auto;left:10px;right:auto;z-index:5;width:auto;padding:0;border:0;background:none}
+#app:not(.flying) .camera-controls{display:flex;gap:0;border:1px solid #dece9c9e;background:#123b41e6;padding:2px;border-radius:14px;box-shadow:0 2px 4px #16323836}
+#app:not(.flying) .camera-controls button{border:none;background:none;color:#f0f8eb;font-size:14px;min-width:46px;min-height:44px;box-shadow:none;border-radius:11px}
+#app:not(.flying) .camera-controls button[aria-pressed=true]{background:#fff4cd;color:#16474a}
+#app:not(.flying) :is(.scale-note,#cameraFollowControl){display:none}
+#app:not(.flying) .assembly-slot:not(.incompatible)::after{
+  width:20px;height:20px;box-shadow:0 0 0 4px #e6fff470,0 1px 4px #173c3b7a;
+  border:2px solid #fefbe1;background:#157469;color:#fffdf1;font:700 16px/16px Arial;content:"+"
+}
+#app:not(.flying) .assembly-slot.snap::after{content:"✓";background:#ffcb57;color:#214342;width:28px;height:28px;line-height:24px}
+#app:not(.flying) #assemblyGuides .selected{stroke:#ffbe42}
+#app:not(.flying) #touchPreview{top:66px;width:112px;border-radius:12px;border:2px solid #ffdc86;background:#154849;color:#fff9dc;font-size:13px}
+#app:not(.flying) #touchPreview canvas{width:100%;height:auto;display:block}
+#app:not(.flying) #previewLabel{color:#fff9dc;background:#154849}
+#app:not(.flying) #partsGrid [data-part="boosters"] small{font-size:12px}
+@media(min-width:366px) and (max-width:399px){
+ #app:not(.flying) .sim-header{padding-inline:10px 5px!important}
+ #app:not(.flying) .identity h1::before{display:inline}
+ #app #lunarOrbitStart::before{display:block}
+}
+#app.flying .sim-header #toggleFlightControls{padding:0 5px;min-width:44px;color:#09685e;font-size:14px}
+#app.flying.controls-collapsed .sim-header #toggleFlightControls{background:#caecda}
+@media(min-width:960px){
+ #app:not(.flying) .theme-subtitle{display:inline}
+ #app #partsGrid [data-part]{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100px;padding:2px 0}
+ #app #partsGrid .part-drag{height:44px}
+ #app #partsGrid b{align-self:center;font-size:14px}
+ #app #partsGrid small{align-self:center}
+ #app.flying .sim-header #toggleFlightControls{margin-right:2px}
+}
+@media(max-width:399px){
+ #app:not(.flying) .sim-header{gap:0;padding-inline:4px!important}
+ #app:not(.flying) .identity h1::before{display:none}
+ #app #factoryMissions button{padding-inline:3px;font-size:13px}
+ #app #lunarOrbitStart::before{display:none}
+}
+@media(max-width:365px){
+ #app #partsGrid{gap:4px}
+ #app #partsGrid [data-part]{grid-template-columns:35% 65%}
+ #app #partsGrid .part-art{width:34px}
+ #app #partsGrid small{letter-spacing:-.4px}
+ #app .workshop-heading button{padding-inline:7px;font-size:14px}
+}
+@media(max-width:420px){
+ #app.flying .sim-header{gap:1px}
+ #app.flying .flight-crest svg{width:42px}
+}
+@media(min-width:1100px){
+ #app.flying #dataButton{width:min(calc(100vw - 476px),860px)}
 }

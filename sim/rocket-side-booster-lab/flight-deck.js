@@ -13,7 +13,8 @@ export function installFlightDeck(d,api){
   const sheet=d.instruments,scroll=sheet.querySelector('.sheet-content');
   const data=d.instrumentBody,options=d.flightOptions;
   data.append(d.flightReadouts,d.flightReadoutBar,d.flightEvents,d.lunarLandingControls,d.lunarPanel,d.flightPanel,d.skyReadout);
-  options.append(d.toggleFlightControls,d.returnWorkshop,d.designStatus);
+  d.playButton.before(d.toggleFlightControls);
+  options.append(d.returnWorkshop,d.designStatus);
   const settings=[d.graphicsSettings,d.learningNotes];
   const settingsHome=d.graphicsSettings.parentElement;
   const showMissions=open=>{
@@ -22,6 +23,12 @@ export function installFlightDeck(d,api){
     d.practiceMenu.textContent=open?'收起任務 ▴':'更多任務 ▾';
   };
   d.practiceMenu.onclick=()=>showMissions(d.moreMissions.hidden);
+  document.addEventListener('pointerdown',e=>{
+    if(!d.moreMissions.hidden&&!d.moreMissions.contains(e.target)&&!d.practiceMenu.contains(e.target))showMissions(false);
+  },true);
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!d.moreMissions.hidden){showMissions(false);d.practiceMenu.focus()}
+  });
   function showViews(open){
     if(!controller.state?.flight)open=false;
     d.viewChoices.classList.toggle('open',open);
@@ -73,7 +80,7 @@ export function installFlightDeck(d,api){
   d.sheetClose.onclick=()=>closeSheet();
   d.flightMenuButton.onclick=()=>openSheet(false);
   d.dataButton.onclick=d.openReadings.onclick=()=>openSheet(true);
-  d.toggleFlightControls.addEventListener('click',()=>closeSheet());
+  d.toggleFlightControls.addEventListener('click',()=>{showViews(false);api.dismissMenus()});
   d.returnWorkshop.addEventListener('click',()=>closeSheet(false),true);
   d.missionActions.addEventListener('click',e=>{if(e.target.closest('[data-control-body]'))closeSheet()});
   d.lunarManual.addEventListener('click',()=>closeSheet(false));
