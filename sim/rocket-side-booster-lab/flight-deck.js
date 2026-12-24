@@ -114,15 +114,24 @@ export function installFlightDeck(d,api){
     parts[1].textContent=split<0?'':text.slice(split);
     cell.classList.toggle('long-reading',text.length>=11);
   }
+  function fuel(primary,companion){
+    d.parallelFuel.hidden=!companion;
+    d.fuelGauges.classList.toggle('paired',!!companion);
+    function gauge(node,label,value,tank){
+      set(label,tank.name);
+      reading(value,tank.amount);
+      if(node.dataset.level!==tank.level)node.dataset.level=tank.level;
+      node.style.setProperty('--fuel',tank.width);
+    }
+    gauge(d.primaryFuel,d.hudFuelLabel,d.hudFuel,primary);
+    if(companion)gauge(d.parallelFuel,d.parallelFuelLabel,d.parallelFuelValue,companion);
+  }
   function readouts(f){
     const value=(n,u)=>n.textContent+' '+u.textContent;
     set(d.hudHeightLabel,d.heightLabel.textContent);
     reading(d.hudHeight,value(d.heightValue,d.heightUnit));
     set(d.hudSpeedLabel,d.totalSpeedLabel.textContent);
     reading(d.hudSpeed,value(d.totalSpeedValue,d.totalSpeedUnit));
-    const fuel=d.fuelStage1.dataset.active==='true'&&!d.fuelStage1.hidden?d.upperFuelValue:d.fuelValue;
-    set(d.hudFuelLabel,(api.watching()?.name||d.bodySelectLabel.textContent)+'燃料');
-    reading(d.hudFuel,fuel.textContent);
     reading(d.hudVertical,value(d.verticalSpeedValue,d.verticalSpeedUnit));
     reading(d.hudHorizontal,value(d.speedValue,d.speedUnit));
     set(d.hudPeriLabel,d.periapsisLabel.textContent);
@@ -340,5 +349,5 @@ export function installFlightDeck(d,api){
     updateViews();
     if(diagram)paint(f);
   }
-  return {sync,reset,closeDiagram,updateViews,showViews};
+  return {sync,fuel,reset,closeDiagram,updateViews,showViews};
 }

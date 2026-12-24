@@ -199,7 +199,16 @@ function updateForecast(){
     if(next.done){forecastJob.result=next.value;forecastJob.steps=null;lastPaths=-Infinity;render();break;}
   }while(performance.now()<deadline);
 }
+function resetView(){
+  if(!scene||renderLost)return;
+  interaction?.cancel();
+  if(scene.cameraLock)releaseReturnCamera();
+  setView(view,true);
+}
+d.resetView.addEventListener('click',resetView);
 function updateNavigationMarkers(){
+  const adjusted=scene&&(scene.orbitOrientation||scene.orbitFocus||scene.cameraLock||scene.zoom!==1);
+  d.resetView.hidden=!adjusted||renderLost||!controller.state?.flight;
   const markers=!renderLost&&scene?scene.mapMarkers():[];
   const place=(element,point)=>{element.style.left=point.x+'px';element.style.top=point.y+'px';};
   for(const [i,label] of [d.mapMoon,d.mapEncounter].entries()){
@@ -353,38 +362,53 @@ function renderCommandZones(f,body){if(!f)return;const phase=EDIT_PHASE(),dead=R
 function recoveryHUD(){const f=selectedFlight();if(!f?.capsule?.detached)return;if(f.status==='landed'){d.orbitStatus.textContent='返航完成';}const c=f.capsule.chute;d.flightHint.textContent=f.status==='landed'?'安全着陸！可以回到工廠，換個設計再出發。':f.status==='destroyed'?'隔熱防護耗盡，太空艙再入解體。下次嘗試讓隔熱盾迎向來流。':f.status==='impact'?'硬着陸／撞毀。':c.phase!=='stowed'?({'drogue-opening':'小減速傘展開中',drogue:'小減速傘已開，等待主傘條件','main-opening':'主降落傘展開中',main:'主降落傘已開，正在下降'})[c.phase]:c.armed?'降落傘已待命；下降至離地8 km、速度≤250 m/s且動壓合適時開小傘。':RocketSurface.clearance(f.state,f.t)<1000?'低空分艙後請及時點火；分離只提供輕微彈出速度，仍受重力影響。':'返航：逆行減速，把近地點降至50–70 km後關機，並按降落傘待命。';}
 d.chuteArm.addEventListener('click',()=>command({type:'chute-arm'}));d.autoDispose.addEventListener('click',()=>command({type:'auto-dispose'}));
 
+// Build both displays from the mission. The selected model may be a
+// camera-only copy with no knowledge of the other tanks.
 function renderFuel(f){
-  const detached=f.capsule?.detached,upper=f===controller.state.flight.upperStage;
-  const landing=f.lunar?.landingMission,capacity=landing&&!watching?RocketLunar.landingCapacity(f):null;
-  d.fuelStage1.hidden=detached||f.craft.stages.length!==2;
-  d.boosterFuelStage.hidden=detached||!f.boosters;
-  const write=(stage,label,value,bar,name,amount,width,active)=>{
-    if(label.textContent!==name)label.textContent=name;
-    if(value.textContent!==amount)value.textContent=amount;
-    const percent=(Math.round(width*100)/100)+'%';
-    if(bar.style.width!==percent)bar.style.width=percent;
-    if(stage.dataset.active!==String(active))stage.dataset.active=String(active);
-  };
-  if(detached){
-    const fuel=f.capsule.fuel;
-    const max=landing?RocketLunar.LANDER.fuel:30;
-    write(d.fuelStage0,d.fuelLabel0,d.fuelValue,d.fuelBar,landing?'登月艙':'太空艙',fmt(fuel,1)+' kg',100*fuel/max,true);
-    return;
+  const m=controller.state.flight,stages=m.craft.stages,two=stages.length===2;
+  const landing=m.lunar?.landingMission,capacity=landing?RocketLunar.landingCapacity(m):null;
+  const pod=m.capsule?.detached,upper=m.upperStage;
+  const lower=m.lunar?m.lunar.drops?.find(p=>p.kind==='lower'):scene?.lowerStage?.coast;
+  const first=m.separated?lower:two?m:pod?upper:m;
+  const second=two?(pod?upper:m):null;
+  const focus=f.capsule?.detached?'pod':watching?.id==='lower'?'first':two&&m.separated?'second':'first';
+  const control=m.controlled==='upper'?(two?'second':'first'):pod?'pod':two&&m.separated?'second':'first';
+  const tanks={};
+  function tank(key,row,name,body,fuel,max,count=1){
+    row.hidden=!body;
+    if(!body)return;
+    const ended=stageEnded(body);
+    const fraction=Math.min(1,Math.max(0,fuel/max));
+    const percent=fraction*100;
+    const level=percent<=5?'critical':percent<=20?'low':'normal';
+    const amount=key==='pod'?fmt(fuel,1)+' kg':percent>0&&percent<.5?'<1%':fmt(percent,0)+'%';
+    const state=ended?({impact:'已撞地',destroyed:'已解體',escaped:'已飛離'})[body.status]:
+      key===focus?'目前鏡頭':key===control?'操控中':key==='boost'?(P.burning(m)?'燃燒中':fuel>0?'待點火':'已燃盡'):
+      body!==m?'已分離':'備用';
+    const title=name+(count>1?' ×'+count:'');
+    const track=row.querySelector('.fuel-track > span');
+    const set=(el,value)=>{if(el.textContent!==value)el.textContent=value;};
+    set(row.firstElementChild,title);
+    set(row.querySelector('b'),ended?state:amount);
+    set(row.querySelector('.fuel-mass'),ended?'':fmt(fuel*count,1)+' / '+fmt(max*count,1)+' kg');
+    set(row.querySelector('.fuel-use'),ended?'':state);
+    row.dataset.active=String(key===focus);
+    row.dataset.level=level;
+    const width=ended?'0%':Math.round(percent*100)/100+'%';
+    if(track.style.width!==width)track.style.width=width;
+    if(!ended||key===focus)tanks[key]={name,amount,width,level};
   }
-  const rows=[[d.fuelStage0,d.fuelLabel0,d.fuelValue,d.fuelBar],[d.fuelStage1,d.fuelStage1.firstElementChild,d.upperFuelValue,d.upperFuelBar]];
-  for(const [i,stage] of f.craft.stages.entries()){
-    const watchedCapacity=watching&&controller.state.flight.lunar?.landingMission&&RocketLunar.landingCapacity(controller.state.flight);
-    const max=watchedCapacity?watchedCapacity[watching.id==='lower'?'lower':'upper']:capacity?(i===0?capacity.lower:capacity.upper):P.capacity(stage);
-    const removed=i===0&&f.separated,percent=100*(f.fuel[i]||0)/max;
-    const name=watching?.name||(i===1?'上級':upper?'二級':f.craft.stages.length===1?'主級':'下級');
-    write(...rows[i],name,removed?'已分離':fmt(percent,0)+'%',removed?0:percent,i===f.active&&!removed);
-  }
-  if(f.boosters){
-    const percent=100*f.boosters.fuel/(capacity?.booster??P.BOOSTER.fuel);
-    const removed=f.boosters.status==='jettisoned';
-    write(d.boosterFuelStage,d.boosterFuelStage.firstElementChild,d.boosterFuelValue,d.boosterFuelBar,
-      f.craft.boosters===4?'固體兩對':'固體一對',removed?'已分離':fmt(percent,0)+'%',removed?0:percent,false);
-  }
+  tank('first',d.fuelStage0,two?'一級':'主級',first,
+    m.separated&&m.lunar?lower?.fuel:first?.fuel[0],capacity?.lower??P.capacity(stages[0]));
+  tank('boost',d.boosterFuelStage,'助推器',P.attached(m)&&m.boosters,
+    m.boosters?.fuel,capacity?.booster??P.BOOSTER.fuel,m.craft.boosters);
+  tank('second',d.fuelStage1,'二級',second,second?.fuel[pod?0:1],two?(capacity?.upper??P.capacity(stages[1])):0);
+  tank('pod',d.capsuleFuelStage,landing?'登月艙':'太空艙',m.capsule&&P.hasCapsule(m.craft)&&m,
+    m.capsule?.fuel,landing?RocketLunar.LANDER.fuel:30);
+  const primary=tanks[focus];
+  const companion=tanks.boost??(focus!==control?tanks[control]:null)??
+    (focus==='first'?tanks.second:null)??(focus==='pod'?tanks.second??tanks.first:tanks.pod);
+  if(primary)deck.fuel(primary,companion);
 }
 // A viewing choice never issues a select-body or a flight-control command.
 let watching=null;
@@ -772,7 +796,7 @@ interaction=RocketInteraction.install(d,{allowed:kind=>!renderLost&&Boolean(scen
     scene.orbitOrientation=scene.camera.quaternion.clone();
     scene.setCameraLock(null);
   }
-  if(scene?.rotate(dx,dy,false,turn))releaseReturnCamera();},zoom:value=>{if(value===undefined)return scene.zoom;releaseReturnCamera();return scene.setZoom(value)},canTwist:()=>view==='follow'&&(!scene?.cameraLock||autoView&&returnCamera==='moon'),canPan:()=>view==='orbit'||view==='plane',transformOrbit:(factor,from,to)=>{const moved=scene?.transformOrbit(factor,from,to);if(moved)releaseReturnCamera();return moved;},resetCamera:()=>setView(view,true,scene?.cameraLock),preview:(x,y,label)=>{const r=d.stage.getBoundingClientRect(),width=parseFloat(getComputedStyle(d.touchPreview).width)||144;if(d.touchPreview.hidden||((parseFloat(d.touchPreview.style.left)||0)<x&&x<(parseFloat(d.touchPreview.style.left)||0)+width))d.touchPreview.style.left=(x>r.width/2?12:r.width-width-12)+'px';d.touchPreview.style.right='auto';d.touchPreview.hidden=false;d.previewLabel.textContent=label;scene?.magnify(d.previewCanvas,x,y);},end:()=>{assemblyDrag=null;renderScene();}});
+  if(scene?.rotate(dx,dy,false,turn))releaseReturnCamera();},zoom:value=>{if(value===undefined)return scene.zoom;releaseReturnCamera();return scene.setZoom(value)},canTwist:()=>view==='follow'&&(!scene?.cameraLock||autoView&&returnCamera==='moon'),canPan:()=>view==='orbit'||view==='plane',transformOrbit:(factor,from,to)=>{const moved=scene?.transformOrbit(factor,from,to);if(moved)releaseReturnCamera();return moved;},resetCamera:resetView,preview:(x,y,label)=>{const r=d.stage.getBoundingClientRect(),width=parseFloat(getComputedStyle(d.touchPreview).width)||144;if(d.touchPreview.hidden||((parseFloat(d.touchPreview.style.left)||0)<x&&x<(parseFloat(d.touchPreview.style.left)||0)+width))d.touchPreview.style.left=(x>r.width/2?12:r.width-width-12)+'px';d.touchPreview.style.right='auto';d.touchPreview.hidden=false;d.previewLabel.textContent=label;scene?.magnify(d.previewCanvas,x,y);},end:()=>{assemblyDrag=null;renderScene();}});
 // Read the control after scene construction in case the browser restores its value.
 const updateGraphicsQuality=()=>scene?.setHighQuality(d.graphicsQuality.value==='high');
 d.graphicsQuality.addEventListener('change',updateGraphicsQuality);

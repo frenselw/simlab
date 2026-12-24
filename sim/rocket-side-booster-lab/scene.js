@@ -19,7 +19,7 @@ function lunarPose(rocket,body,rotation){
 const isOrbitView=view=>view==='orbit'||view==='plane';
 const rightAxis=new THREE.Vector3(1,0,0);
 const orbitAttitude=(yaw,pitch)=>new THREE.Quaternion().setFromEuler(new THREE.Euler(-pitch,yaw,0,'YXZ'));
-const followPitchLimit=THREE.MathUtils.degToRad(86),followPitchEase=THREE.MathUtils.degToRad(14);
+const followPitchLimit=THREE.MathUtils.degToRad(89),followPitchEase=THREE.MathUtils.degToRad(12);
 function levelFollowDrag(orientation,turn,dy){
   const eye=viewAxis.clone().applyQuaternion(orientation),right=rightAxis.clone().applyQuaternion(orientation);
   const yaw=Math.hypot(eye.x,eye.z)>1e-6?Math.atan2(eye.x,eye.z):Math.atan2(-right.z,right.x);
@@ -209,12 +209,13 @@ export class RocketScene{
         const sensitivity=Math.max(.35,1/Math.sqrt(Math.max(1,this.zoom)));
         dx*=sensitivity;dy*=sensitivity;
       }
-      const follow=this.view==='follow';
-      if(follow)this.followManual=true;
-      // Keep a level horizon near terrain. In space drag about the screen
-      // axes, including straight through the poles of the local frame.
-      if(follow&&!this.freeFollow)orientation.copy(levelFollowDrag(orientation,turn,dy));
-      else orientation.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-dy*.006,follow?turn:dx*.008,0,'YXZ'))).normalize();
+      // The local Y axis is the surface normal on both worlds. Heading
+      // about Y and elevation about the camera right axis cannot build roll.
+      // Only the two maps use unrestricted screen-space rotation.
+      if(this.view==='follow'){
+        this.followManual=true;
+        orientation.copy(levelFollowDrag(orientation,turn,dy));
+      }else orientation.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-dy*.006,dx*.008,0,'YXZ'))).normalize();
     }
     this.cameraDirty=true;if(draw)this.draw();
     return true;
@@ -847,12 +848,9 @@ export class RocketScene{
       // Frame the lunar horizon above the lander in low orbit, including
       // on the night side. Ease back to the landing angle near the surface.
       const limb=THREE.MathUtils.degToRad(moonLocal?7:-7);
-      cameraPitch=Math.max(cameraPitch,Math.PI/2-earthRadius+limb);
+      cameraPitch=Math.min(followPitchLimit,Math.max(cameraPitch,Math.PI/2-earthRadius+limb));
     }
-    if(this.view==='follow'){
-      this.followPitch=cameraPitch;
-      this.freeFollow=(moonLocal?f.moon.height:altitude)>20000;
-    }
+    if(this.view==='follow')this.followPitch=cameraPitch;
     if(!space){distance/=this.zoom;this.camera.fov=40;}
     const moonRadius=lunar?RocketLunar.MOON_RADIUS*(space?3/P.R:.001):0;
     this.moonTarget=skyFrame?new THREE.Vector3(...skyFrame.moon).applyQuaternion(worldRotation)

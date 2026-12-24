@@ -319,8 +319,23 @@ async function stageCamera(base,label){
   const faded=obstruction.diagonal.findIndex(x=>x>0&&x<.5);
   assert(faded>=0&&obstruction.reverse[faded]===1&&obstruction.reverse.some(x=>x<.5),JSON.stringify(obstruction));
   assert.deepEqual(obstruction.restored,obstruction.front);
+  let ignition=M.change(T.launched(),{type:'workshop'});
+  for(const type of ['boosters','boosters','launch','ignite'])ignition=M.change(ignition,{type});
+  const rocket=ignition.flight;
+  rocket.status='flying';rocket.t=45;rocket.state=[P.R+21500,0,0,-220.9,56.1,0];
+  rocket.fuel[0]*=.68;rocket.boosters.fuel*=.24;
+  await open(base,ignition);
+  const gauges=()=>call(`return ['hudFuelLabel','hudFuel','parallelFuelLabel','parallelFuelValue']
+    .map(id=>d.getElementById(id).textContent);`);
+  assert.deepEqual(await gauges(),['一級','68%','助推器','24%']);
+  await click('#dataButton',true);
+  assert(await call(`return d.querySelector('#boosterFuelStage .fuel-mass').textContent==='2,880.0 / 12,000.0 kg'
+    &&d.querySelectorAll('.fuel-stage:not([hidden])').length===4;`));
+  await click('#sheetClose',true);
+  await click('#separateButton',true);
+  assert.deepEqual(await gauges(),['一級','68%','二級','100%']);
   const state=T.launched(),f=state.flight;
-  f.status='flying';state.phase='coast';f.t=118;f.controls.lit=false;f.fuel[0]=0;
+  f.status='flying';state.phase='coast';f.t=118;f.controls.lit=false;f.fuel[0]*=.13;
   f.state=[P.R+82000,0,0,1700,2050,0];
   await open(base,state);
   await click('#separateButton',true);
@@ -336,13 +351,16 @@ async function stageCamera(base,label){
   };
   const first=await follow('lower');
   assert(first.label.startsWith('一級'));
+  assert.deepEqual(await gauges(),['一級','13%','二級','100%']);
   await call('const c=app.controller;c.play();c.tick(6,500);c.pause();c.emit()');
   assert(await call('const s=app.getScene();return s.data.flight.t===app.controller.state.flight.t&&s.data.flight.state[0]>'+first.stage[0]));
   await click('#watchReturn',true);
   await click('#separateButton',true);
   assert((await follow('upper')).label.startsWith('二級'));
+  assert.deepEqual(await gauges(),['二級','100%','太空艙','30.0 kg']);
   await follow('lower');
   assert((await follow('main')).label.startsWith('太空艙'));
+  assert.deepEqual(await gauges(),['太空艙','30.0 kg','二級','100%']);
   await click('#returnWorkshop',true);
   assert(await call('return !app.getScene().lowerStage&&d.getElementById("stageViews").hidden'));
   report.flows.push({label,case:'stage-camera',obstruction,modelUnchanged:true,trustedTouch:true});
@@ -1274,9 +1292,25 @@ async function cameraFreedom(base,label){
   const deepFollow=await rotation();
   await call('app.getScene().rotate(95,0);');
   const deepTurn=await rotation();
-  assert(dot(deepTurn.up,deepFollow.up)>.99999&&dot(deepTurn.forward,deepFollow.forward)<.75,
+  assert(Math.abs(deepTurn.right[1])<1e-6&&deepTurn.up[1]>0&&dot(deepTurn.forward,deepFollow.forward)<.99,
     JSON.stringify({deepFollow,deepTurn}));
-  for(const view of ['follow','orbit','plane']){
+  const mixed=await call(`const s=app.getScene(),f=app.controller.state.flight;
+    const result=[];
+    for(const altitude of [21500,19900,21000,10500000]){
+      f.state=[RocketParts.R+altitude,0,0,-220.9,56.1,0];s.draw();
+      for(const [dx,dy] of [[82,32],[-33,-61],[43,25],[0,610],[60,-380]]){
+        s.rotate(dx,dy);
+        result.push({altitude,roll:s.camera.matrixWorld.elements[1],up:s.camera.matrixWorld.elements[5]});
+      }
+    }
+    s.setZoom(1.25);s.draw();return result;`);
+  assert(mixed.every(row=>Math.abs(row.roll)<1e-6&&row.up>0),JSON.stringify(mixed));
+  const prior=await call('return app.getState()');
+  await wait(()=>call('return !d.getElementById("resetView").hidden;'),'visible camera reset');
+  await click('#resetView',true);
+  assert(await call('const s=app.getScene();return s.zoom===1&&!s.followManual&&!s.orbitOrientation;'));
+  assert.deepEqual(await call('return app.getState()'),prior);
+  for(const view of ['orbit','plane']){
     await call(`app.view(${JSON.stringify(view)},true);const s=app.getScene(),pitch=s.view==='follow'?s.followPitch:s.pitch;s.rotate(0,(1.48-pitch)/.006);`);
     const before=await rotation();
     await call('app.getScene().rotate(0,40);');
@@ -1344,7 +1378,7 @@ async function cameraFreedom(base,label){
   assert.equal((await touchStats()).trustedTouch,captured.trustedTouch);
   assert(dot(edgeDrag.forward,(await rotation()).forward)>.999999);
   const touch=await followTouchGestures(),mouse=await followMouseGestures();
-  report.flows.push({label,case:'camera-freedom',pixels:result,ground:{turns,poles,edgeDrag,touch,mouse},deepTurn,swipes});
+  report.flows.push({label,case:'camera-freedom',pixels:result,ground:{turns,poles,edgeDrag,touch,mouse},deepTurn,mixed,swipes});
 }
 
 async function followPose(){
