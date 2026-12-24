@@ -59,9 +59,31 @@ async function throttle(value){
     return {y:r.y+r.height/2,from:x(Number(e.value)),to:x(${value}),touch:innerWidth<960};`);
   await pointer({x:p.from,y:p.y},{x:p.to,y:p.y},p.touch);
 }
+async function browserBars(label){
+  // Mobile 100vh may stay at the large viewport height with browser bars visible.
+  // Inject that shared rule at its original cascade position, before this lab's CSS.
+  await call(`const style=d.createElement('style');
+    style.id='browser-bars-test';
+    style.textContent='body{min-height:769px}';
+    d.querySelector('link[href="styles.css"]').before(style);
+    window.scrollTo(0,95);`);
+  for(const [w,h] of [[382,674],[382,769],[769,382],[382,674]]){
+    await viewport(w,h);
+    await H.evaluate(cdp,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+    const bounds=await call(`window.scrollTo(0,95);
+      const v=window.visualViewport,header=d.querySelector('header'),panel=d.getElementById('controlPanel');
+      return {root:d.scrollingElement.scrollHeight,scrollY:window.scrollY,
+        top:header.getBoundingClientRect().top-v.offsetTop,
+        gap:v.height+v.offsetTop-panel.getBoundingClientRect().bottom};`);
+    assert(bounds.root<=h+1&&bounds.scrollY===0&&Math.abs(bounds.top)<1&&Math.abs(bounds.gap)<=1,JSON.stringify({w,h,bounds}));
+    report.flows.push({label,case:'browser-bars',w,h,...bounds});
+  }
+  await call('d.getElementById("browser-bars-test").remove();');
+}
 async function layout(base,label){
-  for(const [width,height]of [[320,568],[375,600],[390,460],[390,844],[844,390],[1280,800]]){
+  for(const [width,height]of [[382,674],[320,568],[375,600],[390,460],[390,844],[844,390],[1280,800]]){
     await viewport(width,height);await open(base);
+    if(width===382)await browserBars(label);
     const r=await call('const rect=e=>e.getBoundingClientRect().toJSON(),header=rect(d.querySelector("header"));return{header,stage:rect(d.getElementById("stage")),panel:rect(d.getElementById("controlPanel")),title:d.title,text:d.body.textContent,root:[d.scrollingElement.scrollWidth,d.scrollingElement.scrollHeight],controls:["soundButton","fullscreenButton"].map(id=>rect(d.getElementById(id))),assessment:d.querySelectorAll("#taskNav,#taskBrief,#recordsPanel,#attemptStatus,#checkButton,#submitButton,#recordA").length,scripts:[...d.scripts].map(e=>e.src),guide:d.getElementById("learningNotes").open};');
     assert.equal(r.title,'小小航天家：火箭升空與返航');assert.equal(r.assessment,0);assert(!/提交|計分|滿分|分數|評分|尚未提交|Moodle|側助推器實驗版/.test(r.text));assert(!r.scripts.some(s=>/scorm|activity-flow|scoring|persistence/.test(s)));assert(r.header.height<=54,JSON.stringify(r.header));assert(r.root[0]<=width+1&&r.root[1]<=height+1);assert(r.stage.height>100&&r.panel.height>=100);for(const b of r.controls)assert(b.width>=44&&b.height>=44&&b.right<=width&&b.bottom<=r.header.bottom);assert(!r.guide);await shot(label+'-explorer-workshop-'+width+'x'+height);report.flows.push({label,case:'layout',phase:'workshop',width,height,header:r.header,stage:r.stage,panel:r.panel});
     const state=M.change(T.reachOrbit(),{type:'capsule-separate'});state.flight.upperStage.auto.mode='manual';await open(base,state);

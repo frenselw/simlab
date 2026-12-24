@@ -3,10 +3,27 @@ import {installLunarControls} from './lunar-controls.js';
 const P=window.RocketParts,M=window.RocketModel,O=window.RocketOrbit,Sky=window.RocketSky;
 const d=Object.fromEntries([...document.querySelectorAll('[id]')].map(e=>[e.id,e])),fmt=(n,digits=1)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits}):'—';
 const sound=new RocketAudio.Sound();
-// Safari browser chrome can reduce the visible area without changing CSS viewport units.
-let viewportWidth,viewportHeight;
-function fitViewport(){const viewport=window.visualViewport,layoutChanged=viewportWidth!==innerWidth||viewportHeight!==innerHeight;if(viewport&&Math.abs(viewport.scale-1)>.01&&!layoutChanged)return;const full=document.fullscreenElement||document.webkitFullscreenElement,height=full?innerHeight:Math.min(innerHeight,viewport?.height||innerHeight);if(Number.isFinite(height)&&height>0){d.app.style.height=height+'px';viewportWidth=innerWidth;viewportHeight=innerHeight;}}
-fitViewport();window.addEventListener('resize',fitViewport);window.addEventListener('orientationchange',()=>requestAnimationFrame(fitViewport));window.visualViewport?.addEventListener('resize',fitViewport);for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(event,fitViewport);
+// Align the fixed workbench with the visible area after browser UI or history changes.
+// At pinch zoom the browser owns panning. Keep the unzoomed layout intact.
+let viewportFrame=0;
+function fitViewport(){
+  viewportFrame=0;
+  const viewport=window.visualViewport;
+  const full=document.fullscreenElement||document.webkitFullscreenElement;
+  if(!full&&viewport&&Math.abs(viewport.scale-1)>.01)return;
+  const top=full?0:Math.max(0,viewport?.offsetTop||0);
+  const height=full?innerHeight:viewport?.height||innerHeight;
+  if(!(height>0))return;
+  if(d.app.style.top!==top+'px')d.app.style.top=top+'px';
+  if(d.app.style.height!==height+'px')d.app.style.height=height+'px';
+}
+function scheduleViewport(){
+  if(!viewportFrame)viewportFrame=requestAnimationFrame(fitViewport);
+}
+fitViewport();
+for(const event of ['resize','orientationchange','pageshow'])window.addEventListener(event,scheduleViewport);
+for(const event of ['resize','scroll'])window.visualViewport?.addEventListener(event,scheduleViewport);
+for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(event,scheduleViewport);
 
 const launchAllowed=()=>Boolean(scene?.flightReady&&!scene.lost&&!renderLost);
 const controller=new RocketRuntime.Controller(render,launchAllowed);
