@@ -342,7 +342,22 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app #padPreview,#app #clearCraft{font-size:14px;min-height:44px}
 #flightControls{margin:0}
 #app #missionOverlay{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:62px 0 58px;z-index:2;background:radial-gradient(ellipse at 60% 40%,#163c51,#041329);color:#fff9e7;gap:5px;text-align:center}
-#missionOverlay canvas{width:min(100%,370px);height:auto;object-fit:contain;min-height:0;flex:0 1 auto}
+#missionOverlay canvas{width:min(100%,760px);height:min(68%,340px);min-height:0;flex:0 1 auto}
+#missionOverlay[data-contact=true] .chart-value{color:#ffb4a3}
+#missionOverlay .chart-value{font-variant-numeric:tabular-nums}
+#orbitLegend .contact .predicted{border-color:#ff6b66}
+#stage .lunar-event{font-weight:600;font-variant-numeric:tabular-nums;color:#92f4dc;border-color:currentColor;background:#08212bef;border-radius:8px;padding:4px 7px}
+#stage .lunar-event::after{content:"";position:absolute;top:-14px;left:calc(50% + var(--label-tick,0px) - 4px);width:6px;height:6px;border:1px solid #102e37;background:currentColor;border-radius:50%}
+#stage .lunar-event[data-above=true]::after{top:calc(100% + 6px)}
+#stage .lunar-event.near-ship{transform:translate(-50%,27px)}
+#stage .lunar-event.near-ship[data-above=true]{transform:translate(-50%,calc(-100% - 27px))}
+#stage .lunar-event.near-ship::after{display:none}
+#stage .lunar-event.near-ship::before{height:10px;top:-11px}
+#stage .lunar-event.near-ship[data-above=true]::before{top:100%}
+#stage #mapContact{color:#ffb5a8;background:#421e29f5}
+#stage #mapContact::after{background:#ff6657;box-shadow:0 0 0 3px #ff725b5c}
+@media(max-height:420px){#missionOverlay .chart-value{font-size:12px}}
+
 #missionOverlay .chart-title{font-weight:bold;font-size:16px}
 #missionOverlay .chart-value{font-size:14px;color:#b0fff0}
 #app #exactDialog{width:min(385px,94vw);max-height:90dvh;overflow:auto;padding:20px;border:1px solid #dbbc80;border-radius:18px;color:var(--ink);background:#fffced}

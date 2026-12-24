@@ -2122,6 +2122,44 @@ async function lunarLanding(base,label){
   assert(shortcut.trusted&&shortcut.hp>80000&&shortcut.ha<120000&&shortcut.fuel===260&&shortcut.choices);
   assert(shortcut.events===0&&shortcut.detached&&!shortcut.lit);
   await shot(label+'-lunar-direct-orbit');
+  // Reproduce the 89 km / 7.8 km coast and cross the limb during a retrograde burn.
+  await call(`const c=app.controller,C=RocketCelestial,L=RocketLunar;
+    // Use a fixed departure epoch regardless of the initial 100× playback duration.
+    c.state.flight=L.openMoonOrbit(c.lunarTable);
+    c.command({type:'moon-takeover'});
+    const s=c.state,f=s.flight,moon=c.lunarTable.body(f.lunar.epoch+f.t,0);
+    const up=C.unit(f.moon.relative),v=f.moon.velocity,side=C.unit(C.add(v,up,-C.dot(v,up)));
+    const r=L.MOON_RADIUS+89000,rp=L.MOON_RADIUS+7800;
+    const vt=Math.sqrt(2*4.902800118e12*rp/(r*(r+rp)));
+    f.eci=[...C.add(moon.slice(0,3),up,r),...C.add(C.add(moon.slice(3),side,vt),up,-.8)];
+    f.axis=C.scale(side,-1);f.bodyRight=up;f.capsule.fuel=256.8;
+    L.advance(s,.001,100,c.lunarTable);
+    c.command({type:'control',key:'angle',value:270});
+    c.command({type:'control',key:'throttle',value:1});
+    app.view('plane',true);c.emit();`);
+  await wait(()=>call(`const e=app.getScene().forecast?.events;
+    return Math.abs(e?.peri?.height-7752)<10&&e.apo&&!e.contact&&
+      !d.getElementById('mapPeri').hidden&&!d.getElementById('mapApo').hidden;`),'lunar altitude markers');
+  await shot(label+'-lunar-apsides');
+  await click('#diagramView',mobile);
+  await wait(()=>call(`return !d.getElementById('missionOverlay').hidden&&d.getElementById('profileValue').textContent.includes('7.8 km');`),'altitude profile');
+  await shot(label+'-lunar-profile');
+  await click('[data-camera-view="plane"]',mobile);
+  await call(`const c=app.controller;
+    c.command({type:'ignite'});RocketLunar.advance(c.state,.14,100,c.lunarTable);c.emit();`);
+  await wait(()=>call(`const s=app.getScene(),p=s.forecast?.events?.peri;
+    return app.controller.state.flight.controls.lit&&p?.height<6000&&p.height>1000&&!!s.lines.predicted;`),'live cutoff prediction during burn');
+  await call(`const c=app.controller;RocketLunar.advance(c.state,.6,100,c.lunarTable);c.emit();`);
+  await wait(()=>call(`const s=app.getScene();return !!s.forecast?.events?.contact&&
+    !d.getElementById('mapContact').hidden&&s.lines.predicted.material.color.getHexString()==='ff6b66';`),'first contact during thrust');
+  await shot(label+'-lunar-contact-prediction');
+  await click('#diagramView',mobile);
+  await call(`app.controller.command({type:'stop'});`);
+  await wait(()=>call(`return d.getElementById('profileValue').textContent.includes('接地')&&
+    app.getScene().forecast.times.length>160;`),'cutoff refinement');
+  await shot(label+'-lunar-contact-profile');
+  await click('[data-camera-view="plane"]',mobile);
+  await call(`const c=app.controller;c.state=structuredClone(window.shortcutOrbit);app.view('orbit',true);c.emit();`);
   if(mobile){
     await viewport(844,390);
     assert(await call(`return !d.getElementById('lunarTakeover').hidden&&app.diagnostics().view==='orbit';`));
@@ -2428,7 +2466,7 @@ async function lunarLanding(base,label){
     return {remaining,after:e.userData.particles,strength:e.userData.strength};`);
   assert(dust.shutdown.remaining>0&&dust.shutdown.after===0&&dust.shutdown.strength===0,JSON.stringify(dust));
   const contacts=[];
-  for(const [speed,tilt,outcome] of [[1,0,'moon-landed'],[4,.03,'moon-hard-landing'],[24,0,'moon-impact']]){
+  for(const [speed,tilt,outcome] of [[1,0,'moon-landed'],[6,.03,'moon-hard-landing'],[24,0,'moon-impact']]){
     const visual=await call(`const c=app.controller,s=app.getScene(),f=window.nearSurface(.85,${speed},${tilt});
       RocketLunar.advance(c.state,1,100,c.lunarTable,c.record);
       c.emit();

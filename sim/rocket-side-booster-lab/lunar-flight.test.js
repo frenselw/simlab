@@ -512,9 +512,9 @@ assert(C.moonTerrain(...landingMap)===0);
 assert(floor<-7&&shoulder-floor>8);
 const seam=[C.moonTerrain(-Math.PI*L.MOON_RADIUS,420000),C.moonTerrain(Math.PI*L.MOON_RADIUS,420000)];
 assert(Math.abs(seam[0]-seam[1])<1e-8);
-const level={vertical:-3,horizontal:2,tilt:10,slope:12};
+const level={vertical:-5,horizontal:5,tilt:10,slope:12};
 assert.equal(L.landingOutcome(level),'moon-landed');
-for(const [key,limit] of Object.entries({vertical:-7,horizontal:4,tilt:20,slope:22})){
+for(const [key,limit] of Object.entries({vertical:-7,horizontal:7,tilt:20,slope:22})){
   assert.equal(L.landingOutcome({...level,[key]:level[key]*1.0001}),'moon-hard-landing');
   assert.equal(L.landingOutcome({...level,[key]:limit}),'moon-hard-landing');
   assert.equal(L.landingOutcome({...level,[key]:limit*1.0001}),'moon-impact');
@@ -566,8 +566,8 @@ for(const [altitude,limit] of [[999,5],[201,5],[200,2],[51,2],[50,1]]){
   assert(actual>.01&&Math.abs(f.lunar.touchdown.tilt-actual)<.001);
 }
 for(const [down,horizontal,outcome] of [
-  [1,0,'moon-landed'],[2.6,1.8,'moon-landed'],[4,0,'moon-hard-landing'],[6,3.6,'moon-hard-landing'],
-  [1,5,'moon-impact'],[12,0,'moon-impact']
+  [1,0,'moon-landed'],[2.6,1.8,'moon-landed'],[4.6,4.8,'moon-landed'],[5.3,0,'moon-hard-landing'],[6,3.6,'moon-hard-landing'],
+  [1,5.3,'moon-hard-landing'],[1,8,'moon-impact'],[12,0,'moon-impact']
 ]){
   const state=approach(down,horizontal),f=state.flight;
   if(down===1&&horizontal===0){
@@ -613,5 +613,37 @@ let impactForecast=L.forecast(craterShip,table),impactPath;
 do{impactPath=impactForecast.next();}while(!impactPath.done);
 assert(impactPath.value.localMoon&&impactPath.value.points.length===2);
 L.advance(craterFlight,10,200,table);
-assert(['moon-hard-landing','moon-impact'].includes(craterShip.lunar.outcome));
+assert.equal(craterShip.lunar.outcome,L.landingOutcome(craterShip.lunar.touchdown));
+assert.equal(impactPath.value.events.contact.t,impactPath.value.times.at(-1));
 assert(Math.abs(impactPath.value.times.at(-1)-craterShip.t)<.01);
+
+// Opposite sides of the limb must stay distinct even at phone resolution.
+for(const hp of [7800,-10500]){
+  const f=L.openMoonOrbit(table),state={phase:'coast',flight:f};
+  assert(L.command(state,{type:'moon-takeover'},table));
+  const moon=table.body(f.lunar.epoch+f.t,0),up=C.unit(f.moon.relative),v=f.moon.velocity;
+  const side=C.unit(C.add(v,up,-C.dot(v,up)));
+  const r=L.MOON_RADIUS+89000,rp=L.MOON_RADIUS+hp;
+  const vt=Math.sqrt(2*4.902800118e12*rp/(r*(r+rp)));
+  f.eci=[...C.add(moon.slice(0,3),up,r),...C.add(C.add(moon.slice(3),side,vt),up,-.8)];
+  L.advance(state,.001,100,table);
+  const original=structuredClone(f);
+  const run=steps=>{let n;do{n=steps.next();}while(!n.done);return n.value;};
+  const precise=run(L.forecast(f,table)),fast=run(L.forecast(f,table,true));
+  assert.deepEqual(f,original);
+  for(const result of [precise,fast]){
+    const {points,times,events:{peri,apo,contact}}=result;
+    assert.equal(points.length,times.length);
+    assert(times.every((t,i)=>!i||t>times[i-1]));
+    if(hp>0){
+      assert(!contact&&Math.abs(peri.height-7752)<5&&Math.abs(apo.height-89015)<5);
+      assert(Math.abs(peri.t-f.t-3361)<2);
+    }else{
+      assert(contact&&!peri&&contact.t===times.at(-1));
+      assert.deepEqual(contact.position,points.at(-1));
+      assert(Math.abs(contact.t-f.t-2650)<2);
+    }
+  }
+  const event=hp>0?'peri':'contact';
+  assert(Math.abs(fast.events[event].t-precise.events[event].t)<.1);
+}

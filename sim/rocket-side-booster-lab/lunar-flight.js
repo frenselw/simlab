@@ -15,7 +15,7 @@
   const LANDER={dry:220,fuel:260,thrust:3000,isp:300};
   const LANDER_RCS={thrust:320,isp:240};
   const LANDING_LIMITS=Object.freeze({
-    vertical:[3,7],horizontal:[2,4],tilt:[10,20],slope:[12,22]
+    vertical:[5,7],horizontal:[5,7],tilt:[10,20],slope:[12,22]
   });
   const approachHeight=1000;
   function landingGrade(surface,key){
@@ -1100,30 +1100,52 @@
     return f.capsule.detached&&f.orbit.height>=20000000&&f.moon.height>ENCOUNTER_WARP_HEIGHT
       ?FAST_WARP:1000;
   }
-  function* forecast(f,table){
-    if(f.lunar.landingMission&&f.moon.bound&&f.moon.height<MOON_MAP_HEIGHT&&f.moon.ha<500000){
-      const points=[],times=[];
-      let t=f.t,q=f.eci;
-      const end=Math.min(t+1.02*f.moon.period,flightLimit(f));
-      const drift=(time,state)=>[...state.slice(3),...C.gravity(table,epoch(f)+time,state.slice(0,3))];
-      const hits=(time,state)=>lunarDistance(table,f,time,state).height<=C.MOON_RELIEF_LIMIT+FOOT_SPREAD*2+FOOT_HEIGHT&&
-        moonSurface(f,moonMotion(table,f,time,state)).clearance<=0;
-      for(let index=0;t<end;index++){
-        const point=moonRelative(table,f,t,q).slice(0,3);
-        if(hits(t,q))break;
-        points.push(point);times.push(t);
-        const dt=Math.min(10,end-t);
-        const at=h=>C.rk4(drift,t,q,h),next=at(dt);
-        if(hits(t+dt,next)){
-          const hit=firstCrossing(dt,h=>hits(t+h,at(h)),22);
-          points.push(moonRelative(table,f,t+hit,at(hit)).slice(0,3));times.push(t+hit);
-          break;
-        }
-        q=next;t+=dt;
-        if(index%48===47)yield;
+  const localForecast=f=>f.lunar.landingMission&&f.moon.height<MOON_MAP_HEIGHT&&
+    (landingApproach(f.lunar)||f.moon.bound&&f.moon.ha<500000);
+  // Snapshot a single cutoff state before yielding. A running burn changes the
+  // live craft between slices, including the attitude of its landing feet.
+  function* lunarCoast(f,table,rapid){
+    const points=[],times=[],events={},clearances=[];
+    let t=f.t,q=f.eci,sample=lunarDistance(table,f,t,q);
+    const end=Math.min(t+Math.min(f.moon.period?1.02*f.moon.period:10800,10800),flightLimit(f));
+    const drift=(time,state)=>[...state.slice(3),...C.gravity(table,epoch(f)+time,state.slice(0,3))];
+    const terrain=C.MOON_RELIEF_LIMIT+FOOT_SPREAD*2+FOOT_HEIGHT;
+    const clearance=(time,state)=>moonSurface(f,moonMotion(table,f,time,state)).clearance;
+    const hits=(time,state)=>lunarDistance(table,f,time,state).height<=terrain&&clearance(time,state)<=0;
+    const relative=(time,state)=>moonRelative(table,f,time,state).slice(0,3);
+    points.push(relative(t,q));times.push(t);clearances.push(f.moon.surface?.height??sample.height);
+    for(let index=0;t<end&&index<2400;index++){
+      // Shorten steps during a low pass, including a shallow grazing trajectory.
+      const coarse=rapid?32:10;
+      const lowStep=sample.height<terrain?Math.max(.05,Math.min(2,60/Math.max(1,sample.speed))):
+        sample.height<500?3:sample.height<3000?8:coarse;
+      const dt=Math.min(end-t,lowStep);
+      const at=h=>C.rk4(drift,t,q,h),next=at(dt);
+      const after=lunarDistance(table,f,t+dt,next);
+      let duration=dt;
+      if(sample.rate<0&&after.rate>=0||sample.rate>0&&after.rate<=0){
+        const key=sample.rate<0?'peri':'apo';
+        const h=firstCrossing(dt,x=>lunarDistance(table,f,t+x,at(x)).rate*sample.rate<=0,12);
+        const position=relative(t+h,at(h));
+        if(key==='peri'&&norm(position)-C.MOON_RADIUS<=terrain&&hits(t+h,at(h)))duration=h;
+        else events[key]??={t:t+h,position,height:norm(position)-C.MOON_RADIUS};
       }
-      return {points,times,localMoon:true};
+      if(duration<dt||after.height<=terrain&&hits(t+dt,next)){
+        const h=firstCrossing(duration,x=>hits(t+x,at(x)),22);
+        const position=relative(t+h,at(h));
+        events.contact={t:t+h,position,height:0};
+        points.push(position);times.push(t+h);clearances.push(0);
+        break;
+      }
+      q=next;t+=dt;sample=after;
+      points.push(relative(t,q));times.push(t);
+      clearances.push(sample.height<1500?clearance(t,q):sample.height);
+      if(index%24===23)yield;
     }
+    return {points,times,localMoon:true,events,clearances};
+  }
+  function* forecast(f,table,rapid=false){
+    if(localForecast(f))return yield* lunarCoast({...f},table,rapid);
     const start=f.t,l=f.lunar,end=Math.min(start+(l.groundReturn?14*C.DAY:FORECAST_SPAN),flightLimit(f)),position=q=>q.slice(0,3);
     const derivative=(t,q)=>[...q.slice(3),...C.gravity(table,epoch(f)+t,position(q))];
     let t=start,q=f.eci.slice(),moon=lunarDistance(table,f,t,q),closest=null,entry=null;
@@ -1187,5 +1209,5 @@
     return [up,right,depth];
   });}
   const flightUtc=f=>C.utc(epoch(f)+f.t);
-  return Object.freeze({LAUNCH,FAST_WARP,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,trajectory,forecast,moonForecast});
+  return Object.freeze({LAUNCH,FAST_WARP,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,trajectory,forecast,localForecast,moonForecast});
 });

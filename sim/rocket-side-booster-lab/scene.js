@@ -595,16 +595,32 @@ export class RocketScene{
       this.rocket.visible=!['destroyed','impact'].includes(f.status);
     }
   }
+  setPrediction(predicted,forecast){
+    this.line('predicted',predicted,forecast?.events?.contact?'#ff6b66':'#79ead4',true);
+    this.forecastPoint=0;
+    this.forecast=forecast;
+  }
+  lunarMarkers(){
+    const line=this.lines.predicted,events=this.forecast?.events;
+    if(!this.moonMap||!isOrbitView(this.view)||!line||!events||this.lost)return {};
+    const result={},ship=this.project(this.rocket.position);
+    for(const [key,event] of Object.entries(events)){
+      const [p]=RocketLunar.trajectory(this.data.flight,[event.position]);
+      const point=worldVector(p).multiplyScalar(3/P.R).add(line.position);
+      const marker=this.project(point);
+      const nearShip=Math.hypot(marker.x-ship.x,marker.y-ship.y)<24;
+      result[key]={...event,...marker,nearShip};
+    }
+    return result;
+  }
   setPaths(actual,predicted,planned,lunar,forecast,localMoon){
     this.line('actual',lunar&&actual.length?[...actual,actual.at(-1)]:actual,'#ee9674');
     if(!lunar||!forecast||this.forecast!==forecast){
-      this.line('predicted',predicted,'#b0e3d4',true);
-      this.forecastPoint=0;
+      this.setPrediction(predicted,forecast);
     }
     this.line('planned',planned,'#f6ca74',true);
     if(lunar&&this.lines.actual)this.lines.actual.frustumCulled=false;
     this.actualLocalMoon=localMoon;
-    this.forecast=forecast;
   }
   updateLunarPaths(f){
     const current=this.rocket.position,actual=this.lines.actual;

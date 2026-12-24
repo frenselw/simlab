@@ -237,53 +237,105 @@ export function installFlightDeck(d,api){
       if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);
     }
     const name=diagram?d.diagramView.textContent:api.view()==='plane'?plane.textContent:api.view()==='orbit'?globe.textContent:d.cameraFollowLabel.textContent;
-    set(d.viewName,name);
+    set(d.viewName,diagram?'高度圖':name);
     d.viewButton.setAttribute('aria-label','鏡頭 · '+name);
     plane.setAttribute('aria-label',plane.textContent);
     globe.setAttribute('aria-label',globe.textContent);
   }
   const projected=new WeakMap();
+  new ResizeObserver(()=>{
+    if(diagram&&controller.state?.flight)paint(controller.state.flight);
+  }).observe(d.profileChart);
+  const duration=seconds=>{
+    const t=Math.max(0,Math.ceil(seconds));
+    return (t>=60?Math.floor(t/60)+'分':'')+t%60+'秒';
+  };
   function paint(f){
-    if(overlay.hidden){
-      overlay.innerHTML='<div class="chart-title"></div><canvas width="640" height="560"></canvas><div class="chart-value"></div>';
-      overlay.hidden=false;d.stage.classList.add('diagram-open');
+    overlay.hidden=false;d.stage.classList.add('diagram-open');
+    const forecast=api.forecast(f);
+    if(forecast&&!projected.has(forecast))projected.set(forecast,RocketLunar.moonForecast(f,controller.lunarTable,forecast));
+    const prediction=projected.get(forecast);
+    const contact=prediction?.events?.contact;
+    const peri=prediction?.events?.peri??forecast?.closest;
+    const canvas=d.profileChart,c=canvas.getContext('2d');
+    const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
+    if(!w||!h)return;
+    if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
+      canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
     }
-    const c=overlay.querySelector('canvas').getContext('2d');
-    c.setTransform(2,0,0,2,0,0);c.clearRect(0,0,320,280);
-    c.textAlign='center';c.font='bold 16px system-ui';
-    const title=overlay.querySelector('.chart-title'),readout=overlay.querySelector('.chart-value');
-    if(diagram==='moon'){
-      const point=f.moon.relative;
-      const pos=f.moon.height+RocketLunar.MOON_RADIUS;
-      const scale=105/Math.max(pos,RocketLunar.MOON_RADIUS);
-      const r=RocketLunar.MOON_RADIUS*scale;
-      const gradient=c.createRadialGradient(160-r*.27,140-r*.3,0,160,140,r);
-      gradient.addColorStop(0,'#fff5df');gradient.addColorStop(1,'#67798d');
-      c.fillStyle=gradient;c.beginPath();c.arc(160,140,r,0,2*Math.PI);c.fill();
-      // Project the actual Moon-relative samples onto the current orbital plane.
-      const dot=(a,b)=>a.reduce((v,n,i)=>v+n*b[i],0);
-      const norm=a=>a.map(n=>n/(Math.hypot(...a)||1));
-      const up=norm(point),v=f.moon.velocity;
-      const side=norm(v.map((n,i)=>n-dot(v,up)*up[i]));
-      const path=(points,color,dash)=>{
-        c.beginPath();c.strokeStyle=color;c.setLineDash(dash);c.lineWidth=2.5;
-        for(const p of points)c.lineTo(160+dot(p,side)*scale,140-dot(p,up)*scale);
-        c.stroke();c.setLineDash([]);
-      };
-      path([...(f.lunar.moonTrail?.points||f.lunar.flybyTrail||[]),point],'#ffd078',[]);
-      const forecast=api.forecast(f);
-      if(forecast&&!projected.has(forecast))projected.set(forecast,RocketLunar.moonForecast(f,controller.lunarTable,forecast));
-      const prediction=projected.get(forecast);
-      const future=prediction?.points.filter((_,i)=>prediction.times[i]>f.t)||[];
-      if(future.length)path([point,...future],'#7ee2cf',[5,5]);
-      c.fillStyle='#ffca64';c.beginPath();c.arc(160,35,4,0,Math.PI*2);c.fill();
-      c.fillStyle='#fff';c.fillText('飛船',160,21);c.fillText('月球',160,Math.max(172,153+r));
-      set(title,'月心視圖 · '+(f.lunar.landingMission?'登月任務':'飛掠月球，未入軌'));
-      c.font='13px system-ui';c.fillStyle='#ffd078';
-      c.fillText('實線 已飛過',69,271);
-      if(future.length){c.fillStyle='#7ee2cf';c.fillText('虛線 預測',251,271)}
-      set(readout,'距月面 '+fmt(f.moon.height/1000,2)+' km · 相對月球 '+fmt(f.moon.speed/1000,2)+' km/s');
+    c.setTransform(dpr,0,0,dpr,0,0);
+    c.clearRect(0,0,w,h);
+    overlay.dataset.contact=String(!!contact);
+    set(d.profileTitle,f.controls.lit?'現在關機後的高度':'月面高度預測');
+    const end=prediction?.times.at(-1),span=end-f.t;
+    if(!(span>0)){
+      set(d.profileValue,f.lunar.handoff==='auto'?'自動引導中，接管後可預測關機路徑':
+        f.controls.lit?'關機後可預測滑行路徑':'正在計算滑行路徑…');
+      return;
     }
+    // Keep zero visible. For the final approach use foot clearance and the
+    // terrain crossing, rather than treating the Moon's mean radius as ground.
+    const altitude=f.moon.surface?.height??f.moon.height;
+    const path=[[0,altitude]];
+    let max=altitude;
+    for(let i=0;i<prediction.times.length;i++){
+      const t=prediction.times[i]-f.t;
+      if(t<=0)continue;
+      const radius=Math.hypot(...prediction.points[i])-RocketLunar.MOON_RADIUS;
+      const height=Math.max(0,prediction.clearances?.[i]??radius);
+      path.push([t,height]);max=Math.max(max,height);
+    }
+    const metres=max<1500,unit=metres?'m':'km',factor=metres?1:1000;
+    const distance=v=>fmt(v/factor,v/factor>=100?0:1)+' '+unit;
+    const near=peri&&peri.t>f.t&&peri.t<=end;
+    set(d.profileValue,contact?'預計 '+duration(span)+' 後接地':near?
+      '近月點 '+distance(peri.height)+' · '+duration(peri.t-f.t)+' 後':'預測範圍內未接地');
+    const left=56,right=w-35,top=18,bottom=h-24;
+    if(bottom-top<18)return;
+    const ticks=h<140?1:4;
+    const target=Math.max(1,max*1.08);
+    const step=10**Math.floor(Math.log10(target));
+    const ceiling=Math.ceil(target/step)*step;
+    const x=t=>left+(right-left)*t/span,y=v=>bottom-v/ceiling*(bottom-top);
+    const color=contact?'#ff9682':'#80edcf';
+    c.font='12px system-ui';c.textBaseline='middle';
+    for(let i=0;i<=ticks;i++){
+      const v=ceiling*i/ticks;
+      c.fillStyle='#cde0e7';c.textAlign='right';
+      c.fillText(i?distance(v):'月面',left-7,y(v),left-10);
+      c.strokeStyle=i?'#b9e4e42b':'#ccb184';c.beginPath();c.moveTo(left,y(v));c.lineTo(right,y(v));c.stroke();
+    }
+    c.textAlign='center';
+    const count=w<470?2:4;
+    const peTime=near?peri.t-f.t:0;
+    const peTick=Math.round(peTime/span*count);
+    const markTime=near&&peTick>0&&peTick<count&&Math.abs(peTime/span*count-peTick)<.3;
+    for(let i=0;i<=count;i++){
+      const pe=markTime&&i===peTick,t=pe?peTime:span*i/count;
+      c.fillStyle=pe?color:'#cde0e7';
+      c.fillText(i?(span>=600?Math.round(t/60)+'分':duration(t)):'現在',x(t),bottom+14,68);
+    }
+    if(markTime){
+      c.strokeStyle=color+'80';c.beginPath();c.moveTo(x(peTime),y(peri.height));c.lineTo(x(peTime),bottom);c.stroke();
+    }
+    const fill=c.createLinearGradient(0,top,0,bottom);
+    fill.addColorStop(0,color+'42');fill.addColorStop(1,color+'06');
+    c.beginPath();
+    for(const [t,v] of path)c.lineTo(x(t),y(v));
+    c.strokeStyle=color;c.lineWidth=2.3;c.setLineDash([6,4]);c.stroke();c.setLineDash([]);c.lineWidth=1;
+    c.lineTo(right,bottom);c.lineTo(left,bottom);c.closePath();c.fillStyle=fill;c.fill();
+    function mark(t,v,label,ink){
+      c.beginPath();c.arc(x(t),y(v),4,0,2*Math.PI);c.fillStyle=ink;c.fill();
+      c.textAlign=t===0?'left':t===span?'right':'center';
+      if(h>=145){
+        const textY=y(v)+(y(v)<top+26?20:-19);
+        c.strokeStyle='#0c2435';c.lineWidth=4;c.lineJoin='round';
+        c.strokeText(label,x(t),textY);c.fillText(label,x(t),textY);c.lineWidth=1;
+      }
+    }
+    mark(0,altitude,'飛船 '+distance(altitude),'#ffda8b');
+    if(contact)mark(span,0,'接地',color);
+    else if(near&&peri.t-f.t>.25*span&&peri.t-f.t<.86*span)mark(peri.t-f.t, peri.height,'Pe '+distance(peri.height),color);
   }
 
   let repeat=null,skipClick=null;

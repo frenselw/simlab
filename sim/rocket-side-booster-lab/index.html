@@ -41,6 +41,9 @@
       <div id="cameraSurface" class="camera-surface" tabindex="0" role="application" aria-label="拖動轉動視角。近景保持地平線水平，點按回正可還原視角。跟隨時以飛船為中心，雙指扭動轉向、張合縮放，放開一指可接續拖動；滑鼠可雙擊並在第二下按住拖動。全景及軌道可雙指平移、捏合縮放；滑鼠雙擊空白切換拖曳平移，按住 Shift 也可平移。按 Home 回正，加減鍵縮放；左右把手可捲頁"></div><div class="scroll-strip left" role="group" aria-label="左側捲頁把手：上下滑動可捲動頁面" title="上下滑動可捲動頁面"><span><svg viewBox="0 0 16 40" aria-hidden="true"><path d="m4 9 4-4 4 4M5 18h6M5 22h6m-7 9 4 4 4-4"/></svg></span></div><div class="scroll-strip right" role="group" aria-label="右側捲頁把手：上下滑動可捲動頁面" title="上下滑動可捲動頁面"><span><svg viewBox="0 0 16 40" aria-hidden="true"><path d="m4 9 4-4 4 4M5 18h6M5 22h6m-7 9 4 4 4-4"/></svg></span></div>
       <span id="cameraHint" class="camera-hint" aria-hidden="true"></span><div id="touchPreview" class="touch-preview" hidden><canvas id="previewCanvas" width="180" height="120"></canvas><span id="previewLabel">接點預覽</span></div>
       <div id="orbitLegend" class="orbit-legend" hidden><span><i class="line actual"></i>實際路徑</span><span><i class="line predicted"></i>關機後路徑</span><span id="otherOrbitLegend" hidden><i class="line planned"></i>二級軌道</span></div>
+      <span id="mapPeri" class="map-label lunar-event" hidden></span>
+      <span id="mapApo" class="map-label lunar-event" hidden></span>
+      <span id="mapContact" class="map-label lunar-event" hidden></span>
       <span id="mapMoon" class="map-label" hidden>月球目前位置</span><span id="mapEncounter" class="map-label encounter" hidden>預計飛掠點</span>
 
     <div id="pitchPreview" hidden aria-hidden="true">
@@ -56,13 +59,17 @@
         <button type="button" data-watch="lower">一級</button>
         <button type="button" data-watch="upper">二級</button>
         <button type="button" data-watch="main">太空艙</button>
-      </div><div id="missionOverlay" hidden></div><div class="stage-footer" id="viewChoices"><div class="camera-controls" role="group" aria-label="鏡頭控制"><button type="button" data-camera-view="factory" aria-label="組裝近景" aria-pressed="false">近景</button><button id="autoView" hidden type="button">自動</button><div id="cameraFollowControl"><button type="button" id="cameraFollow" data-camera-view="follow" aria-pressed="false"><span id="cameraFollowLabel">跟隨</span><span id="cameraLockCaret" aria-hidden="true" hidden> ▾</span></button>
+      </div><div id="missionOverlay" hidden>
+        <div class="chart-title" id="profileTitle"></div>
+        <canvas id="profileChart" role="img" aria-label="相對月面的預測高度隨時間變化"></canvas>
+        <div class="chart-value" id="profileValue"></div>
+      </div><div class="stage-footer" id="viewChoices"><div class="camera-controls" role="group" aria-label="鏡頭控制"><button type="button" data-camera-view="factory" aria-label="組裝近景" aria-pressed="false">近景</button><button id="autoView" hidden type="button">自動</button><div id="cameraFollowControl"><button type="button" id="cameraFollow" data-camera-view="follow" aria-pressed="false"><span id="cameraFollowLabel">跟隨</span><span id="cameraLockCaret" aria-hidden="true" hidden> ▾</span></button>
       <div id="cameraLockMenu" class="time-warp-menu camera-lock-menu" role="group" aria-label="鎖定天體" hidden>
         <button type="button" data-camera-lock="sun" aria-pressed="false">太陽</button>
         <button type="button" data-camera-lock="moon" aria-pressed="false">月球</button>
         <button type="button" data-camera-lock="earth" aria-pressed="false">地球</button>
         <button type="button" data-camera-lock="" aria-pressed="true">解除鎖定</button>
-      </div></div><button type="button" data-camera-view="orbit" title="地球全景：雙指平移與縮放；滑鼠雙擊空白切換拖曳平移" aria-label="地球全景：雙指平移與縮放；滑鼠雙擊空白切換拖曳平移" aria-pressed="false">全景</button><button type="button" data-camera-view="plane" title="軌道正視：雙指平移與縮放；滑鼠雙擊空白切換拖曳平移" aria-label="軌道正視：雙指平移與縮放；滑鼠雙擊空白切換拖曳平移" aria-pressed="false">軌道</button><button id="diagramView" hidden type="button">月心圖</button></div><div id="directionLegend" class="direction-legend" hidden><span class="velocity-key"><span class="math"><i>v</i></span> 速度</span><span class="thrust-key"><span class="math"><i>F</i></span> 推力</span></div><span id="scaleNote" class="scale-note">3D 裝配間</span></div></section></div>
+      </div></div><button type="button" data-camera-view="orbit" title="地球全景：雙指平移與縮放；滑鼠雙擊空白切換拖曳平移" aria-label="地球全景：雙指平移與縮放；滑鼠雙擊空白切換拖曳平移" aria-pressed="false">全景</button><button type="button" data-camera-view="plane" title="軌道正視：雙指平移與縮放；滑鼠雙擊空白切換拖曳平移" aria-label="軌道正視：雙指平移與縮放；滑鼠雙擊空白切換拖曳平移" aria-pressed="false">軌道</button><button id="diagramView" hidden type="button">高度剖面圖</button></div><div id="directionLegend" class="direction-legend" hidden><span class="velocity-key"><span class="math"><i>v</i></span> 速度</span><span class="thrust-key"><span class="math"><i>F</i></span> 推力</span></div><span id="scaleNote" class="scale-note">3D 裝配間</span></div></section></div>
     <div class="controls-pane" id="controlsPane">
 
     <div id="flightReadoutBar" class="mission-readouts" hidden><div class="deck-readouts"><div class="orbit-strip" aria-label="關機後的預測軌道"><span><span id="periapsisLabel">近地點</span> <b id="periapsisValue">—</b></span><span><span id="apoapsisLabel">遠地點</span> <b id="apoapsisValue">—</b></span></div><div class="flight-clock" aria-label="飛行經過時間" title="點火後經過的模擬時間"><span aria-hidden="true">T+</span><output id="timeValue">0.0 s</output></div></div></div>

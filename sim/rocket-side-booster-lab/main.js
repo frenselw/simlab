@@ -178,33 +178,49 @@ function directReturnCamera(f){
 const forecastFuel=f=>f.capsule.detached?f.capsule.fuel:f.fuel[f.active];
 function canForecast(f){
   const l=f?.lunar;
-  if(!l||f.controls.lit||P.burning(f)||l.entry||l.outcome||f.orbit.height<120000)return false;
+  if(!l||P.burning(f)||l.entry||l.outcome||f.orbit.height<120000)return false;
+  if(f.controls.lit&&!(l.handoff==='manual'&&RocketLunar.localForecast(f)))return false;
   return l.landingMission?l.handoff!=='auto'&&(f.capsule.detached||f.t>=l.transferCutoff):
     !RocketLunar.guidanceLocked(f);
 }
-function currentForecast(f){
-  if(canForecast(f)&&forecastJob?.flight===f&&forecastJob.active===f.active&&
-    forecastJob.detached===f.capsule.detached&&forecastJob.fuel===forecastFuel(f)){
-    const result=forecastJob.result;
-    if(result?.times.at(-1)>f.t)return result;
-  }
-  return null;
+function matchesForecast(f,job){
+  return job?.flight===f&&job.active===f.active&&job.detached===f.capsule.detached&&
+    job.local===RocketLunar.localForecast(f)&&(job.local||job.fuel===forecastFuel(f));
 }
-function updateForecast(){
-  const f=controller.state?.flight,active=canForecast(f);
-  if(!active||forecastJob?.flight!==f||forecastJob.active!==f.active||
-    forecastJob.detached!==f.capsule.detached||forecastJob.fuel!==forecastFuel(f))forecastJob=null;
-  if(!active)return;
-  if(!forecastJob||!forecastJob.steps&&f.t-forecastJob.t>=(f.lunar.landingMission?300:21600)){
-    forecastJob={flight:f,t:f.t,active:f.active,detached:f.capsule.detached,fuel:forecastFuel(f),
-      steps:RocketLunar.forecast(f,controller.lunarTable),result:currentForecast(f)};
+function currentForecast(f){
+  if(!canForecast(f)||!matchesForecast(f,forecastJob))return null;
+  const result=forecastJob.result;
+  return result?.times.at(-1)>f.t?result:null;
+}
+function updateForecast(frameInterval){
+  const f=controller.state?.flight;
+  if(!canForecast(f)){forecastJob=null;return false;}
+  if(!matchesForecast(f,forecastJob))forecastJob=null;
+  const local=RocketLunar.localForecast(f),fuel=forecastFuel(f),now=performance.now();
+  const rapid=local&&(f.controls.lit||f.lunar.braking);
+  const job=forecastJob;
+  // Retain the last complete curve while a fresh cutoff prediction is sliced
+  // across frames. A short burn entirely between frames still changes fuel.
+  const changed=job&&local&&(job.rapid!==rapid||job.fuel!==fuel);
+  const expired=job&&!job.steps&&(f.t-job.t>=(local?60:f.lunar.landingMission?300:21600)||
+    local&&(job.result?.times.at(-1)<=f.t||Object.values(job.result?.events||{}).some(event=>event.t<=f.t)));
+  if(!job||changed&&(!rapid||!job.steps&&now-job.started>=100)||expired){
+    forecastJob={flight:f,t:f.t,active:f.active,detached:f.capsule.detached,fuel,rapid,local,started:now,
+      steps:RocketLunar.forecast(f,controller.lunarTable,rapid),result:currentForecast(f)};
   }
-  if(!forecastJob.steps)return;
-  const deadline=performance.now()+3;
+  if(!forecastJob.steps)return false;
+  // On a slow renderer a second slice could leave a whole frame of lag.
+  // Keep the usual 3 ms on fast devices and allow up to 10 ms during burns.
+  const budget=rapid?Math.min(10,Math.max(3,frameInterval*.15)):3;
+  const deadline=performance.now()+budget;
   do{
     const next=forecastJob.steps.next();
-    if(next.done){forecastJob.result=next.value;forecastJob.steps=null;lastPaths=-Infinity;render();break;}
+    if(next.done){
+      forecastJob.result=next.value;forecastJob.steps=null;
+      return true;
+    }
   }while(performance.now()<deadline);
+  return false;
 }
 function resetView(){
   if(!scene||renderLost)return;
@@ -226,6 +242,27 @@ function updateNavigationMarkers(){
   d.resetView.hidden=!adjusted||renderLost||!controller.state?.flight;
   const markers=!renderLost&&scene?scene.mapMarkers():[];
   const place=(element,point)=>{element.style.left=point.x+'px';element.style.top=point.y+'px';};
+  const events=!renderLost&&scene&&d.missionOverlay.hidden?scene.lunarMarkers():{};
+  let previous;
+  for(const [key,label] of [['contact',d.mapContact],['peri',d.mapPeri],['apo',d.mapApo]]){
+    const point=events[key],contact=key==='contact';
+    label.hidden=!point?.visible;
+    if(label.hidden)continue;
+    const seconds=Math.max(0,Math.ceil(point.t-controller.state.flight.t));
+    const value=contact?'預計接地 '+Math.floor(seconds/60)+'分'+seconds%60+'秒':
+      (key==='peri'?'Pe ':'Ap ')+fmt(point.height/1000,1)+' km';
+    if(label.textContent!==value)label.textContent=value;
+    const edge=contact?76:52,width=d.stage.clientWidth,height=d.stage.clientHeight;
+    const x=Math.max(edge,Math.min(width-edge,point.x));
+    const above=point.y>height*.5;
+    const y=point.y+(above?-1:1)*(point.nearShip?40:22);
+    label.classList.toggle('near-ship',point.nearShip);
+    if(previous&&Math.abs(x-previous.x)<112&&Math.abs(y-previous.y)<28){label.hidden=true;continue;}
+    previous={x,y};
+    label.dataset.above=String(above);
+    label.style.setProperty('--label-tick',point.x-x+'px');
+    place(label,{x,y:point.y});
+  }
   for(const [i,label] of [d.mapMoon,d.mapEncounter].entries()){
     const point=markers[i];
     label.hidden=!point?.visible||i===0&&scene?.moonMap;
@@ -554,7 +591,10 @@ function renderScene(){
   const flushTrail=lunarTrail&&!controller.running&&lunarTrail.length!==lastLunarTrailSize;
   const forecast=watching?null:currentForecast(f);
   if(scene){
-    if(!watching&&(flushTrail||Boolean(scene.actualLocalMoon)!==localMoon||scene.forecast!==forecast||performance.now()-lastPaths>900)){
+    const redrawTrack=flushTrail||Boolean(scene.actualLocalMoon)!==localMoon||performance.now()-lastPaths>900;
+    if(!watching&&!redrawTrack&&forecast?.localMoon&&scene.forecast!==forecast){
+      scene.setPrediction(RocketLunar.trajectory(f,forecast.points),forecast);
+    }else if(!watching&&(redrawTrack||scene.forecast!==forecast)){
       let prediction=[];
       if(f&&!f.lunar){
         if(O.elements(f.state).height>=120000)prediction=O.path(f.state);
@@ -568,7 +608,12 @@ function renderScene(){
     scene.setData({craft:workshop?s.craft:f?.craft||s?.craft||P.emptyCraft(s?.variant||0),flight:f,other,watching,workshop,mission:s?.flight,skyStart,skyData,running:controller.running,live:controller.editable});positionTargets(workshop);
   }
   d.otherOrbitLegend.hidden=!space||!displayMission()||Boolean(f?.lunar);
-  d.orbitLegend.querySelector(".predicted").parentElement.hidden=Boolean(f?.lunar&&!forecast);d.otherOrbitLegend.lastChild.textContent=f?.capsule?.detached?'二級軌道':'太空艙軌道';
+  const legend=d.orbitLegend.querySelector(".predicted").parentElement;
+  legend.hidden=Boolean(f?.lunar&&!forecast);
+  legend.classList.toggle('contact',!!forecast?.events?.contact);
+  const meaning=forecast?.events?.contact?'關機將接地':forecast?.localMoon?'即時關機預測':'關機後路徑';
+  if(legend.lastChild.textContent!==meaning)legend.lastChild.textContent=meaning;
+  d.otherOrbitLegend.lastChild.textContent=f?.capsule?.detached?'二級軌道':'太空艙軌道';
   syncStageViews(s.flight);
   syncSound();
   if(watching)return;
@@ -886,8 +931,8 @@ function animate(now){const drawn=scene?.renderCount,interval=lastFrame?now-last
   if(!document.hidden&&!renderLost&&scene?.view==='factory'&&scene.hangar.rig.advance(now))scene.cameraDirty=true;
   scene?.advanceCameraReturn(now);
   const effectsDirty=scene?.animateEffects(now,false);
+  if(!document.hidden&&!renderLost&&updateForecast(interval))hudDue=true;
   if(hudDue)render();
-  if(!document.hidden&&!renderLost)updateForecast();
   if(scene&&(scene.cameraDirty||scene.renderCount===drawn&&(controller.running||effectsDirty)))scene.draw();
   if(controller.running)scene?.observeFrame(interval,now);else scene?.resetFrameSample();
   if(scene?.renderCount!==markerFrame||renderLost){markerFrame=scene?.renderCount;updateNavigationMarkers();}
