@@ -70,6 +70,16 @@ export function createHangar(){
     positions=[];colors=[];indices=[];
     return mesh;
   }
+  // Keep the architecture batched. Only the structures inside the camera
+  // orbit need separate bounds and a translucent version of the bay paint.
+  const blockers=[],ghost=mat.clone();
+  ghost.onBeforeCompile=mat.onBeforeCompile;
+  ghost.transparent=true;ghost.opacity=.16;
+  function obstacle(mesh){
+    mesh.geometry.computeBoundingBox();
+    blockers.push(mesh);
+    return mesh;
+  }
   // Four continuous walls, glazed control galleries and suspended service rails.
   box('#779dab',0,-.92,0,60,.24,60);
   box(ink,0,40,0,60,.5,60);
@@ -117,13 +127,19 @@ export function createHangar(){
         bar(trim,x,y+7,x,y+8,-23,.4);
       }
     }
-    for(const sign of [-1,1]){
-      const x=sign*12;
+    for(const x of [-12,12]){
       box(dark,x,-.765,0,.45,.025,42);
       box(sun,x+.38,-.76,0,.08,.025,42);
+    }
+  }
+  batch(hall);
+  for(let wall=0;wall<4;wall++){
+    side=wall*Math.PI/2;
+    for(const sign of [-1,1]){
       box(ink,sign*14,9,-14,1.2,20,1.2);
       box(steel,sign*14,9,-13.35,.7,20,.15);
       bar(steel,sign*14,9,sign*10,13,-14,.6,.7);
+      obstacle(batch(hall));
       for(let k=0;k<3;k++){
         const u=sign*(8.2+k*2.15);
         box(k===1?teal:trim,u,.28,-11,2,2,2);
@@ -131,11 +147,12 @@ export function createHangar(){
         box(white,u,.76,-9.98,.74,.26,.04);
         box(k===1?sun:dark,u,.28,-9.98,.18,1.5,.04);
       }
+      obstacle(batch(hall));
     }
   }
   side=0;
   // Amber bridge crane, travelling hoist and reeved hook.
-  for(const x of [-14,14])box(ink,x,14,0,2,1.1,52);
+  for(const x of [-14,14]){box(ink,x,14,0,2,1.1,52);obstacle(batch(hall));}
   for(const z of [-10]){
     box(gold,0,13,z,29,1.48,1.54);
     for(const h of [12.21,13.78])box(sun,0,h,z,29,.16,1.7);
@@ -150,14 +167,16 @@ export function createHangar(){
     bar(dark,6,8.36,6.4,8.16,z,.16);
     bar(dark,6.4,8.16,6.62,8.54,z,.16);
   }
+  obstacle(batch(hall));
   // Bay doors, recessed maintenance lamps, observation booth.
   box(ink,0,6,-20,13.8,14,.72);
-  hall.add(paintedDoors());
+  hall.add(obstacle(paintedDoors()));
   for(const x of [-6.52,6.52]){
     box(trim,x,5.9,-19.36,.55,13,.52);
     box(lamp,x,6.8,-19,.18,9.2,.19);
     box(gold,x,1.2,-19.16,.89,3.7,.74);
   }
+  obstacle(batch(hall));
   for(const x of [-10.2,10.2]){
     box(white,x,3.55,-16,5.4,2.84,3.4);
     box(ink,x,3.87,-14.21,5.18,1.58,.3);
@@ -165,6 +184,7 @@ export function createHangar(){
     box(teal,x,2.48,-14.2,5.5,.38,.38);
     box(dark,x,5.1,-16,5.85,.28,3.8);
     for(const dx of [-2,2])box(ink,x+dx,.6,-16,.44,3.1,.44);
+    obstacle(batch(hall));
   }
   // Trailing planters below the observation windows. Flat facets pick out
   // warm edges without loading any foliage textures.
@@ -182,6 +202,7 @@ export function createHangar(){
       for(let i=0;i<3;i++)for(let j=0;j<4-i;j++)
         shape(leaf,j%2?'#7da748':'#abc749',x+w*(.42-.29*i)+.11*Math.sin(j*4),y-j*.3,z+.71,.23,.36,.16,j*.6);
     }
+    obstacle(batch(hall));
   }
   leaf.dispose();
   // A translucent wash at the window plane keeps the rocket itself crisp.
@@ -210,7 +231,6 @@ export function createHangar(){
   glint.material.map.colorSpace=THREE.SRGBColorSpace;
   glint.position.set(0,8.2,-8.9);
   hall.add(glint);
-  batch(hall);
   const canvas=document.createElement('canvas');
   canvas.width=512;canvas.height=256;
   const ctx=canvas.getContext('2d');
@@ -221,7 +241,7 @@ export function createHangar(){
   ctx.fillStyle='#86e3d6';ctx.fillRect(52,90,139,7);
   const sign=new THREE.Mesh(new THREE.PlaneGeometry(5.4,2.7),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(canvas),toneMapped:false}));
   sign.material.map.colorSpace=THREE.SRGBColorSpace;
-  sign.position.set(-9.8,8.4,-15);hall.add(sign);
+  sign.position.set(-9.8,8.4,-15);hall.add(obstacle(sign));
 
   // Recessed assembly jig with index marks and a dark contact patch.
   for(const [r,y,h,c] of [[6.8,-.77,.08,dark],[6.4,-.55,.37,ink],[6.36,-.36,.11,lamp],[6.35,-.19,.23,steel],[6.42,-.09,.09,white],[5.95,-.052,.04,dark],[5.24,-.032,.03,trim],[4.2,-.021,.02,white],[4.08,-.014,.016,'#91aeb6'],[2.5,-.007,.008,steel],[1.9,-.003,.004,dark]])drum(c,0,y,0,r,h);
@@ -234,8 +254,7 @@ export function createHangar(){
     }
   }
   side=0;batch(root);
-  // The service arms can be hidden independently when looking through one.
-  const arms=[];
+  // Treat a complete service arm as one obstruction.
   for(const s of [-1,1]){
     const x=s*7.15,z=-2.65,h=s===1?5.78:6.64;
     drum(ink,x,-.73,z,2,.14);drum(steel,x,.05,z,1.45,1.42);
@@ -256,17 +275,42 @@ export function createHangar(){
     for(let i=0;i<3;i++)box(ink,s*(7.7+i*.13),1.44+(h-2.89)*(.43+i*.1),z+.73,.58,.09,.04,.33*s);
     box(white,x,0,z+1.45,.76,.31,.08);
     box(teal,x,0,z+1.51,.62,.14,.05);
-    arms.push(batch(root));
+    obstacle(batch(root));
   }
   cube.dispose();tube.dispose();disk.dispose();
-  root.frame=(distance,camera)=>{
-    // Keep the enclosing walls behind the eye at every zoom, even with two stages.
-    const size=Math.max(1,distance/24);
-    hall.scale.setScalar(size);
-    hall.position.y=.8*(size-1);
-    for(const [i,arm] of arms.entries()){
-      const dot=(i?7.15:-7.15)*camera.position.x-2.65*camera.position.z;
-      arm.visible=dot<5.75*Math.hypot(camera.position.x,camera.position.z);
+  const blockerBounds=new THREE.Box3(),pointOnRay=new THREE.Vector3();
+  const ray=new THREE.Ray(),size3=new THREE.Vector3();
+  for(const mesh of blockers){
+    const solid=mesh.material;
+    const faded=solid===mat?ghost:solid.clone();
+    faded.transparent=true;faded.opacity=.16;
+    mesh.userData.paint={solid,faded};
+  }
+  root.frame=(distance,camera,assembly)=>{
+    // Keep the outer walls and galleries behind the eye at all zooms.
+    const scale=Math.max(1,distance/22);
+    hall.scale.setScalar(scale);
+    hall.position.y=.8*(scale-1);
+    hall.updateMatrix();
+    const bounds=assembly.userData.partBounds.getSize(size3);
+    const radius=Math.max(1.3,bounds.x/2,bounds.z/2);
+    const top=Math.max(4,bounds.y+1);
+    ray.origin.copy(camera.position);
+    for(const mesh of blockers){
+      mesh.updateMatrix();
+      blockerBounds.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrix);
+      if(mesh.parent===hall)blockerBounds.applyMatrix4(hall.matrix);
+      blockerBounds.expandByScalar(radius);
+      let blocked=blockerBounds.containsPoint(ray.origin);
+      // Test finite line segments, so a support behind the vehicle stays solid.
+      for(let i=0;!blocked&&i<=8;i++){
+        ray.direction.set(0,top*i/8,0).sub(ray.origin);
+        const length=ray.direction.lengthSq();
+        ray.direction.normalize();
+        blocked=!!ray.intersectBox(blockerBounds,pointOnRay)&&ray.origin.distanceToSquared(pointOnRay)<length;
+      }
+      const {solid,faded}=mesh.userData.paint;
+      mesh.material=blocked?faded:solid;
     }
   };
   return root;

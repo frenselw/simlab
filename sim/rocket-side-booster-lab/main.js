@@ -101,6 +101,8 @@ function toast(message){
 }
 function command(action,options){
   selectedInstalled=null;interaction?.cancel();
+  if(watching&&['ignite','stop','control','separate','jettison','capsule-separate','arm-chute'].includes(action.type))return false;
+  if(['select-body','workshop'].includes(action.type))watching=null;
   const before=controller.state;
   if(!controller.command(action,options))return false;
   clearToast();
@@ -122,7 +124,9 @@ function command(action,options){
   }
   return true;
 }
-function setView(next,reset=false,lock=null){interaction?.resetPan();if(['orbit','plane'].includes(next)&&!scene?.flightReady)return;closeCameraLockMenu();if(next!=='follow')followLockReady=false;else if(lock)followLockReady=true;if(controller.state?.flight)flightView=next;view=next;scene?.setView(next,reset,lock);renderScene();
+function setView(next,reset=false,lock=null){
+  if(watching&&next!=='follow'){watching=null;lastPaths=-Infinity;render();}
+  interaction?.resetPan();if(['orbit','plane'].includes(next)&&!scene?.flightReady)return;closeCameraLockMenu();if(next!=='follow')followLockReady=false;else if(lock)followLockReady=true;if(controller.state?.flight)flightView=next;view=next;scene?.setView(next,reset,lock);renderScene();
   const f=controller.state?.flight;
   if(f?.lunar?.landingMission)renderLunar(currentForecast(f));
 }
@@ -330,7 +334,7 @@ function separationAction(f){
   if(f.capsule&&!f.capsule.detached)return {type:'capsule-separate',label:'分離太空艙',enabled:RocketRecovery.canSeparate(f),reason:!flying?base:RocketRecovery.canSeparate(f)?'可分離，毋須入軌':'先關閉引擎'};
   return {type:null,label:'分離完成',enabled:false,reason:f.capsule?'已完成所有分離':'已完成所有分離'};
 }
-function renderCommandZones(f,body){if(!f)return;const phase=EDIT_PHASE(),dead=RocketRecovery.terminal(body),detached=f.capsule?.detached,fuel=body.capsule?.detached?body.capsule.fuel:body.fuel[body.active],mainName=detached?(f.lunar?.landingMission?'登月艙':'太空艙'):f.craft.stages.length===1?'主級':f.active?'上級':'下級';
+function renderCommandZones(f,body){if(!f)return;const phase=EDIT_PHASE(),dead=RocketRecovery.terminal(body),detached=f.capsule?.detached,fuel=body.capsule?.detached?body.capsule.fuel:body.fuel[body.active],mainName=detached?(f.lunar?.landingMission?'登月艙':'太空艙'):f.craft.stages.length===1?'主級':f.active?'二級':'一級';
   d.bodyControl.hidden=false;const selected=f.controlled||'main',bodyLabel=selected==='upper'?'二級':mainName;d.bodySelect.value=selected;d.bodySelectLabel.textContent=bodyLabel;d.bodySelect.setAttribute('aria-label','操控：'+bodyLabel);d.bodySelect.disabled=!f.upperStage||renderLost;for(const option of d.bodyMenu.querySelectorAll('[data-control-body]')){option.hidden=option.dataset.controlBody==='upper'&&!f.upperStage;option.setAttribute('aria-pressed',String(option.dataset.controlBody===selected));}if(d.bodySelect.disabled)closeBodyMenu();
   d.recoveryControls.hidden=!controller.editable||!detached;
   d.igniteButton.hidden=d.separateButton.hidden=false;
@@ -351,7 +355,7 @@ d.chuteArm.addEventListener('click',()=>command({type:'chute-arm'}));d.autoDispo
 
 function renderFuel(f){
   const detached=f.capsule?.detached,upper=f===controller.state.flight.upperStage;
-  const landing=f.lunar?.landingMission,capacity=landing?RocketLunar.landingCapacity(f):null;
+  const landing=f.lunar?.landingMission,capacity=landing&&!watching?RocketLunar.landingCapacity(f):null;
   d.fuelStage1.hidden=detached||f.craft.stages.length!==2;
   d.boosterFuelStage.hidden=detached||!f.boosters;
   const write=(stage,label,value,bar,name,amount,width,active)=>{
@@ -369,9 +373,10 @@ function renderFuel(f){
   }
   const rows=[[d.fuelStage0,d.fuelLabel0,d.fuelValue,d.fuelBar],[d.fuelStage1,d.fuelStage1.firstElementChild,d.upperFuelValue,d.upperFuelBar]];
   for(const [i,stage] of f.craft.stages.entries()){
-    const max=capacity?(i===0?capacity.lower:capacity.upper):P.capacity(stage);
+    const watchedCapacity=watching&&controller.state.flight.lunar?.landingMission&&RocketLunar.landingCapacity(controller.state.flight);
+    const max=watchedCapacity?watchedCapacity[watching.id==='lower'?'lower':'upper']:capacity?(i===0?capacity.lower:capacity.upper):P.capacity(stage);
     const removed=i===0&&f.separated,percent=100*(f.fuel[i]||0)/max;
-    const name=i===1?'上級':upper?'二級':f.craft.stages.length===1?'主級':'下級';
+    const name=watching?.name||(i===1?'上級':upper?'二級':f.craft.stages.length===1?'主級':'下級');
     write(...rows[i],name,removed?'已分離':fmt(percent,0)+'%',removed?0:percent,i===f.active&&!removed);
   }
   if(f.boosters){
@@ -381,9 +386,100 @@ function renderFuel(f){
       f.craft.boosters===4?'固體兩對':'固體一對',removed?'已分離':fmt(percent,0)+'%',removed?0:percent,false);
   }
 }
+// A viewing choice never issues a select-body or a flight-control command.
+let watching=null;
+function stageChoices(f){
+  if(!f)return [];
+  const lower=f.lunar?f.lunar.drops?.find(p=>p.kind==='lower'):scene?.lowerStage?.coast;
+  const choices=[];
+  if(lower)choices.push({id:'lower',name:'一級',body:lower});
+  if(f.upperStage)choices.push({id:'upper',name:f.craft.stages.length===1?'主級':'二級',body:f.upperStage});
+  const name=f.capsule?.detached?(f.lunar?.landingMission?'登月艙':'太空艙'):'二級';
+  choices.push({id:'main',name,body:f});
+  return choices;
+}
+function stageEnded(body){
+  return ['destroyed','impact','escaped'].includes(body.status);
+}
+function watchStage(id){
+  const mission=controller.state.flight;
+  const choice=stageChoices(mission).find(item=>item.id===id);
+  if(!choice||stageEnded(choice.body)&&choice.body!==selectedFlight())return;
+  interaction?.cancel();cancelDial();closeBodyMenu();closeWarpMenu();
+  releaseReturnCamera();
+  watching=null;
+  if(choice.body!==selectedFlight()){
+    const lower=id==='lower';
+    // The spent stage no longer carries a capsule, boosters, or the next stage.
+    const craft={payload:0,capsule:false,separator:false,stages:[mission.craft.stages[0]]};
+    const sample=lower?M.flight(craft):{};
+    if(lower){sample.status='flying';sample.capsule=null;}
+    const join=lower?RocketRecovery.stageHeight(sample)+.65:0;
+    const frame=mission.lunar?{epoch:mission.lunar.epoch,landingMission:mission.lunar.landingMission}:null;
+    watching={id,name:choice.name,sample,update(f,drop){
+      const body=lower?(f.lunar?f.lunar.drops.find(p=>p.kind==='lower'):drop?.coast):id==='upper'?f.upperStage:f;
+      if(!body||stageEnded(body)||body===RocketRecovery.selected(f))return false;
+      if(sample.t===f.t&&this.lastBody===body)return true;
+      this.lastBody=body;
+      if(lower){
+        sample.fuel[0]=f.lunar?body.fuel:body.fuel[0];
+        sample.state=body.state;sample.t=body.t;sample.attitude=drop?.attitude;
+      }else Object.assign(sample,body);
+      if(f.lunar&&id!=='main'){
+        Object.assign(sample,RocketLunar.stageSample(f,body,controller.lunarTable));
+        sample.lunar=frame;
+      }
+      if(lower){
+        // The separation state is at the coupling. The model origin is at
+        // the first-stage nozzle, so offset the camera copy only.
+        const axis=sample.axisSurface||[Math.cos(sample.attitude),Math.sin(sample.attitude),0];
+        sample.state=sample.state.slice();
+        for(let i=0;i<3;i++)sample.state[i]-=join*axis[i];
+      }
+      return true;
+    }};
+  }
+  lastPaths=-Infinity;
+  setView('follow',true);
+  render();
+}
+d.stageViews.addEventListener('click',event=>{
+  const button=event.target.closest('[data-watch]');
+  if(button&&!button.disabled)watchStage(button.dataset.watch);
+});
+function syncStageViews(f){
+  const choices=stageChoices(f);
+  const show=choices.length>1&&choices.some(item=>item.body!==selectedFlight()&&!stageEnded(item.body))&&controller.state.phase!=='ended'&&!renderLost;
+  d.stageViews.hidden=!show;
+  if(!show)return;
+  for(const button of d.stageViews.querySelectorAll('[data-watch]')){
+    const item=choices.find(row=>row.id===button.dataset.watch);
+    button.hidden=!item;
+    if(!item)continue;
+    const controlled=item.body===selectedFlight(),active=watching?watching.id===item.id:controlled;
+    const ended=stageEnded(item.body);
+    const state=ended?({destroyed:'解體',impact:'撞地',escaped:'飛離'})[item.body.status]:controlled?'操控':'';
+    const label=item.name+(state?' · '+state:'');
+    if(button.textContent!==label)button.textContent=label;
+    button.disabled=ended&&!controlled;
+    button.setAttribute('aria-pressed',String(active&&view==='follow'));
+    button.setAttribute('aria-label','跟隨'+label);
+  }
+}
 function displayMission(){return Boolean(controller.state?.flight?.upperStage);}
 function renderScene(){
-  const s=controller.state,f=selectedFlight(),workshop=controller.editable&&EDIT_PHASE()==='workshop',space=['orbit','plane'].includes(view),other=displayMission()?(f===s.flight?s.flight.upperStage:s.flight):null;d.stage.classList.toggle('is-flight',Boolean(f));d.stage.classList.toggle('is-space',space||Boolean(f&&(f.orbit||O.elements(f.state)).height>70000));d.flightReadouts.hidden=d.telemetry.hidden=!f;d.directionLegend.hidden=!f;d.orbitLegend.hidden=!f||!space||renderLost;d.cameraSurface.hidden=renderLost||!s;d.renderFault.hidden=!renderMessage;d.renderFault.textContent=renderMessage;
+  const s=controller.state;
+  const dropTrack=scene?.trackLower(s.flight);
+  if(watching&&(s.phase==='ended'||!s.flight||!watching.update(s.flight,dropTrack))){
+    if(s.flight&&s.phase!=='ended')toast(watching.name+'已結束飛行，鏡頭已返回操控對象。');
+    watching=null;lastPaths=-Infinity;
+    if(scene)scene.followFrame=null;
+  }
+  const f=watching?.sample||selectedFlight(),workshop=controller.editable&&EDIT_PHASE()==='workshop';
+  const space=['orbit','plane'].includes(view);
+  const other=watching?(watching.id==='main'?s.flight.upperStage:s.flight):
+    displayMission()?(f===s.flight?s.flight.upperStage:s.flight):null;
+  d.stage.classList.toggle('is-flight',Boolean(f));d.stage.classList.toggle('is-space',space||Boolean(f&&(f.orbit||O.elements(f.state)).height>70000));d.flightReadouts.hidden=d.telemetry.hidden=!f;d.directionLegend.hidden=!f;d.orbitLegend.hidden=!f||!space||renderLost;d.cameraSurface.hidden=renderLost||!s;d.renderFault.hidden=!renderMessage;d.renderFault.textContent=renderMessage;
   document.querySelectorAll('[data-camera-view]').forEach(b=>{const key=b.dataset.cameraView;b.hidden=key==='factory'&&!workshop;b.disabled=renderLost||(key==='factory'?!workshop:key==='follow'?!f:!scene?.flightReady);b.setAttribute('aria-pressed',String(view===key));});d.scaleNote.textContent=space?'飛船圖示非同比例':workshop?'3D 裝配間':'跟隨鏡頭 · 同比例近景';
   renderCameraLock(f);deck?.updateViews();
   d.skyReadout.hidden=!f||!skyData&&!f.lunar;
@@ -406,13 +502,20 @@ function renderScene(){
       d[id+'Unit'].textContent=km?'km/s':'m/s';
     }
     renderFuel(f);
+    if(watching){
+      const local=moon||orbit;
+      d.periapsisLabel.textContent=moon?'近月點':'近地點';
+      d.apoapsisLabel.textContent=moon?'遠月點':'遠地點';
+      d.periapsisValue.textContent=local.bound?fmt(local.hp/1000)+' km':'—';
+      d.apoapsisValue.textContent=local.bound?fmt(local.ha/1000)+' km':'非束縛';
+    }
   }
   const moonTrail=f?.lunar?.moonTrail?.points,localMoon=Boolean(moonTrail?.length);
   const lunarTrail=localMoon?moonTrail:f?.lunar?.trail;
   const flushTrail=lunarTrail&&!controller.running&&lunarTrail.length!==lastLunarTrailSize;
-  const forecast=currentForecast(f);
+  const forecast=watching?null:currentForecast(f);
   if(scene){
-    if(flushTrail||Boolean(scene.actualLocalMoon)!==localMoon||scene.forecast!==forecast||performance.now()-lastPaths>900){
+    if(!watching&&(flushTrail||Boolean(scene.actualLocalMoon)!==localMoon||scene.forecast!==forecast||performance.now()-lastPaths>900)){
       let prediction=[];
       if(f&&!f.lunar){
         if(O.elements(f.state).height>=120000)prediction=O.path(f.state);
@@ -423,11 +526,13 @@ function renderScene(){
       lastPaths=performance.now();lastLunarTrailSize=lunarTrail?.length??0;
     }
     scene.autoFrame=autoView;
-    scene.setData({craft:workshop?s.craft:f?.craft||s?.craft||P.emptyCraft(s?.variant||0),flight:f,other,workshop,mission:s?.flight,skyStart,skyData,running:controller.running,live:controller.editable});positionTargets(workshop);
+    scene.setData({craft:workshop?s.craft:f?.craft||s?.craft||P.emptyCraft(s?.variant||0),flight:f,other,watching,workshop,mission:s?.flight,skyStart,skyData,running:controller.running,live:controller.editable});positionTargets(workshop);
   }
   d.otherOrbitLegend.hidden=!space||!displayMission()||Boolean(f?.lunar);
   d.orbitLegend.querySelector(".predicted").parentElement.hidden=Boolean(f?.lunar&&!forecast);d.otherOrbitLegend.lastChild.textContent=f?.capsule?.detached?'二級軌道':'太空艙軌道';
+  syncStageViews(s.flight);
   syncSound();
+  if(watching)return;
   // Resizes and camera gestures redraw the scene without rerendering the mission panel.
   // Keep the Earth-only parachute, heat and separation text out of lunar missions.
   if(f?.lunar)return;
@@ -478,7 +583,8 @@ const deck=installFlightDeck(d,{
   controller,forecast:currentForecast,command,controls,flightControlAllowed,selectedFlight,currentAngle,fmt,
   dismissMenus(){closeSound();closeBodyMenu();closeWarpMenu()},
   closeLocks:closeCameraLockMenu,expand:()=>setControlsCollapsed(false),
-  view:()=>view,scene:()=>scene,auto:()=>autoView,
+  view:()=>view,scene:()=>scene,auto:()=>autoView,watching:()=>watching,
+  returnControl:()=>watchStage(controller.state.flight.controlled==='upper'?'upper':'main'),
   restore(){
     const f=controller.state.flight;
     if(!f)return;
@@ -526,7 +632,7 @@ d.separateButton.addEventListener('click',()=>{
   else command({type:action.type});
 });
 d.playButton.addEventListener('click',togglePlay);
-function flightControlAllowed(key){const f=RocketRecovery.selected(controller.state?.flight);return Boolean(f&&controller.editable&&EDIT_PHASE()!=='ended'&&!renderLost&&!RocketRecovery.terminal(f)&&
+function flightControlAllowed(key){const f=RocketRecovery.selected(controller.state?.flight);return Boolean(!watching&&f&&controller.editable&&EDIT_PHASE()!=='ended'&&!renderLost&&!RocketRecovery.terminal(f)&&
   (!f.lunar||!RocketLunar.guidanceLocked(f)&&!f.lunar.maneuver&&!f.lunar.entry)&&(key!=='angle'||!f.capsule?.detached||f.capsule.chute.phase==='stowed'));}
 function currentAngle(){const f=RocketRecovery.selected(controller.state?.flight);if(f?.lunar&&(RocketLunar.guidanceLocked(f)||f.controls.mode!=='tilt'))return f.pitch;return f?(f.controls.mode==='tilt'&&(!f.capsule?.detached||f.capsule.chute.phase==='stowed')?f.controls.angle:RocketRecovery.localAngle(f)):0;}
 function paintDial(angle,preview=false){const value=Math.round((angle+360)%360)%360;d.pitchValue.textContent=value+'°';d.pitchNeedle.setAttribute('transform','rotate('+angle+' 72 72)');d.pitchDial.setAttribute('aria-valuenow',value);d.pitchDial.setAttribute('aria-valuetext',value+'度');d.pitchDial.dataset.preview=String(preview);}

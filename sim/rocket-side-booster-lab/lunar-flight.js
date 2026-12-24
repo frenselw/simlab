@@ -150,6 +150,16 @@
     }
     return surface;
   }
+  // The debris integrator uses inertial metres. Produce a read-only
+  // camera sample in the same rotating frame as the active vehicle.
+  function stageSample(f,body,table){
+    const frame=C.earthFrame(epoch(f)+f.t);
+    const surface=v=>surfaceVector(frame,v);
+    const axisSurface=surface(body.axis);
+    return {state:[...surface(body.eci.slice(0,3)),...surface(body.eci.slice(3,6))],
+      axisSurface,rightSurface:surface(body.bodyRight),attitude:Math.atan2(axisSurface[1],axisSurface[0]),
+      orbit:elements(body.eci),t:f.t,sky:f.sky,moon:moonOrbit(table,f,f.t,body.eci)};
+  }
   function sync(f,table){
     const frame=C.earthFrame(epoch(f)+f.t);
     const motion=f.lunar.landingMission&&f.capsule.detached?moonMotion(table,f,f.t,f.eci):null;
@@ -320,7 +330,7 @@
       }
       b.status='jettisoned';
     }else if(type==='separate'){
-      f.lunar.drops.push({eci:f.eci.slice(),kind:'lower',dry:(P.dry(f.craft.stages[0])+60)*mult,
+      f.lunar.drops.push({eci:f.eci.slice(),kind:'lower',axis:f.axis.slice(),bodyRight:f.bodyRight.slice(),dry:(P.dry(f.craft.stages[0])+60)*mult,
         fuel:f.fuel[0],area:P.CORE_DRAG_AREA,start:f.t});
       f.active=1;
       f.separated=true;
@@ -1121,5 +1131,5 @@
     return [up,right,depth];
   });}
   const flightUtc=f=>C.utc(epoch(f)+f.t);
-  return Object.freeze({LAUNCH,FAST_WARP,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,trajectory,forecast,moonForecast});
+  return Object.freeze({LAUNCH,FAST_WARP,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,trajectory,forecast,moonForecast});
 });

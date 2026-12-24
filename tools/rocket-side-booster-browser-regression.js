@@ -300,7 +300,55 @@ async function parachute(base,label){
   let difference=0;for(let i=0;i<finals[0].length;i++)difference=Math.max(difference,Math.abs(finals[0][i]-finals[1][i]));assert(difference<1e-5,'30/60 FPS landing difference '+difference);
 }
 
+async function stageCamera(base,label){
+  await viewport(390,844);
+  await open(base);
+  const obstruction=await call(`const s=app.getScene();
+    for(const action of [{type:'part',stage:0,part:'engine',value:0},{type:'part',stage:0,part:'large',value:2},{type:'capsule'}])app.command(action);
+    const supports=[];
+    s.hangar.traverse(mesh=>{
+      const box=mesh.geometry?.boundingBox;
+      if(mesh.userData.paint&&box.min.y<0&&box.max.y>18&&box.max.y<21)supports.push(mesh);
+    });
+    const sample=yaw=>{
+      s.yaw=yaw;s.draw();
+      return supports.map(mesh=>mesh.material.opacity);
+    };
+    return {front:sample(0),diagonal:sample(Math.PI/4),reverse:sample(-3*Math.PI/4),restored:sample(0)};`);
+  assert(obstruction.front.length&&obstruction.front.every(x=>x===1));
+  const faded=obstruction.diagonal.findIndex(x=>x>0&&x<.5);
+  assert(faded>=0&&obstruction.reverse[faded]===1&&obstruction.reverse.some(x=>x<.5),JSON.stringify(obstruction));
+  assert.deepEqual(obstruction.restored,obstruction.front);
+  const state=T.launched(),f=state.flight;
+  f.status='flying';state.phase='coast';f.t=118;f.controls.lit=false;f.fuel[0]=0;
+  f.state=[P.R+82000,0,0,1700,2050,0];
+  await open(base,state);
+  await click('#separateButton',true);
+  const follow=async id=>{
+    const saved=await call('return app.getState()');
+    await click('[data-watch="'+id+'"]',true);
+    const result=await call(`const s=app.getScene();
+      return {watch:s.data.watching?.id||'main',visible:s.rocket.visible,view:s.view,
+        label:d.getElementById('hudFuelLabel').textContent,stage:s.data.flight.state};`);
+    assert.deepEqual(await call('return app.getState()'),saved);
+    assert(result.visible&&result.watch===id&&result.view==='follow',JSON.stringify(result));
+    return result;
+  };
+  const first=await follow('lower');
+  assert(first.label.startsWith('一級'));
+  await call('const c=app.controller;c.play();c.tick(6,500);c.pause();c.emit()');
+  assert(await call('const s=app.getScene();return s.data.flight.t===app.controller.state.flight.t&&s.data.flight.state[0]>'+first.stage[0]));
+  await click('#watchReturn',true);
+  await click('#separateButton',true);
+  assert((await follow('upper')).label.startsWith('二級'));
+  await follow('lower');
+  assert((await follow('main')).label.startsWith('太空艙'));
+  await click('#returnWorkshop',true);
+  assert(await call('return !app.getScene().lowerStage&&d.getElementById("stageViews").hidden'));
+  report.flows.push({label,case:'stage-camera',obstruction,modelUnchanged:true,trustedTouch:true});
+}
 async function launchCamera(base,label){
+  await stageCamera(base,label);
   const short=M.change(T.singlePad(),{type:'ignite'});
   let tall=M.change(T.launched(),{type:'workshop'});
   for(let i=0;i<2;i++)tall=M.change(tall,{type:'boosters'});

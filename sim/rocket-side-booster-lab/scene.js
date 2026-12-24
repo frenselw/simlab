@@ -247,6 +247,30 @@ export class RocketScene{
   }
   clearSeparation(){if(this.separation){this.scene.remove(this.separation.body);dispose(this.separation.body);this.separation=null;}}
   clearBoosterDrop(){if(this.boosterDrop){this.scene.remove(this.boosterDrop.body);dispose(this.boosterDrop.body);this.boosterDrop=null;}}
+  // Track the ballistic first stage independently of its short-lived
+  // separation mesh. Switching cameras must never restart this coast.
+  trackLower(mission){
+    if(!mission?.separated||mission.lunar||mission.t<this.lowerStage?.start){
+      this.lowerStage=null;
+      return;
+    }
+    const prior=this.data?.mission;
+    if(!this.lowerStage&&prior&&!prior.separated&&prior.craft.stages.length===2&&prior.status==='flying'){
+      const coast=P.clone(prior);
+      coast.controls.lit=false;
+      coast.state[3]-=1.5*Math.cos(mission.attitude);
+      coast.state[4]-=1.5*Math.sin(mission.attitude);
+      this.lowerStage={coast,start:mission.t,attitude:mission.attitude,
+        mass:P.dry(prior.craft.stages[0])+prior.fuel[0]+60};
+    }
+    const drop=this.lowerStage;
+    if(!drop)return;
+    const {coast,mass}=drop;
+    for(let i=0;i<20000&&coast.t<mission.t-1e-8&&coast.status==='flying';i++){
+      M.step(coast,Math.min(O.elements(coast.state).height<120000?.1:2,mission.t-coast.t),{mass});
+    }
+    return drop;
+  }
   setData(data){
     const previous=this.data?.flight,f=data.flight,craft=JSON.stringify(data.craft),key=JSON.stringify([data.craft,f?.separated,f?.capsule?.detached,Boolean(f?.lunar)]);
     // The flight is updated in place. Remember which map the saved pan
@@ -266,16 +290,20 @@ export class RocketScene{
     const chute=f?.capsule?.detached?f.capsule.chute.phase:'stowed',sameFlight=data.live&&this.data?.live&&key===this.craftKey&&f&&f.t>=(this.lastFlightTime||0);
     if(sameFlight&&this.lastChutePhase==='stowed'&&chute!=='stowed')this.chuteFrameAge=0;else if(!sameFlight||chute==='stowed')this.chuteFrameAge=1.2;
     this.lastChutePhase=chute;
-    if(!data.live||!this.data?.live||!f||f.t<(this.lastFlightTime||0)||craft!==this.effectCraft||previous?.source!==f.source){this.clearSeparation();}
+    if(!data.live||!this.data?.live||!data.mission?.separated||data.mission.t<this.separation?.start||data.mission.upperStage)this.clearSeparation();
     if(!data.live||!this.data?.live||!f||f.t<(this.lastFlightTime||0)||craft!==this.effectCraft){this.launchEffects?.clear();this.launchStarted=Boolean(f&&(f.t>0||f.status!=='pad'));this.launchArmAge=this.launchStarted?1.1:0;this.impacts?.clear();this.impacted=false;this.pendingImpact=false;this.pendingBurnup=false;}
     if(data.live&&this.data?.live&&key===this.craftKey&&f?.status==='impact'&&!f.lunar&&this.lastFlightStatus==='flying')this.pendingImpact=true;
     if(data.live&&this.data?.live&&key===this.craftKey&&f?.status==='destroyed'&&this.lastFlightStatus==='flying')this.pendingBurnup=true;
-    if(f?.capsule?.detached&&!previous?.capsule?.detached)this.clearSeparation();
+    const drop=this.trackLower(data.mission);
+    if(data.watching!==this.data?.watching){
+      this.followFrame=null;
+      if(this.separation)this.separation.visualAge=.6;
+    }
     if(key!==this.craftKey){
       if(this.rocket){
-        if(data.live&&this.data?.live&&f?.separated&&!f.lunar&&previous&&!previous.separated&&craft===this.effectCraft){
-          this.clearSeparation();const coast=P.clone(previous);coast.controls.lit=false;coast.state[3]-=1.5*Math.cos(f.attitude);coast.state[4]-=1.5*Math.sin(f.attitude);
-          this.separation={body:this.rocket,coast,mass:P.dry(previous.craft.stages[0])+previous.fuel[0]+60,start:f.t,visualAge:0,attitude:f.attitude,join:this.rocket.userData.ranges[1].base,height:this.rocket.userData.height};
+        if(drop&&data.live&&this.data?.live&&f?.separated&&previous&&!previous.separated&&craft===this.effectCraft){
+          this.clearSeparation();
+          this.separation={body:this.rocket,...drop,visualAge:0,join:this.rocket.userData.ranges[1].base,height:this.rocket.userData.height};
           for(const child of this.rocket.children)child.visible=Boolean(child.userData.part&&child.userData.part.part!=='boosters'&&(child.userData.part.stage===0||child.userData.part.part==='separator'));
           this.rocket.hullPoints=null;
         }else{this.scene.remove(this.rocket);dispose(this.rocket);}
@@ -318,6 +346,8 @@ export class RocketScene{
 
     this.drawRcs(this.rocket,f);
     const drop=this.separation;if(!drop||!f)return;
+    drop.body.visible=!this.data.watching;
+    if(!drop.body.visible)return;
     if(drop.coast.status==='impact'){this.impacts.emit(drop.coast.state,drop.coast.t,Math.max(.015,this.rocket.scale.y*this.rocket.userData.height*.6));this.clearSeparation();return;}
     const angle=space?0:theta,dx=drop.coast.state[0]-f.state[0],dy=drop.coast.state[1]-f.state[1],axis=new THREE.Vector3(Math.sin(drop.attitude-angle),Math.cos(drop.attitude-angle),0),offset=new THREE.Vector3(dy*Math.cos(angle)-dx*Math.sin(angle),dx*Math.cos(angle)+dy*Math.sin(angle),0);
     // Follow-view geometry and separation displacement both use one metre per .001 world units.
@@ -327,7 +357,7 @@ export class RocketScene{
     if(!space&&S.clearance(drop.coast.state,drop.coast.t)<drop.join+drop.height+10){
       const p=drop.body.position,q=drop.coast.state.slice();q[0]=f.state[0]+(p.y*Math.cos(theta)-p.x*Math.sin(theta))*1000;q[1]=f.state[1]+(p.y*Math.sin(theta)+p.x*Math.cos(theta))*1000;
       const slope=RocketRecovery.contactVelocity(q,drop.coast.t).slope,minimum=hullMinimum(drop.body,Math.atan2(q[1],q[0])-drop.attitude-Math.atan(slope));
-      if(S.clearance(q,drop.coast.t)/Math.sqrt(1+slope*slope)+minimum<=0){this.impacts.emit(q,drop.coast.t,Math.max(.015,scale*drop.join*.6));this.clearSeparation();}
+      if(S.clearance(q,drop.coast.t)/Math.sqrt(1+slope*slope)+minimum<=0){drop.coast.status='impact';this.impacts.emit(q,drop.coast.t,Math.max(.015,scale*drop.join*.6));this.clearSeparation();}
     }
   }
   line(name,points,color,dashed=false){
@@ -601,7 +631,7 @@ export class RocketScene{
     const pitch=Math.max(this.pitch,Math.asin(Math.max(-1,(-.6-target.y)/distance)));
     this.camera.position.copy(target).add(new THREE.Vector3(Math.sin(this.yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(this.yaw)*Math.cos(pitch)).multiplyScalar(distance));
     this.camera.near=.1;this.camera.far=500;this.camera.lookAt(target);this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld();
-    this.hangar.frame(distance,this.camera);
+    this.hangar.frame(distance,this.camera,this.assemblyPreview?.visible?this.assemblyPreview:this.rocket);
     this.rocket.visible=!this.assemblyPreview?.visible;
     const pixelsPerUnit=this.host.clientHeight/(2*Math.tan(Math.PI/9)*distance);
     for(const rocket of [this.rocket,this.assemblyPreview])for(const mesh of rocket?.microDetails||[])mesh.visible=pixelsPerUnit>18&&this.quality<2;
@@ -639,9 +669,11 @@ export class RocketScene{
   }
   draw(){
     if(!this.data||!this.rocket||this.lost)return;this.cameraDirty=false;if(!this.flightReady){this.drawFactory();return;}const {flight:f,workshop}=this.data,space=isOrbitView(this.view),factory=workshop&&this.view==='factory',height=Math.max(.1,this.rocket.userData.height,f?.capsule?.detached&&this.lastChutePhase!=='stowed'?THREE.MathUtils.lerp(this.rocket.userData.height,16,THREE.MathUtils.smoothstep(this.chuteFrameAge??1.2,0,this.reducedMotion?.25:1.2)):0);
+    const tracked=this.trackLower(this.data.mission);
+    this.data.watching?.update(this.data.mission,tracked);
     this.camera=space?this.orbitCamera:this.perspectiveCamera;
     this.rocket.userData.boosters.visible=Boolean(this.data.craft.boosters&&(!f||P.attached(f)));if(f?.boosters?.status==='jettisoned'&&!this.rocket.boosterBoundsRemoved){this.rocket.updateMatrixWorld(true);const inverse=this.rocket.matrixWorld.clone().invert(),bounds=new THREE.Box3();for(const part of this.rocket.userData.parts)if(part!==this.rocket.userData.boosters)bounds.union(new THREE.Box3().setFromObject(part).applyMatrix4(inverse));this.rocket.userData.partBounds=bounds;this.rocket.hullPoints=null;this.rocket.boosterBoundsRemoved=true;}
-    const lunar=f?.lunar,moonLocal=Boolean(lunar?.landingMission&&(f.capsule.detached||lunar.impact)&&!space);
+    const lunar=f?.lunar,moonLocal=Boolean(lunar?.landingMission&&(f.capsule?.detached||lunar.impact||this.data.watching?.id==='upper'&&f.moon.height<20000000)&&!space);
     const agl=f?S.clearance(f.state,f.t):0,altitude=f?Math.max(0,(f.orbit||O.elements(f.state)).height):0;
     const theta=f?Math.atan2(f.state[1],f.state[0]):0;
     const siteDistance=f&&lunar?P.R*Math.atan2(Math.hypot(f.state[1],f.state[2]),f.state[0]):Math.abs(theta)*P.R;
@@ -664,8 +696,7 @@ export class RocketScene{
     }
     if(f&&!space&&altitude<120000)orientGroundSphere(this.earth.userData.nearGeometry,new THREE.Vector3(...S.direction(f.state)));
     this.earth.geometry=f&&!space&&altitude<120000?this.earth.userData.nearGeometry:this.earth.userData.farGeometry;
-    const drop=this.separation;if(drop&&f)for(let i=0;i<20000&&drop.coast.t<f.t-1e-8&&!['impact','escaped'].includes(drop.coast.status);i++)M.step(drop.coast,Math.min(O.elements(drop.coast.state).height<120000?.1:2,f.t-drop.coast.t),{mass:drop.mass});
-    const separation=this.separation,blend=separation?THREE.MathUtils.smoothstep(separation.visualAge,0,.6):1,displayHeight=separation?THREE.MathUtils.lerp(separation.height,height,blend):height;
+    const separation=this.data.watching?null:this.separation,blend=separation?THREE.MathUtils.smoothstep(separation.visualAge,0,.6):1,displayHeight=separation?THREE.MathUtils.lerp(separation.height,height,blend):height;
     const localOpacity=(1-THREE.MathUtils.smoothstep(altitude,20000,60000))*(1-THREE.MathUtils.smoothstep(siteDistance,300000,600000)),local=Boolean(f&&!space&&localOpacity>0);
     this.environmentOpacity=localOpacity;this.planetOpacity.value=space?1:1-localOpacity;
     if(factory||!f&&!space)this.styleWorkshop();else this.scene.background=null;
@@ -973,7 +1004,7 @@ export class RocketScene{
       for(const line of Object.values(this.lines))if(line.material.isLineDashedMaterial){line.material.dashSize=5/pixelsPerUnit;line.material.gapSize=3/pixelsPerUnit;}
     }
     const padDetails=Boolean(local&&!factory&&pixelsPerUnit*.001>.02),groundDetails=padDetails&&this.quality<2;
-    if(factory)this.hangar.frame(distance,this.camera);
+    if(factory)this.hangar.frame(distance,this.camera,this.assemblyPreview?.visible?this.assemblyPreview:this.rocket);
     for(const mesh of this.studio.nearDetails)mesh.visible=factory||!f||padDetails;
     for(const mesh of this.landscape.nearDetails)mesh.visible=groundDetails;
     const weather=this.landscape.weather;

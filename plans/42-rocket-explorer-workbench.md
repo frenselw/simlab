@@ -320,3 +320,9 @@ Chrome 手機模擬以 769 px 的 body 最小高度及捲動還原重現問題�
 沿用非評核工作台合約，無評分、快照或新增相依。發射台及月面保留防穿地，太空近景及軌道圖測試越頂旋轉、雙指轉單指、地月取景轉換及加速後月心追蹤。沿用原有飛行、導航、地形及著陸判定，對照約 53 米、近地噴流及著陸後多角度，檢查坑緣、逆光、暫停及停機後塵埃消散。
 
 驗證（本機 Chrome，非真機）：19 個 Node 測試檔及 check:tests 通過。發射台取景、獨立 cameraFreedom 及 cameras（13 組視窗／全螢幕狀態）通過。近景、全景及軌道在正上方橫拖 60 px 均轉動約 27.5°。382 × 674 觸控模擬驗證兩款環月視角由雙指縮放接續單指旋轉、移動月心的相對偏移、模擬跨越 300 km 邊界後還原構圖。直接環月至自動著陸對照 52.9 m、3 m 和接地側視，停機後 1.1 秒無殘留粒子。證據保留於 output/playwright/rocket-side-booster-lab/（camera-freedom-report.json、selenium-camera.json、selenium-final.json、rocket-lunar-view.png）。私人 Sites v17。
+
+### 2026-12-24 工場遮擋及分級追蹤
+
+沿用非評核、無快照合約，無新外部依賴。按相機與實際組裝範圍判斷障礙物，驗證旋轉、變焦、拖動預覽及還原。地球飛行保留原有分離滑行狀態，地月任務使用已有軌跡。已分離級段提供近景而不接管引擎，讀數與觀察對象同步。測試分級、分艙、終止、返回、觸控及重開，檢查切換不改變任務及操控狀態。
+
+驗證（本機 Chrome，非真機）：沿用 launch-camera 案例加入柱身遮擋、復原、可信觸控切換、觀察前後模型比對及返回工場。來源版 launch-camera、19 個 Node 測試檔與 check:tests 通過。另於 382 × 674、320 × 568、844 × 390 試分離與分艙觀察，地月任務推進至約 92 km 環月分離，核對上級及登月艙讀數。追蹤使用原有無動力滑行模型，無一級回收操控。證據位於 output/playwright/rocket-side-booster-lab/（explorer-report.json、selenium-watch.json、selenium-moonwatch2.json、rocket-stage-views.png）。私人 Sites v18。
