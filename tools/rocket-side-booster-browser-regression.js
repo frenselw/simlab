@@ -143,7 +143,66 @@ async function layout(base,label){
     report.flows.push({label,case:'layout',phase:'detached',width,height,...f,toolbarFixedOnScroll:true,nativeBodyAndChute:true});
   }
 }
-async function assembly(base,label){await viewport(390,844);await open(base);
+async function factoryRig(base,label){
+  await viewport(382,674);await open(base);
+  const run=body=>call('const s=app.getScene(),r=s.hangar.rig;'+body);
+  // Sample the rig's own clock deterministically, independently of GPU speed.
+  await run('window.stepRig=r.advance;r.advance=()=>false;');
+  await click('[data-part="engine-0"]',true);
+  assert.equal(await run('return r.active'),'engine-0');
+  await run('stepRig(performance.now()+1600);s.draw()');
+  async function drag(cancel){
+    const start=await call(`const b=d.querySelector('[data-part-handle="large"]');
+      b.scrollIntoView({block:'nearest'});const p=b.getBoundingClientRect();return {x:p.x+p.width/2,y:p.y+p.height/2};`);
+    const id=touchId++;
+    const touch=(type,p)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:p?[{...p,id,radiusX:2,radiusY:2,force:1}]:[]});
+    await touch('touchStart',start);
+    const end=await run(`const p=s.slotPoints('large')[0],b=d.getElementById('stage').getBoundingClientRect();
+      return {x:p.x+b.x,y:p.y+b.y};`);
+    await touch('touchMove',end);
+    await wait(()=>run('return !!s.assemblyPreview?.visible'),'factory alignment');
+    assert(await run('stepRig(performance.now()+300);s.draw();return r.arms.every(a=>a.poseNow.x<2)'));
+    await touch(cancel?'touchCancel':'touchEnd');
+    await wait(()=>run('return !s.assemblyPreview?.visible'),'release alignment');
+  }
+  await drag(true);
+  assert(await run('stepRig(performance.now()+1000);return !r.active&&!app.getState().craft.stages[0].large&&r.arms.every(a=>a.poseNow.x>3)'));
+  await drag(false);
+  assert(await run(`return r.active==='large'&&s.rocket.userData.parts.find(o=>o.userData.part.part==='large').position.y===0&&
+    r.arms.every(a=>a.poseNow.x<2)&&app.getState().craft.stages[0].large===1;`));
+  const sample=await run(`
+    let error=0,rotated=false,lifted=false;
+    function tryJob(action){
+      const start=performance.now();
+      if(!app.command(action))throw Error('Rejected '+JSON.stringify(action));
+      const snapshot=JSON.stringify(app.getState());
+      for(let i=0;i<=72;i++){
+        stepRig(start+i*22);
+        for(const a of r.arms){
+          const end=a.lower.position.clone().set(3.7,0,0).applyQuaternion(a.lower.quaternion).add(a.lower.position);
+          const wrist=a.hand.position.clone();wrist.x+=1.2*a.s;
+          error=Math.max(error,end.distanceTo(wrist));
+        }
+        rotated ||= Math.abs(s.rocket.rotation.y)>1.54;
+        lifted ||= r.arms.some(a=>a.upper.position.y>6);
+      }
+      if(r.active||s.rocket.rotation.y||JSON.stringify(app.getState())!==snapshot)throw Error('Rig altered design');
+    }
+    for(const action of [{type:'boosters'},{type:'boosters'},{type:'part',stage:0,part:'large',value:2},{type:'separator'},
+      {type:'part',stage:1,part:'engine',value:1},{type:'part',stage:1,part:'medium',value:1},{type:'capsule'},
+      {type:'transfer',from:0,to:null,part:'large',ordinal:0}])tryJob(action);
+    s.draw();return {error,rotated,lifted};`);
+  assert(sample.error<1e-6&&sample.rotated&&sample.lifted,JSON.stringify(sample));
+  await run(`s.reducedMotion=true;app.command({type:'transfer',from:1,to:null,part:'capsule',ordinal:0});`);
+  assert(await run("return !r.active&&!RocketParts.hasCapsule(app.getState().craft)"));
+  await run("s.reducedMotion=false;app.command({type:'capsule'})");
+  assert.equal(await run("return r.active"),'capsule');
+  await click('#launchButton',true);
+  assert(await run("return app.getState().phase==='pad'&&!r.active&&s.rocket.rotation.y===0&&!s.hangar.visible"));
+  report.flows.push({case:'mechanical-assembly',label,...sample,trustedTouch:true});
+}
+
+async function assembly(base,label){await factoryRig(base,label);await viewport(390,844);await open(base);
   const install=part=>click('[data-part="'+part+'"]');
   for(const part of ['engine-0','large','large','separator','boosters'])await install(part);
   await click('#slot1');

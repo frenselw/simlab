@@ -1,3 +1,4 @@
+import {createRig} from './assembly-rig.js';
 import * as THREE from './vendor/three-0.185.1/three.module.min.js';
 
 // Static painted geometry. Bake the skylights and the darker undersides once,
@@ -253,33 +254,14 @@ export function createHangar(){
       box(lamp,0,.16,4.22,.46,.03,.12);
     }
   }
-  side=0;batch(root);
-  // Treat a complete service arm as one obstruction.
-  for(const s of [-1,1]){
-    const x=s*7.15,z=-2.65,h=s===1?5.78:6.64;
-    drum(ink,x,-.73,z,2,.14);drum(steel,x,.05,z,1.45,1.42);
-    drum(white,x,.64,z,1.48,.48);drum(teal,x,.96,z,1.19,.24);
-    bar(ink,x,1.44,s*8.45,h-1.45,z,1.1,.83);
-    bar(gold,x,1.44,s*8.45,h-1.45,z+.25,.83,.88);
-    bar(sun,x,1.44,s*8.45,h-1.45,z+.7,.18,.06);
-    bar(gold,s*8.45,h-1.45,s*5.33,h,z,.83,.86);
-    bar(white,s*8.45,h-1.45,s*5.33,h,z+.44,.38,.04);
-    bar(dark,s*5.33,h,s*4.33,h-.98,z,.43,.48);
-    for(const [u,y,r] of [[x,1.56,.88],[s*8.45,h-1.45,.74],[s*5.33,h,.58]]){
-      drum(ink,u,y,z,r,1.32,true);drum(white,u,y,z+.69,r*.78,.13,true);
-      drum(teal,u,y,z+.78,r*.54,.1,true);drum(lamp,u,y,z+.84,r*.27,.04,true);
-    }
-    box(white,s*4.34,h-1,z,.88,.62,.84);
-    for(const dy of [-.32,.32])box(dark,s*3.94,h-1+dy,z,.64,.15,.4);
-    box(lamp,s*4.25,h-1,z+.43,.38,.15,.06);
-    for(let i=0;i<3;i++)box(ink,s*(7.7+i*.13),1.44+(h-2.89)*(.43+i*.1),z+.73,.58,.09,.04,.33*s);
-    box(white,x,0,z+1.45,.76,.31,.08);
-    box(teal,x,0,z+1.51,.62,.14,.05);
-    obstacle(batch(root));
-  }
+  side=0;
+  const table=batch(root);
+  const rig=root.rig=createRig(root,table,{batch,box,drum,bar,ink,dark,steel,white,gold,sun,teal,lamp});
+  blockers.push(...rig.moving);
   cube.dispose();tube.dispose();disk.dispose();
   const blockerBounds=new THREE.Box3(),pointOnRay=new THREE.Vector3();
   const ray=new THREE.Ray(),size3=new THREE.Vector3();
+  const machines=new Set(rig.moving);
   for(const mesh of blockers){
     const solid=mesh.material;
     const faded=solid===mat?ghost:solid.clone();
@@ -297,10 +279,13 @@ export function createHangar(){
     const top=Math.max(4,bounds.y+1);
     ray.origin.copy(camera.position);
     for(const mesh of blockers){
-      mesh.updateMatrix();
-      blockerBounds.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrix);
-      if(mesh.parent===hall)blockerBounds.applyMatrix4(hall.matrix);
-      blockerBounds.expandByScalar(radius);
+      if(!mesh.visible)continue;
+      mesh.updateWorldMatrix(true,false);
+      blockerBounds.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
+      // Test tool links individually so the moving wrist remains visible
+      // when only the shoulder obstructs the camera.
+      const machine=machines.has(mesh);
+      blockerBounds.expandByScalar(machine?.8:radius);
       let blocked=blockerBounds.containsPoint(ray.origin);
       // Test finite line segments, so a support behind the vehicle stays solid.
       for(let i=0;!blocked&&i<=8;i++){
@@ -309,6 +294,8 @@ export function createHangar(){
         ray.direction.normalize();
         blocked=!!ray.intersectBox(blockerBounds,pointOnRay)&&ray.origin.distanceToSquared(pointOnRay)<length;
       }
+      if(machine&&blocked&&camera.position.z>0&&Math.abs(camera.position.y)<camera.position.z&&Math.abs(camera.position.x)<camera.position.z*.24&&
+          mesh.name!=='lifting-beam')blocked=false;
       const {solid,faded}=mesh.userData.paint;
       mesh.material=blocked?faded:solid;
     }

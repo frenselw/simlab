@@ -166,6 +166,7 @@ export class RocketScene{
     return fit;
   }
   setView(view,reset=false,lock=null){
+    if(view!=='factory')this.hangar.rig.finish();
     this.interruptReturn();
     if(view==='factory'&&reset)this.factoryHeight=13;
     if(view==='follow'&&reset)this.followManual=false;
@@ -357,16 +358,25 @@ export class RocketScene{
       this.followFrame=null;
       if(this.separation)this.separation.visualAge=.6;
     }
+    const rig=this.hangar.rig;
+    const initial=key!==this.craftKey&&this.assemblyCommand?rig.capture():null;
+    if(key!==this.craftKey||!data.workshop&&rig.active)rig.finish();
     if(key!==this.craftKey){
+      const animate=data.workshop&&this.data?.workshop&&this.view==='factory'&&!this.reducedMotion&&this.assemblyCommand;
+      let outgoing=null;
       if(this.rocket){
         if(drop&&data.live&&this.data?.live&&f?.separated&&previous&&!previous.separated&&craft===this.effectCraft){
           this.clearSeparation();
           this.separation={body:this.rocket,...drop,visualAge:0,join:this.rocket.userData.ranges[1].base,height:this.rocket.userData.height};
           for(const child of this.rocket.children)child.visible=Boolean(child.userData.part&&child.userData.part.part!=='boosters'&&(child.userData.part.stage===0||child.userData.part.part==='separator'));
           this.rocket.hullPoints=null;
-        }else{this.scene.remove(this.rocket);dispose(this.rocket);}
+        }else{
+          this.scene.remove(this.rocket);
+          if(animate)outgoing=this.rocket;else dispose(this.rocket);
+        }
       }
       this.canopy=null;this.rocket=buildRocket(data.craft,Boolean(f?.separated),Boolean(f?.capsule?.detached),Boolean(f?.lunar),Boolean(f?.lunar?.landingMission));this.scene.add(this.rocket);this.craftKey=key;
+      if(outgoing&&!this.hangar.rig.prepare(animate.action,this.rocket,outgoing,data.craft,dispose,animate.chime,initial))dispose(outgoing);
     }
     if(this.boosterDrop&&(!data.live||!f||f.t<this.boosterDrop.start||craft!==this.effectCraft))this.clearBoosterDrop();
     if(data.live&&this.data?.live&&!f?.lunar&&f?.boosters?.status==='jettisoned'&&['burning','spent'].includes(this.lastBoosterStatus)&&this.rocket){
@@ -675,7 +685,7 @@ export class RocketScene{
     this.rocket.scale.setScalar(1);this.rocket.position.set(0,0,0);this.rocket.rotation.z=0;
     this.factoryHeight=this.factoryHeight||13;
     const framing=height+(P.hasCapsule(this.data.craft)?0:4.4);
-    this.factoryHeight=framing>13?Math.ceil(framing/5)*5:13;
+    this.factoryHeight=this.hangar.rig.framing(framing>13?Math.ceil(framing/5)*5:13);
     target.set(0,this.factoryHeight*.44,0);
     return Math.max(24,this.factoryHeight*1.85);
   }
@@ -1217,16 +1227,24 @@ export class RocketScene{
   }
   gripRect(){
     if(!this.rocket?.userData.parts.length)return null;this.rocket.updateMatrixWorld();const box=this.rocket.userData.partBounds.clone().applyMatrix4(this.rocket.matrixWorld);
+    if(this.hangar.rig.active){
+      for(const part of this.rocket.userData.parts)box.expandByObject(part);
+    }
     const points=[];for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z])points.push(this.project(new THREE.Vector3(x,y,z)));
     const left=Math.min(...points.map(p=>p.x))-5,right=Math.max(...points.map(p=>p.x))+5,top=Math.min(...points.map(p=>p.y))-5,bottom=Math.max(...points.map(p=>p.y))+5,width=Math.max(44,right-left),height=Math.max(44,bottom-top);return {left:(left+right-width)/2,top:(top+bottom-height)/2,width,height};
   }
   pickPart(x,y,touch=false){
     if(!this.rocket?.visible)return null;const rect=this.host.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(x/rect.width*2-1,1-y/rect.height*2),this.camera);
-    for(const hit of ray.intersectObjects(this.rocket.userData.parts,true)){let node=hit.object;while(node&&!node.userData.part)node=node.parent;if(node?.userData.part)return {...node.userData.part};}
+    for(const hit of ray.intersectObjects(this.rocket.userData.parts,true)){let node=hit.object;while(node?.visible&&!node.userData.part)node=node.parent;if(node?.visible&&node.userData.part)return {...node.userData.part};}
     if(touch){let best=null,distance=24;for(const p of this.partPoints()){const d=Math.hypot(p.x-x,p.y-y);if(d<distance){distance=d;best={stage:p.stage,part:p.part,ordinal:p.ordinal,index:p.index};}}return best;}return null;
   }
-  partPoints(){return this.rocket?.userData.parts.map(part=>({...part.userData.part,...this.project(part.userData.pickY===undefined?new THREE.Box3().setFromObject(part).getCenter(new THREE.Vector3()):this.rocket.localToWorld(new THREE.Vector3(0,part.userData.pickY,0)))}))||[];}
+  partPoints(){return this.rocket?.userData.parts.map(part=>({...part.userData.part,...this.project(part.userData.pickY===undefined?new THREE.Box3().setFromObject(part).getCenter(new THREE.Vector3()):part.localToWorld(new THREE.Vector3(0,part.userData.pickY,0)))}))||[];}
   dragPart(part,x,y,snap,source,craft){
+    if(!this.reducedMotion){
+      const target=part&&snap!=null?this.slotPoints(part,source)[snap]:null;
+      const h=target?.localY??this.rocket.userData.height;
+      this.hangar.rig.aim(part?{part,shielded:this.data.craft.boosters&&h<7.25,snap:!!target,y:part==='boosters'?3.4:Math.max(1.32,h+.5)}:null);
+    }
     const key=craft?JSON.stringify(craft):null;
     if(key!==this.assemblyPreviewKey){if(this.assemblyPreview){this.scene.remove(this.assemblyPreview);dispose(this.assemblyPreview);this.assemblyPreview=null;}this.assemblyPreviewKey=key;if(craft){this.assemblyPreview=buildRocket(craft,false);this.scene.add(this.assemblyPreview);}}
     if(this.assemblyPreview){this.assemblyPreview.visible=true;if(this.dragGhost)this.dragGhost.visible=false;this.draw();return;}

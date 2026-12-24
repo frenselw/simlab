@@ -338,3 +338,9 @@ Chrome 手機模擬以 769 px 的 body 最小高度及捲動還原重現問題�
 沿用非評核工作台，無新增依賴、評分或快照。小圖標保留 44 px 觸控區。回正沿用繪圖迴圈，驗證近景、軌道、縮放、暫停、打斷及不改變任務。橫向拖曳以相對角度取代 10° 轉盤，驗證跨零、拖動預覽、放手套用、取消、鍵盤、±1° 及不同畫幅。
 
 本機 Chrome 驗證（非真機）沿用 controls 及 distant-camera 的 cameraFreedom 案例，來源版通過 320×568、390×844、844×390、1280×800 轉向、跨零、取消與鍵盤操作，以及回正中間值、打斷、任務狀態不變和手勢檢查。Sites 本機包另測 320×568、382×674、844×390 的 67° 拖動預覽和放手套用，取樣兩種地圖平移與 3 倍縮放、鎖定地球後的回正。19 個 Node 測試檔及 check:tests 通過。證據位於 output/playwright/rocket-side-booster-lab/（steer-reset-report.json、selenium-steer2.json、rocket-steering-views.png）。私人 Sites v20。
+
+### 2026-12-24 工場機械組裝
+
+沿用非評核工作台，沒有新增評分、快照或外部資源。機械臂、吊機、轉台僅呈現已接受的組裝指令。接合預覽不提交，取消還原，快速連按及離開工場不等待動畫。用現有 Three.js 及音效開關。測試第一級、第二級、兩對助推器、移位與拆卸、拖放取消、快速加裝、減少動態效果、即時發射及返回。檢查可信觸控、旋轉遮擋、閒置重畫與畫面尺寸，安排使用者角度、3D 與狀態審核。
+
+驗證與審核（三位獨立審核員，私人 Sites v21）修正了拖放接合重播、移動中零件取選與遮擋、連續點選手臂退回、腕部超出可達距離、太空艙吊夾與拆卸構圖。既有 assembly 瀏覽器案例加入可信觸控、拖放取消與接合、分級、雙對助推器、拆除、減少動態效果、運動中發射和關節連接檢查。本機 Chrome 來源版 assembly 及 stageCamera 通過，另有 19 個 Node 測試檔及 check:tests 通過。沿用現有註冊，assets.json 加入 assembly-rig.js。證據在 output/playwright/rocket-side-booster-lab/rig-final-report.json、rocket-assembly.png、rocket-assembly.mp4。短片以實際工場按動畫進度取樣，播放速度不代表手機幀率。機械動畫按組裝接點編排，未建模完整工業碰撞或搬運倉庫。未驗實體手機。

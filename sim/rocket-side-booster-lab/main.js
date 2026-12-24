@@ -104,9 +104,16 @@ function command(action,options){
   if(watching&&['ignite','stop','control','separate','jettison','capsule-separate','arm-chute'].includes(action.type))return false;
   if(['select-body','workshop'].includes(action.type))watching=null;
   const before=controller.state;
-  if(!controller.command(action,options))return false;
+  // Controller renders synchronously. Only a committed craft change can
+  // start a job; transient drag previews never change mission data.
+  const assembly=scene&&before?.phase==='workshop'&&['part','insert','transfer','boosters','separator','capsule'].includes(action.type);
+  if(assembly)scene.assemblyCommand={action,chime:()=>sound.cue('snap')};
+  try{
+    if(!controller.command(action,options))return false;
+  }finally{if(assembly)scene.assemblyCommand=null;}
   clearToast();
-  if(!separationTypes.has(action.type))sound.action(action,before,controller.state);
+  if(assembly&&scene.hangar.rig.active)sound.cue('servo');
+  else if(!separationTypes.has(action.type))sound.action(action,before,controller.state);
   if(action.type==='capsule-separate')lastPaths=-Infinity;
   if(action.type==='moon-takeover'||action.type==='moon-interrupt'||action.type==='manual'){
     if(action.type==='manual')releaseReturnCamera();warp=actualWarp=1;warpSeconds=warpElapsed=0;render();
@@ -855,7 +862,7 @@ fetch(new URL('./assets/sky-ephemeris.json',import.meta.url)).then(response=>{
   d.skyAvailability.textContent='天文資料暫不可用。飛行仍可使用固定光照。';
 });
 try{const {RocketScene}=await import('./scene.js');scene=new RocketScene(d.sceneHost,fault=>{interaction?.cancel();renderLost=fault!=='restored';renderMessage=renderLost?'3D 圖像暫時中斷，飛行已暫停。恢復後請按繼續。':'';controller.pause();render();});scene.setView(view);}catch(_){renderLost=true;renderMessage='3D 圖像或本地材質未能載入。請重新整理頁面再試。';}
-interaction=RocketInteraction.install(d,{allowed:kind=>!renderLost&&Boolean(scene)&&(kind==='camera'?Boolean(controller.state):controller.editable&&(['part','installed'].includes(kind)&&controller.state.phase==='workshop')),select:(part,source)=>{selectedInstalled=null;assemblyWarning();selectedPart=part;assemblyDrag={part,source};if(view!=='factory')setView('factory');assemblyHint('已選'+stageName(part)+'。');render();},label:stageName,pickPart:(x,y,touch)=>scene?.pickPart(x,y,touch),slots:(part,source)=>scene?.slotPoints(part,source)||[],attach,transfer,selectedInstalled:chooseInstalled,missed:()=>{assemblyHint('無法安裝：請對準相容接點；已有引擎或四箱已滿時須先取出零件。');assemblyWarning('無法安裝：位置不合適或已滿，零件已放回原位。');},drag:(part,x,y,snap,source,returning)=>{assemblyDrag=part?{part,source,snap}:null;const invalid=part&&snap===null&&!returning&&x>=0&&y>=0&&x<=d.stage.clientWidth&&y<=d.stage.clientHeight;assemblyWarning(invalid?'無法安裝：請對準相容且未滿的接點。':'',true);const target=part&&snap!==null?scene.slotPoints(part,source)[snap]:null,craft=target?M.change(controller.state,source?{type:'transfer',from:source.stage,to:target.stage,part,ordinal:source.ordinal,at:target.at}:partAction(part,target.stage,target.at)).craft:null;scene?.dragPart(part,x,y,snap,source,craft);if(part)assemblyHint(returning?'可放回元件箱。':snap!==null?'可安裝。':'尚未對準接點。');positionTargets(controller.state?.phase==='workshop');},rotate:(dx,dy,turn)=>{
+interaction=RocketInteraction.install(d,{allowed:kind=>!renderLost&&Boolean(scene)&&(kind==='camera'?Boolean(controller.state):controller.editable&&(['part','installed'].includes(kind)&&controller.state.phase==='workshop')),select:(part,source)=>{if(scene.hangar.rig.active){scene.hangar.rig.interrupt();}selectedInstalled=null;assemblyWarning();selectedPart=part;assemblyDrag={part,source};if(view!=='factory')setView('factory');assemblyHint('已選'+stageName(part)+'。');render();},label:stageName,pickPart:(x,y,touch)=>scene?.pickPart(x,y,touch),slots:(part,source)=>scene?.slotPoints(part,source)||[],attach,transfer,selectedInstalled:chooseInstalled,missed:()=>{assemblyHint('無法安裝：請對準相容接點；已有引擎或四箱已滿時須先取出零件。');assemblyWarning('無法安裝：位置不合適或已滿，零件已放回原位。');},drag:(part,x,y,snap,source,returning)=>{assemblyDrag=part?{part,source,snap}:null;const invalid=part&&snap===null&&!returning&&x>=0&&y>=0&&x<=d.stage.clientWidth&&y<=d.stage.clientHeight;assemblyWarning(invalid?'無法安裝：請對準相容且未滿的接點。':'',true);const target=part&&snap!==null?scene.slotPoints(part,source)[snap]:null,craft=target?M.change(controller.state,source?{type:'transfer',from:source.stage,to:target.stage,part,ordinal:source.ordinal,at:target.at}:partAction(part,target.stage,target.at)).craft:null;scene?.dragPart(part,x,y,snap,source,craft);if(part)assemblyHint(returning?'可放回元件箱。':snap!==null?'可安裝。':'尚未對準接點。');positionTargets(controller.state?.phase==='workshop');},rotate:(dx,dy,turn)=>{
   // Dragging takes over from the automatic fly-by, never from an explicit lock.
   if(autoView&&returnCamera==='moon'&&scene?.cameraLock==='moon'){
     scene.orbitOrientation=scene.camera.quaternion.clone();
@@ -873,6 +880,7 @@ function animate(now){const drawn=scene?.renderCount,interval=lastFrame?now-last
   let hudDue=false;
   if(controller.running&&controller.state?.flight&&!renderLost){const f=RocketRecovery.selected(controller.state.flight);const separation=RocketRuntime.separationPlayback(controller.state.flight);const step=separation.active?Math.min(.25,elapsed):RocketRuntime.warpLimit(controller.state.flight,separation)===1?Math.min(.05,elapsed):elapsed;const rate=RocketRuntime.advanceFrame(controller,step,warp);warpSeconds+=elapsed;warpElapsed+=rate*step;if(warpSeconds>=.5){actualWarp=warpElapsed/warpSeconds;warpSeconds=warpElapsed=0;}if(!f.lunar&&f.t-trailTime>=1){trail.push(f.state.slice(0,3));if(trail.length>600)trail.shift();trailTime=f.t;}if(now-lastHud>100||!controller.running){lastHud=now;hudDue=true;}}
   // Advance all effects first. HUD refresh and camera changes share this frame's draw.
+  if(!document.hidden&&!renderLost&&scene?.view==='factory'&&scene.hangar.rig.advance(now))scene.cameraDirty=true;
   scene?.advanceCameraReturn(now);
   const effectsDirty=scene?.animateEffects(now,false);
   if(hudDue)render();
