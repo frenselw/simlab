@@ -53,7 +53,14 @@ async function click(selector,useTouch){
   if(parent)await click(parent,useTouch);
   const p=await call(`const e=d.querySelector(${JSON.stringify(selector)});if(!e||e.disabled||e.hidden)throw Error('Unavailable '+${JSON.stringify(selector)});e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,touch:innerWidth<960};`);await pointer({x:p.x,y:p.y},undefined,useTouch??p.touch);if(selector==='#fullscreenButton')await H.evaluate(cdp,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');}
 async function key(name){const event=name==='Enter'?{key:name,code:name,windowsVirtualKeyCode:13}:{key:name};await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',...event,...(name==='Enter'?{text:'\r'}:{})});await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',...event});}
-async function pitch(value){const p=await call(`const e=d.getElementById('pitchDial');e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect(),a=${value}*Math.PI/180;return{x:r.x+r.width/2+Math.sin(a)*r.width*.32,y:r.y+r.height/2-Math.cos(a)*r.height*.32,touch:innerWidth<960};`);await pointer({x:p.x,y:p.y},undefined,p.touch);}
+async function pitch(value){
+  const p=await call(`const e=d.getElementById('pitchDial');e.scrollIntoView({block:'nearest'});
+    const r=e.getBoundingClientRect();return{x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),
+      angle:Number(e.getAttribute('aria-valuenow')),touch:innerWidth<960};`);
+  const delta=(value-p.angle+540)%360-180;
+  const from={x:p.x,y:p.y};
+  await pointer(from,delta?{x:p.x+delta,y:p.y}:from,p.touch);
+}
 async function throttle(value){
   const p=await call(`const e=d.getElementById('throttleSlider'),r=e.getBoundingClientRect(),x=v=>r.x+10+(r.width-20)*v/100;
     return {y:r.y+r.height/2,from:x(Number(e.value)),to:x(${value}),touch:innerWidth<960};`);
@@ -144,7 +151,7 @@ async function assembly(base,label){await viewport(390,844);await open(base);
   for(const part of ['engine-1','boosters','large','capsule'])await install(part);
   assert(await call('const c=app.getState().craft;return c.boosters===4&&c.stages[0].large===2&&c.stages[1].large===1&&RocketParts.complete(c);'));
   await click('#launchButton');assert.equal(await call('return app.getState().phase;'),'pad');await click('#igniteButton');await wait(()=>call('return app.getState().flight.status==="flying";'),'native liftoff');await click('#playButton');assert(!await call('return app.controller.running;'));const before=await call('return app.getState().flight.state;');await click('#separateButton');assert(await call('return app.getState().flight.boosters.status==="jettisoned"&&app.getScene().boosterDrop.pieces.length===4;'));assert.deepEqual(await call('return app.getState().flight.state;'),before);await call('app.controller.play();app.controller.tick(1,20000);app.controller.pause();');assert(await call('return app.getScene().boosterDrop.pieces.every(p=>p.coast.fuel>0&&p.flame.visible);'));await shot(label+'-explorer-boosters');await click('#separateButton');assert(await call('return app.getState().flight.active===1&&!app.getState().flight.controls.lit;'));await click('#igniteButton');assert(await call('return app.controller.running&&app.getState().flight.controls.lit;'));await call('app.controller.pause();');await click('#returnWorkshop');assert(await call('return app.getState().phase==="workshop"&&RocketParts.complete(app.getState().craft);'));await click('#launchButton');assert.equal(await call('return app.getState().phase;'),'pad');await cdp.send('Page.reload');await wait(()=>call('return Boolean(app?.getScene());'),'fresh refresh');assert.deepEqual(await call('return app.getState();'),M.fresh());assert(await call('return window.__lmsReads===0&&window.__lmsWrites===0&&window.__storageWrites===0;'));report.flows.push({label,case:'assembly',trustedTouch:true,fourPoweredBoosters:true,twoStages:true,repeatable:true,freshRefresh:true});}
-async function controls(base,label){for(const [width,height]of [[320,568],[390,844],[844,390],[1280,800]]){await viewport(width,height);const state=T.launched();state.flight.state=[P.R+100000,0,0,300,400,0];state.flight.status='flying';state.flight.controls.lit=false;state.phase='coast';await open(base,state);await call('window.__touches=[];d.getElementById("flightControls").addEventListener("pointerdown",e=>window.__touches.push({id:e.target.id,trusted:e.isTrusted,type:e.pointerType}));');for(const angle of [0,47,90,180,270,350]){await pitch(angle);assert.equal(await call('return app.getState().flight.controls.angle;'),Math.round(angle/10)*10);}for(const value of [0,20,23,23,50,80,100]){await throttle(value);const actual=await call('return Number(d.getElementById("throttleSlider").value);');
+async function controls(base,label){for(const [width,height]of [[320,568],[390,844],[844,390],[1280,800]]){await viewport(width,height);const state=T.launched();state.flight.state=[P.R+100000,0,0,300,400,0];state.flight.status='flying';state.flight.controls.lit=false;state.phase='coast';await open(base,state);await call('window.__touches=[];d.getElementById("flightControls").addEventListener("pointerdown",e=>window.__touches.push({id:e.target.id,trusted:e.isTrusted,type:e.pointerType}));');for(const angle of [0,347,12,47,90,180,270,350]){await pitch(angle);assert.equal(await call('return app.getState().flight.controls.angle;'),angle);}for(const value of [0,20,23,23,50,80,100]){await throttle(value);const actual=await call('return Number(d.getElementById("throttleSlider").value);');
     assert(Math.abs(actual-value)<=3,JSON.stringify({actual,value,width}));assert.equal(await call('return app.getState().flight.controls.throttle;'),actual/100);}await click('[data-pitch="1"]');
   assert.equal(await call('return app.getState().flight.controls.angle;'),351);
   await click('#exactButton');
@@ -1307,8 +1314,13 @@ async function cameraFreedom(base,label){
   assert(mixed.every(row=>Math.abs(row.roll)<1e-6&&row.up>0),JSON.stringify(mixed));
   const prior=await call('return app.getState()');
   await wait(()=>call('return !d.getElementById("resetView").hidden;'),'visible camera reset');
+  assert(await call(`const icon=d.getElementById('resetView');
+    const r=icon.getBoundingClientRect();return r.width>=44&&r.height>=44&&icon.querySelector('svg').getBoundingClientRect().width<=30;`));
   await click('#resetView',true);
-  assert(await call('const s=app.getScene();return s.zoom===1&&!s.followManual&&!s.orbitOrientation;'));
+  await wait(()=>call('const s=app.getScene();return s.cameraReturn?.progress>0&&s.zoom>1&&s.zoom<1.25;'),'camera interpolates');
+  await wait(()=>call('const s=app.getScene();return !s.cameraReturn&&s.zoom===1&&!s.followManual&&!s.orbitOrientation;'),'camera settled');
+  await call('const s=app.getScene();s.rotate(55,22);s.returnToDefault();s.advanceCameraReturn(performance.now()+40);s.draw();s.rotate(-24,10);');
+  assert(await call('const s=app.getScene();return !s.cameraReturn&&s.followManual;'));
   assert.deepEqual(await call('return app.getState()'),prior);
   for(const view of ['orbit','plane']){
     await call(`app.view(${JSON.stringify(view)},true);const s=app.getScene(),pitch=s.view==='follow'?s.followPitch:s.pitch;s.rotate(0,(1.48-pitch)/.006);`);

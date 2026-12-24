@@ -113,7 +113,60 @@ export class RocketScene{
     if(slow){this.quality++;this.sampleAfter=now+5000;this.resize();}
   }
   resetFrameSample(){this.frameSamples.length=0;this.sampleAfter=0;}
+  // Ease the existing camera in its own coordinate system. Flight and map
+  // framing keep updating underneath, even when the simulation is paused.
+  returnToDefault(){
+    if(this.cameraReturn||this.view==='factory')return;
+    const start=this.camera.quaternion.clone();
+    const angles=new THREE.Euler().setFromQuaternion(start,'YXZ');
+    const map=this.orbitFrame;
+    this.cameraReturn={
+      start,angles,zoom:this.zoom,progress:0,elapsed:0,time:performance.now(),
+      locked:this.cameraLock?this.lockedFrame:null,
+      map:map&&{target:map.target.clone(),halfHeight:map.halfHeight,moonCenter:map.moonCenter?.clone()}
+    };
+    this.cameraLock=this.cameraLockUp=null;
+    this.orbitOrientation=start.clone();
+    this.orbitFocus=null;
+    this.followManual=false;
+    this.cameraDirty=true;
+  }
+  advanceCameraReturn(now){
+    const reset=this.cameraReturn;
+    if(!reset)return;
+    // Limit per-frame travel after a stalled frame or a background tab.
+    reset.elapsed+=THREE.MathUtils.clamp(now-reset.time,0,64);
+    reset.time=now;
+    const t=reset.progress=THREE.MathUtils.smootherstep(reset.elapsed,0,this.reducedMotion?160:620);
+    this.zoom=Math.pow(reset.zoom,1-t);
+    if(t===1){
+      this.cameraReturn=null;
+      this.orbitOrientation=null;
+    }else if(isOrbitView(this.view)){
+      this.orbitOrientation.slerpQuaternions(reset.start,orbitAttitude(this.yaw,this.pitch),t);
+    }
+    this.cameraDirty=true;
+  }
+  interruptReturn(){
+    if(!this.cameraReturn)return;
+    this.cameraReturn=null;
+    if(this.view==='follow')this.followManual=true;
+    else this.lockOrbitFrame();
+  }
+  returnMapFit(fit){
+    const reset=this.cameraReturn;
+    if(!reset?.map)return fit;
+    const from=reset.map;
+    if(from.moonCenter&&fit.moonCenter){
+      from.target.sub(from.moonCenter).add(fit.moonCenter);
+      from.moonCenter.copy(fit.moonCenter);
+    }
+    fit.target.lerp(from.target,1-reset.progress);
+    fit.halfHeight=THREE.MathUtils.lerp(from.halfHeight,fit.halfHeight,reset.progress);
+    return fit;
+  }
   setView(view,reset=false,lock=null){
+    this.interruptReturn();
     if(view==='factory'&&reset)this.factoryHeight=13;
     if(view==='follow'&&reset)this.followManual=false;
     this.cameraViews.set(this.view,{yaw:this.yaw,pitch:this.pitch,zoom:this.zoom,orbitFocus:this.orbitFocus,
@@ -126,6 +179,7 @@ export class RocketScene{
   }
   setCameraLock(lock){
     if(lock===this.cameraLock)return;
+    this.interruptReturn();
     this.cameraLock=lock;this.cameraLockUp=null;this.cameraDirty=true;
   }
   placeLockedCamera(craft,body,distance,radius,rotation,skyFrame,lunarBasis){
@@ -157,6 +211,7 @@ export class RocketScene{
   }
   setZoom(value){
     if(Number.isFinite(value)){
+      this.interruptReturn();
       const max=this.orbitFrame?Math.max(32,this.orbitFrame.halfHeight/.4):2.5;
       const next=THREE.MathUtils.clamp(value,this.orbitFrame ? .05 : .4,max);
       if(next!==this.zoom){
@@ -172,6 +227,7 @@ export class RocketScene{
   }
   transformOrbit(factor,from,to){
     if(!isOrbitView(this.view)||!this.orbitFrame)return false;
+    this.interruptReturn();
     if(!Number.isFinite(from.x+from.y+to.x+to.y)){this.setZoom(this.zoom*factor);return true;}
     this.lockOrbitFrame();
     const canvas=this.host.getBoundingClientRect(),{halfHeight,target}=this.orbitFocus,{right,up}=this.orbitFrame;
@@ -183,6 +239,7 @@ export class RocketScene{
   }
   rotate(dx,dy,draw=true,turn=dx*.008){
     if(this.cameraLock||!(dx||dy||turn))return false;
+    this.interruptReturn();
     if(this.view==='factory'){
       this.yaw=O.wrap(this.yaw+dx*.008);
       this.pitch=THREE.MathUtils.clamp(this.pitch+dy*.006,-1.5,1.5);
@@ -281,7 +338,7 @@ export class RocketScene{
       this.moonMap=moonMap;this.orbitFrame=null;
       this.cameraViews.delete('orbit');this.cameraViews.delete('plane');
       this.orbitFocus=null;
-      if(isOrbitView(this.view))this.zoom=1;
+      if(isOrbitView(this.view)){this.zoom=1;this.cameraReturn=null;}
     }
     const other=data.other,otherKey=other?JSON.stringify([other.craft,other.capsule?.detached]):'',oldCapsule=previous?.capsule?.detached?previous:this.data?.other?.capsule?.detached?this.data.other:null,newCapsule=f?.capsule?.detached?f:other?.capsule?.detached?other:null;
     let carriedCanopy=null,carriedLanding=null;
@@ -575,6 +632,7 @@ export class RocketScene{
       // Preserve the user's offset relative to the moving Moon.
       if(fit.moonCenter)fit.target.sub(fit.moonCenter).add(center);
       fit.moonCenter=center;
+      this.returnMapFit(fit);
       target.copy(fit.target);
       const height=fit.halfHeight/this.zoom;
       this.orbitFrame={...fit,right,up,pixelsPerUnit:this.host.clientHeight/(2*height)};
@@ -606,6 +664,7 @@ export class RocketScene{
       const sphere=geometry.boundingSphere;range=Math.max(range,sphere.center.length()+sphere.radius);
     }
     const fit=this.orbitFocus||{target:right.clone().multiplyScalar((left+rightEdge)/2).addScaledVector(up,(bottom+top)/2),halfHeight:1.2*Math.max((rightEdge-left)/(2*aspect),(top-bottom)/2)};
+    this.returnMapFit(fit);
     target.copy(fit.target);
     const displayHeight=fit.halfHeight/this.zoom;
     this.orbitFrame={...fit,right,up,pixelsPerUnit:this.host.clientHeight/(2*displayHeight)};
@@ -850,7 +909,23 @@ export class RocketScene{
       const limb=THREE.MathUtils.degToRad(moonLocal?7:-7);
       cameraPitch=Math.min(followPitchLimit,Math.max(cameraPitch,Math.PI/2-earthRadius+limb));
     }
-    if(this.view==='follow')this.followPitch=cameraPitch;
+    if(this.view==='follow'){
+      this.followPitch=cameraPitch;
+      const reset=this.cameraReturn;
+      if(reset){
+        const {start,angles,progress:t}=reset;
+        if(reset.locked){
+          this.orbitOrientation.slerpQuaternions(start,orbitAttitude(cameraYaw,cameraPitch),t);
+          target.lerp(reset.locked.target,1-t);
+          distance=THREE.MathUtils.lerp(reset.locked.distance*reset.zoom,distance,t);
+        }else{
+          // Independent pitch/yaw keeps the horizon level even on a half turn.
+          const delta=cameraYaw-angles.y;
+          const yaw=angles.y+Math.atan2(Math.sin(delta),Math.cos(delta))*t;
+          this.orbitOrientation.copy(orbitAttitude(yaw,THREE.MathUtils.lerp(-angles.x,cameraPitch,t)));
+        }
+      }
+    }
     if(!space){distance/=this.zoom;this.camera.fov=40;}
     const moonRadius=lunar?RocketLunar.MOON_RADIUS*(space?3/P.R:.001):0;
     this.moonTarget=skyFrame?new THREE.Vector3(...skyFrame.moon).applyQuaternion(worldRotation)
@@ -937,6 +1012,7 @@ export class RocketScene{
     this.camera.far=space?Math.max(150,distance*4):factory||!f?500:Math.max(20000,this.camera.position.distanceTo(this.earth.position)+this.halo.scale.x);
     if(moonPosition)this.camera.far=Math.max(this.camera.far,this.camera.position.distanceTo(moonPosition)+moonRadius+1);
     this.camera.lookAt(target);
+    if(lockedBody)this.lockedFrame={target:target.clone(),distance};
     // At metre-to-planet distances the Float32 perspective coefficient can
     // round past -1 and clip entire faces before logarithmic depth runs.
     // Project with a distant finite plane (rounds to -1 on the GPU). Keep

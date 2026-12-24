@@ -203,11 +203,16 @@ function resetView(){
   if(!scene||renderLost)return;
   interaction?.cancel();
   if(scene.cameraLock)releaseReturnCamera();
-  setView(view,true);
+  if(!controller.state?.flight){setView(view,true);return;}
+  interaction?.resetPan();
+  closeCameraLockMenu();
+  scene.returnToDefault();
+  renderScene();
 }
 d.resetView.addEventListener('click',resetView);
 function updateNavigationMarkers(){
   const adjusted=scene&&(scene.orbitOrientation||scene.orbitFocus||scene.cameraLock||scene.zoom!==1);
+  d.resetView.dataset.returning=String(!!scene?.cameraReturn);
   d.resetView.hidden=!adjusted||renderLost||!controller.state?.flight;
   const markers=!renderLost&&scene?scene.mapMarkers():[];
   const place=(element,point)=>{element.style.left=point.x+'px';element.style.top=point.y+'px';};
@@ -306,7 +311,7 @@ function render(){
     const warpText=separation.active?'分離 · 1×':f?.lunar?lunarStatus:
       controller.running?'實際 '+fmt(actualWarp,1)+'×':limit===1?'發射 · 1×':limit===20?'上限 20×':'最高 '+limit+'×';
     if(d.warpStatus.textContent!==warpText)d.warpStatus.textContent=warpText;
-    if(f&&editable){d.timeValue.textContent=fmt(f.t)+' s';const stageLabel=f.capsule?.detached?(f.lunar?.landingMission?'登月艙':'太空艙'):s.flight?.upperStage?'二級／核心級':f.craft.stages.length===1?'主級':f.active?'上級':'下級';d.playButton.textContent=controller.running?'暫停':'繼續';const flightState=controller.ignitionHold>0&&f.status==='pad'?(controller.running?'點火 · 準備離台':'點火程序已暫停'):phase==='pad'?'待發射 · 點火後開始':phase==='ended'?'試飛已結束':controller.running?'飛行中'+(P.burning(f)?' · 固體燃燒中':!f.controls.lit?' · 主引擎關閉，滑行中':''):'已暫停';d.flightState.textContent=stageLabel+' · '+flightState;d.flightState.title=d.flightState.textContent;d.throttleValue.textContent=fmt(f.controls.throttle*100,0)+'%';d.pitchValue.textContent=fmt(f.controls.mode==='tilt'&&(!f.capsule?.detached||f.capsule.chute.phase==='stowed')?f.controls.angle:RocketRecovery.localAngle(f),0)+'°';d.throttleSlider.value=Math.round(f.controls.throttle*100);d.throttleSlider.style.setProperty('--level',d.throttleSlider.value+'%');if(dialGesture&&(!flightControlAllowed('angle')||dialGesture.body!==(s.flight.controlled||'main')))cancelDial();paintDial(dialGesture?.angle??currentAngle(),Boolean(dialGesture));d.boosterStatus.textContent=f.boosters?({ready:'固體就緒；首次點火會同時點燃助推器。',burning:'固體燃燒中，可提早全部分離；分離後繼續燃燒。',spent:'固體已燃盡，可全部分離；附著乾重 '+(f.craft.boosters*P.BOOSTER.dry)+' kg。',jettisoned:'全部側助推器已分離。'})[f.boosters.status]:'';const useMoon=f.lunar?.landingMission&&f.moon.height<20000000;
+    if(f&&editable){d.timeValue.textContent=fmt(f.t)+' s';const stageLabel=f.capsule?.detached?(f.lunar?.landingMission?'登月艙':'太空艙'):s.flight?.upperStage?'二級／核心級':f.craft.stages.length===1?'主級':f.active?'上級':'下級';d.playButton.textContent=controller.running?'暫停':'繼續';const flightState=controller.ignitionHold>0&&f.status==='pad'?(controller.running?'點火 · 準備離台':'點火程序已暫停'):phase==='pad'?'待發射 · 點火後開始':phase==='ended'?'試飛已結束':controller.running?'飛行中'+(P.burning(f)?' · 固體燃燒中':!f.controls.lit?' · 主引擎關閉，滑行中':''):'已暫停';d.flightState.textContent=stageLabel+' · '+flightState;d.flightState.title=d.flightState.textContent;d.throttleValue.textContent=fmt(f.controls.throttle*100,0)+'%';d.pitchValue.textContent=fmt(f.controls.mode==='tilt'&&(!f.capsule?.detached||f.capsule.chute.phase==='stowed')?f.controls.angle:RocketRecovery.localAngle(f),0)+'°';d.throttleSlider.value=Math.round(f.controls.throttle*100);d.throttleSlider.style.setProperty('--level',d.throttleSlider.value+'%');if(dialGesture&&(!flightControlAllowed('angle')||dialGesture.target!==controlTarget()))cancelDial();paintDial(dialGesture?.angle??currentAngle(),Boolean(dialGesture));d.boosterStatus.textContent=f.boosters?({ready:'固體就緒；首次點火會同時點燃助推器。',burning:'固體燃燒中，可提早全部分離；分離後繼續燃燒。',spent:'固體已燃盡，可全部分離；附著乾重 '+(f.craft.boosters*P.BOOSTER.dry)+' kg。',jettisoned:'全部側助推器已分離。'})[f.boosters.status]:'';const useMoon=f.lunar?.landingMission&&f.moon.height<20000000;
       const restLabel=f.status==='pad'?'待發射':f.status==='landed'?'已着陸':
         f.status==='impact'?(f.lunar?.outcome==='moon-hard-landing'?'硬着陸':'已撞擊'):'';
       const resting=Boolean(restLabel);
@@ -659,18 +664,78 @@ d.playButton.addEventListener('click',togglePlay);
 function flightControlAllowed(key){const f=RocketRecovery.selected(controller.state?.flight);return Boolean(!watching&&f&&controller.editable&&EDIT_PHASE()!=='ended'&&!renderLost&&!RocketRecovery.terminal(f)&&
   (!f.lunar||!RocketLunar.guidanceLocked(f)&&!f.lunar.maneuver&&!f.lunar.entry)&&(key!=='angle'||!f.capsule?.detached||f.capsule.chute.phase==='stowed'));}
 function currentAngle(){const f=RocketRecovery.selected(controller.state?.flight);if(f?.lunar&&(RocketLunar.guidanceLocked(f)||f.controls.mode!=='tilt'))return f.pitch;return f?(f.controls.mode==='tilt'&&(!f.capsule?.detached||f.capsule.chute.phase==='stowed')?f.controls.angle:RocketRecovery.localAngle(f)):0;}
-function paintDial(angle,preview=false){const value=Math.round((angle+360)%360)%360;d.pitchValue.textContent=value+'°';d.pitchNeedle.setAttribute('transform','rotate('+angle+' 72 72)');d.pitchDial.setAttribute('aria-valuenow',value);d.pitchDial.setAttribute('aria-valuetext',value+'度');d.pitchDial.dataset.preview=String(preview);}
+// One CSS pixel per degree. Keep ticks on both sides of the 359° / 0° seam.
+const wrapPitch=angle=>((Math.round(angle)%360)+360)%360;
+for(let angle=-405;angle<=405;angle+=45){
+  const mark=document.createElement('span');
+  mark.textContent=wrapPitch(angle)+'°';
+  mark.style.left=(405+angle)+'px';
+  d.pitchTape.append(mark);
+}
+// Fade whole labels before the edge clips a digit (e.g. 315° to 15°).
+let tapeWidth=0;
+function positionTape(value){
+  const shift=value>180?360-value:-value;
+  d.pitchTape.style.transform='translateX('+shift+'px)';
+  for(const [i,mark] of Array.from(d.pitchTape.children).entries()){
+    const room=tapeWidth/2-Math.abs(i*45-405+shift);
+    const opacity=String(Math.max(0,Math.min(1,(room-12)/9)));
+    if(mark.style.opacity!==opacity)mark.style.opacity=opacity;
+  }
+}
+new ResizeObserver(([entry])=>{
+  tapeWidth=entry.contentRect.width;
+  positionTape(Number(d.pitchDial.getAttribute('aria-valuenow')));
+}).observe(d.pitchDial);
+function paintDial(angle,preview=false){
+  const value=wrapPitch(angle);
+  if(d.pitchDial.dataset.preview===String(preview)&&d.pitchDial.getAttribute('aria-valuenow')===String(value))return;
+  d.pitchValue.textContent=d.pitchPreviewValue.textContent=value+'°';
+  d.pitchPreview.hidden=!preview;
+  positionTape(value);
+  d.pitchNeedle.setAttribute('transform','rotate('+value+' 18 18)');
+  d.pitchDial.setAttribute('aria-valuenow',value);
+  d.pitchDial.setAttribute('aria-valuetext',value+'度');
+  d.pitchDial.dataset.preview=String(preview);
+}
 function cancelDial(){if(!dialGesture)return;const id=dialGesture.id;dialGesture=null;if(d.pitchDial.hasPointerCapture(id))d.pitchDial.releasePointerCapture(id);paintDial(currentAngle());}
-function dialPoint(e){const r=d.pitchDial.getBoundingClientRect(),x=e.clientX-r.x-r.width/2,y=e.clientY-r.y-r.height/2,span=Math.hypot(x,y);return span<r.width*.12||span>r.width/2?null:(Math.round(Math.atan2(x,-y)*18/Math.PI)*10+360)%360;}
-d.pitchDial.addEventListener('pointerdown',e=>{if(!flightControlAllowed('angle')||e.isPrimary===false||e.button!==0)return;const angle=dialPoint(e);if(angle===null)return;e.preventDefault();dialGesture={id:e.pointerId,angle,body:controller.state.flight.controlled||'main'};d.pitchDial.setPointerCapture(e.pointerId);d.pitchDial.focus({preventScroll:true});paintDial(angle,true);});
-d.pitchDial.addEventListener('pointermove',e=>{if(dialGesture?.id!==e.pointerId)return;const angle=dialPoint(e);if(angle!==null){dialGesture.angle=angle;paintDial(angle,true);}});
-d.pitchDial.addEventListener('pointerup',e=>{if(dialGesture?.id!==e.pointerId)return;const angle=dialPoint(e)??dialGesture.angle,allowed=flightControlAllowed('angle');cancelDial();if(allowed)controls('angle',angle);});
-for(const event of ['pointercancel','lostpointercapture'])d.pitchDial.addEventListener(event,cancelDial);
+function dialPoint(e){
+  const delta=e.clientX-dialGesture.start;
+  if(!dialGesture.moved&&Math.abs(delta)<3)return dialGesture.initial;
+  dialGesture.moved=true;
+  return wrapPitch(dialGesture.initial+delta);
+}
+d.pitchDial.addEventListener('pointerdown',e=>{
+  if(!flightControlAllowed('angle')||e.isPrimary===false||e.button!==0)return;
+  e.preventDefault();
+  const angle=wrapPitch(currentAngle());
+  const rect=d.pitchDial.getBoundingClientRect();
+  d.pitchPreview.style.left=(rect.left+rect.width/2-d.stage.getBoundingClientRect().left)+'px';
+  dialGesture={id:e.pointerId,start:e.clientX,initial:angle,angle,target:controlTarget()};
+  d.pitchDial.setPointerCapture(e.pointerId);
+  d.pitchDial.focus({preventScroll:true});
+  paintDial(angle,true);
+});
+d.pitchDial.addEventListener('pointermove',e=>{
+  if(dialGesture?.id!==e.pointerId)return;
+  dialGesture.angle=dialPoint(e);
+  paintDial(dialGesture.angle,true);
+});
+d.pitchDial.addEventListener('pointerup',e=>{
+  if(dialGesture?.id!==e.pointerId)return;
+  const angle=dialPoint(e);
+  const apply=angle!==dialGesture.initial&&flightControlAllowed('angle')&&dialGesture.target===controlTarget();
+  cancelDial();
+  if(apply)controls('angle',angle);
+});
+for(const event of ['pointercancel','lostpointercapture'])d.pitchDial.addEventListener(event,e=>{
+  if(e.pointerId===dialGesture?.id)cancelDial();
+});
 document.addEventListener('pointerdown',e=>{if(dialGesture&&e.pointerId!==dialGesture.id)cancelDial();},true);
 d.pitchDial.addEventListener('keydown',e=>{if(e.key==='Escape'&&dialGesture){e.preventDefault();cancelDial();return;}if(!flightControlAllowed('angle'))return;const delta={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:10,PageDown:-10}[e.key];if(delta===undefined&&!['Home','End'].includes(e.key))return;e.preventDefault();cancelDial();controls('angle',e.key==='Home'?0:e.key==='End'?359:(Math.round(currentAngle())+delta+360)%360);});
 // A 10% drag on the compact range can be shorter than native touch slop.
 let sliderPointer=null;
-const throttleTarget=()=>[controller.state.flight?.controlled,selectedFlight()?.active,selectedFlight()?.capsule?.detached].join("/");
+const controlTarget=()=>[controller.state.flight?.controlled,selectedFlight()?.active,selectedFlight()?.capsule?.detached].join("/");
 function dragThrottle(e){
   if(!flightControlAllowed('throttle'))return;
   const r=d.throttleSlider.getBoundingClientRect();
@@ -684,12 +749,12 @@ d.throttleSlider.addEventListener('pointerdown',e=>{
   d.throttleSlider.setPointerCapture(e.pointerId);
   const r=d.throttleSlider.getBoundingClientRect();
   const thumb=r.left+10+selectedFlight().controls.throttle*(r.width-20);
-  sliderPointer={id:e.pointerId,x:e.clientX,drag:Math.abs(thumb-e.clientX)>10,body:throttleTarget()};
+  sliderPointer={id:e.pointerId,x:e.clientX,drag:Math.abs(thumb-e.clientX)>10,body:controlTarget()};
   if(sliderPointer.drag)dragThrottle(e);
 });
 for(const type of ['pointermove','pointerup'])d.throttleSlider.addEventListener(type,e=>{
   if(sliderPointer?.id!==e.pointerId)return;
-  if(sliderPointer.body!==throttleTarget()){sliderPointer=null;return}
+  if(sliderPointer.body!==controlTarget()){sliderPointer=null;return}
   sliderPointer.drag||=Math.abs(e.clientX-sliderPointer.x)>=3;
   if(sliderPointer.drag)dragThrottle(e);
   if(type==='pointerup')sliderPointer=null;
@@ -808,6 +873,7 @@ function animate(now){const drawn=scene?.renderCount,interval=lastFrame?now-last
   let hudDue=false;
   if(controller.running&&controller.state?.flight&&!renderLost){const f=RocketRecovery.selected(controller.state.flight);const separation=RocketRuntime.separationPlayback(controller.state.flight);const step=separation.active?Math.min(.25,elapsed):RocketRuntime.warpLimit(controller.state.flight,separation)===1?Math.min(.05,elapsed):elapsed;const rate=RocketRuntime.advanceFrame(controller,step,warp);warpSeconds+=elapsed;warpElapsed+=rate*step;if(warpSeconds>=.5){actualWarp=warpElapsed/warpSeconds;warpSeconds=warpElapsed=0;}if(!f.lunar&&f.t-trailTime>=1){trail.push(f.state.slice(0,3));if(trail.length>600)trail.shift();trailTime=f.t;}if(now-lastHud>100||!controller.running){lastHud=now;hudDue=true;}}
   // Advance all effects first. HUD refresh and camera changes share this frame's draw.
+  scene?.advanceCameraReturn(now);
   const effectsDirty=scene?.animateEffects(now,false);
   if(hudDue)render();
   if(!document.hidden&&!renderLost)updateForecast();

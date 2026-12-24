@@ -332,3 +332,9 @@ Chrome 手機模擬以 769 px 的 body 最小高度及捲動還原重現問題�
 沿用非評核工作台合約，無評分、快照及新增相依。近景以當地鉛直方向為準，驗證 21.5 km、跨越 20 km、環月及高軌道的橫直拖動、回正，保留全景與軌道自由轉動。讀取各級、助推器及艙的現有燃料狀態，驗證點火、燃盡、提早分離、剩餘燃料、分艙後觀察與接管、登月任務及窄屏佈局。
 
 驗證（本機 Chrome 模擬，非真機）沿用 stageCamera、cameraFreedom 案例，來源版兩項針對性測試及 19 個 Node 測試檔、check:tests 均通過。在 19.9、21、21.5、10,500 km 測試交替轉向及俯仰，近景保持水平，可信觸控回正不改變模型。測試一級 68%、四枚助推器合計 2,880 / 12,000 kg、提早分離一級剩餘 13%、太空艙及二級互換。Sites 本機包測試地球及約 92 km 環月分艙、登月艙 260 kg 與二級不足 1% 切換，320、382、680、844、1100、1280 px 佈局。證據見 output/playwright/rocket-side-booster-lab/（horizon-fuel-report.json、selenium-fuel.json、selenium-lunarhud.json、rocket-fuel-views.png）。私人 Sites v19。
+
+### 2026-12-24 平滑回正與轉向刻度尺
+
+沿用非評核工作台，無新增依賴、評分或快照。小圖標保留 44 px 觸控區。回正沿用繪圖迴圈，驗證近景、軌道、縮放、暫停、打斷及不改變任務。橫向拖曳以相對角度取代 10° 轉盤，驗證跨零、拖動預覽、放手套用、取消、鍵盤、±1° 及不同畫幅。
+
+本機 Chrome 驗證（非真機）沿用 controls 及 distant-camera 的 cameraFreedom 案例，來源版通過 320×568、390×844、844×390、1280×800 轉向、跨零、取消與鍵盤操作，以及回正中間值、打斷、任務狀態不變和手勢檢查。Sites 本機包另測 320×568、382×674、844×390 的 67° 拖動預覽和放手套用，取樣兩種地圖平移與 3 倍縮放、鎖定地球後的回正。19 個 Node 測試檔及 check:tests 通過。證據位於 output/playwright/rocket-side-booster-lab/（steer-reset-report.json、selenium-steer2.json、rocket-steering-views.png）。私人 Sites v20。

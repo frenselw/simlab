@@ -143,7 +143,8 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 .reentry-gauge{display:flex;flex-direction:column;gap:3px;margin-top:5px;padding-top:5px;border-top:1px solid #bdceca;font-size:12px;line-height:1.35;font-weight:600;color:#21776e}.reentry-gauge.warning{color:#a64d29}.reentry-gauge[hidden]{display:none}
 
 /* Direct flight controls keep the surrounding panel available for scrolling. */
-.direction-grid{gap:12px;align-items:start}.direction-grid .control-setting{display:flex;flex-direction:column;align-items:center}.direction-grid .range-label{align-self:stretch}.direction-grid .fine-controls{display:flex;width:100%;margin-top:6px}.direction-grid .fine-controls button{flex:1;min-width:44px;min-height:44px}.pitch-dial{width:min(100%,144px);aspect-ratio:1;flex:none;border-radius:50%;clip-path:circle(50%);touch-action:none;cursor:crosshair;outline-offset:3px}.pitch-dial svg{display:block;width:100%;height:100%;pointer-events:none;user-select:none}.pitch-dial:focus-visible{outline:3px solid #e9ae3c;outline-offset:-4px}.pitch-dial[aria-disabled=true]{opacity:.43;cursor:default}.dial-face{fill:#f0f6f1;stroke:#91b8ac;stroke-width:2}.dial-ring{fill:#fffefa;stroke:#cadbd3;stroke-width:1}.dial-ticks{fill:none;stroke:#8aa59b;stroke-width:1.5}.dial-labels{font-size:10px;font-weight:650;text-anchor:middle;fill:#4d6d65}.dial-needle{fill:#167b78}.dial-hub{fill:#fffefa;stroke:#167b78;stroke-width:3}.pitch-dial[data-preview=true] .dial-needle{fill:#d18135}.pitch-dial[data-preview=true] .dial-hub{stroke:#d18135}.throttle-fader{position:relative;display:flex;align-items:center;justify-content:center;height:144px;width:100%;gap:5px}.fader-scale{display:flex;flex-direction:column;justify-content:space-between;height:126px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right;width:27px}#throttleSlider{display:block;flex:none;appearance:none;-webkit-appearance:none;writing-mode:vertical-lr;direction:rtl;width:44px;height:132px;min-height:44px;padding:0;margin:0;border:0;background:transparent;touch-action:none;cursor:ns-resize}.throttle-fader input::-webkit-slider-runnable-track{width:8px;height:100%;border-radius:6px;background:linear-gradient(to top,#167b78 var(--level,100%),#dce7e0 var(--level,100%));box-shadow:inset 0 0 0 1px #91b8ac}.throttle-fader input::-webkit-slider-thumb{margin-left:-11px;appearance:none;-webkit-appearance:none;width:30px;height:18px;border:3px solid #fffefa;border-radius:5px;background:#167b78;box-shadow:0 0 0 1px #4f8b7d,0 2px 3px #203d4725}.throttle-fader input::-moz-range-track{width:8px;border-radius:6px;background:linear-gradient(to top,#167b78 var(--level,100%),#dce7e0 var(--level,100%))}.throttle-fader input::-moz-range-thumb{width:24px;height:12px;border:3px solid #fffefa;border-radius:5px;background:#167b78;box-shadow:0 0 0 1px #4f8b7d}.throttle-fader:has(input:disabled){opacity:.43}
+.direction-grid{gap:12px;align-items:start}.direction-grid .control-setting{display:flex;flex-direction:column;align-items:center}.direction-grid .range-label{align-self:stretch}.direction-grid .fine-controls{display:flex;width:100%;margin-top:6px}.direction-grid .fine-controls button{flex:1;min-width:44px;min-height:44px}
+.throttle-fader{position:relative;display:flex;align-items:center;justify-content:center;height:144px;width:100%;gap:5px}.fader-scale{display:flex;flex-direction:column;justify-content:space-between;height:126px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right;width:27px}#throttleSlider{display:block;flex:none;appearance:none;-webkit-appearance:none;writing-mode:vertical-lr;direction:rtl;width:44px;height:132px;min-height:44px;padding:0;margin:0;border:0;background:transparent;touch-action:none;cursor:ns-resize}.throttle-fader input::-webkit-slider-runnable-track{width:8px;height:100%;border-radius:6px;background:linear-gradient(to top,#167b78 var(--level,100%),#dce7e0 var(--level,100%));box-shadow:inset 0 0 0 1px #91b8ac}.throttle-fader input::-webkit-slider-thumb{margin-left:-11px;appearance:none;-webkit-appearance:none;width:30px;height:18px;border:3px solid #fffefa;border-radius:5px;background:#167b78;box-shadow:0 0 0 1px #4f8b7d,0 2px 3px #203d4725}.throttle-fader input::-moz-range-track{width:8px;border-radius:6px;background:linear-gradient(to top,#167b78 var(--level,100%),#dce7e0 var(--level,100%))}.throttle-fader input::-moz-range-thumb{width:24px;height:12px;border:3px solid #fffefa;border-radius:5px;background:#167b78;box-shadow:0 0 0 1px #4f8b7d}.throttle-fader:has(input:disabled){opacity:.43}
 @media(max-width:359px){.direction-grid{gap:8px}.direction-grid .range-label{font-size:12px}.direction-grid .range-label output{font-size:15px}.throttle-fader{height:140px}}
 
 /* One compact theme bar; the stage and controls use the reclaimed space. */
@@ -456,13 +457,41 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app #throttleSlider::-webkit-slider-thumb{margin:-7px 0 0;width:20px;height:20px;border-radius:50%;background:#147465;border:4px solid #fffdf0;box-shadow:0 0 0 1px #479585,0 2px 4px #143a323d}
 #app #throttleSlider::-moz-range-track{width:100%;height:7px;background:linear-gradient(to right,#208c79 var(--level),#ccddd3 var(--level))}
 #app #throttleSlider::-moz-range-thumb{width:16px;height:16px;background:#147465;border-radius:50%;border:3px solid #fffdf0}
-#app #pitchDial{width:min(56px,100%);height:auto}
-#pitchDial .dial-face{fill:#fff9e6;stroke:#b19155;stroke-width:3px}
-#pitchDial .dial-ring{fill:#174d4d;stroke:#d3b36b;stroke-width:3px;r:64px}
-#pitchDial .dial-labels{display:none}
-#pitchDial .dial-ticks{stroke:#bce1d1;stroke-width:3px;transform:scale(1.2);transform-origin:50% 50%}
-#pitchDial .dial-needle{fill:#ffd07a}
-#pitchDial .dial-hub{fill:#173e3b;stroke:#fff6d9;stroke-width:4px}
+#app #pitchDial{
+  position:relative;width:calc(100% - 6px);height:46px;cursor:ew-resize;
+  border-radius:12px;touch-action:none;user-select:none;-webkit-touch-callout:none
+}
+#pitchDial:focus-visible{outline:2px solid #b47b29}
+#pitchDial[aria-disabled=true]{opacity:.43;cursor:default}
+.pitch-window{
+  position:absolute;inset:5px 0 4px;overflow:hidden;border-radius:10px;
+  background:linear-gradient(#123b3f,#19605a);box-shadow:inset 0 0 0 1px #154744,0 1px 0 white;
+  pointer-events:none
+}
+#pitchTape{
+  position:absolute;top:0;left:50%;width:810px;margin-left:-405px;height:100%;
+  font:600 13px/1 Arial,sans-serif;color:#fffce6;
+  background:repeating-linear-gradient(to right,#9fc7ba 0 1px,transparent 1px 5px) 0 5px/100% 5px no-repeat,
+             repeating-linear-gradient(to right,#d3e8d6 0 1px,transparent 1px 15px) 0 4px/100% 8px no-repeat
+}
+#pitchTape span{position:absolute;top:16px;transform:translateX(-50%)}
+#pitchTape span::before{content:"";position:absolute;bottom:100%;left:50%;height:12px;border-left:1px solid #fffce6}
+.pitch-window::after{
+  content:"";position:absolute;inset:0;background:linear-gradient(90deg,#113c3f 0%,transparent 20% 80%,#113c3f 100%)
+}
+#pitchDial::after{
+  content:"";position:absolute;top:2px;left:50%;width:12px;height:12px;
+  transform:translateX(-50%);clip-path:polygon(0 0,100% 0,50% 100%);background:#f6b44a
+}
+#pitchDial[data-preview=true] .pitch-window{box-shadow:0 0 0 2px #edb455}
+#pitchPreview{
+  position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:6;
+  display:flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;border-radius:14px;
+  color:#fff9e6;background:#12393bee;border:1px solid #edcc89;pointer-events:none;
+  font:700 23px/1 Arial,sans-serif;font-variant-numeric:tabular-nums
+}
+#pitchPreview svg{width:36px;height:36px}
+#pitchPreview strong{min-width:2em;text-align:center}
 #app .fine-center{grid-column:2;grid-row:1/3;display:grid;grid-template-rows:54px 58px;gap:2px;align-items:center;text-align:center}
 #app .fine-center strong{grid-row:2;color:#47635a;font-weight:550;font-size:13px}
 #app .fine-center strong[data-lit=true]{color:#157560}
@@ -732,13 +761,13 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 }
 
 #app #resetView{
-  position:absolute;bottom:9px;right:max(36px,env(safe-area-inset-right));z-index:5;
-  display:flex;align-items:center;justify-content:center;gap:4px;
-  min-height:44px;padding:0 11px;color:#fff8df;background:#103639ea;
-  border:1px solid #e6d29d;border-radius:24px;box-shadow:0 2px 6px #102b3540;
-  font-size:14px;touch-action:manipulation
+  position:absolute;bottom:4px;right:max(34px,env(safe-area-inset-right));z-index:5;
+  display:grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;
+  color:#fffbed;background:none;box-shadow:none;border:0;touch-action:manipulation
 }
-#app #resetView:active{color:#153f42;background:#ffebbd}
+#app #resetView svg{width:28px;height:28px;padding:5px;border-radius:50%;background:#122f38a1;box-sizing:border-box}
+#app #resetView:active svg,#app #resetView:focus-visible svg{background:#113c40}
+#app #resetView[data-returning=true]{opacity:.5}
 #app .diagram-open #resetView{display:none}
 
 /* The fuel pair shares the existing instrument row. */
