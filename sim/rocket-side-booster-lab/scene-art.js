@@ -339,6 +339,9 @@ void main(){
  const halo=new THREE.Mesh(new THREE.SphereGeometry(1,64,32),new THREE.ShaderMaterial({uniforms:{uSun:{value:sun},uOpacity:opacity},vertexShader:planetVertex,fragmentShader:`#include <logdepthbuf_pars_fragment>
 uniform vec3 uSun;uniform float uOpacity;varying vec3 vNormal;varying vec3 vWorld;void main(){vec3 n=normalize(vNormal);float angle=abs(dot(n,normalize(cameraPosition-vWorld)));float rim=smoothstep(.003,.152,angle)*(1.-smoothstep(.16,.42,angle));float sun=smoothstep(-.15,.15,dot(n,uSun))*(.25+.75*max(0.0,dot(n,uSun)));gl_FragColor=vec4(.10,.58,1.10,rim*sun*.92*uOpacity);\n#include <logdepthbuf_fragment>
 #include <tonemapping_fragment>\n#include <colorspace_fragment>}`,side:THREE.BackSide,transparent:true,depthWrite:false}));
+ // At the limb the sphere centre can be behind the camera. Sort the
+ // atmosphere after clouds but before nearby transparent exhaust in every view.
+ halo.renderOrder=-.25;
  earth.userData.farGeometry=earth.geometry;earth.userData.nearGeometry=compact?planetGeometry(48):earth.geometry;
  const globalTerrain=await createGlobalTerrain(globalBuffer,sun,loadGlobalDetail);
  earth.rotation.order='ZYX';return {earth,clouds,halo,sun,opacity,globalTerrain};
@@ -529,7 +532,7 @@ function exhaustGeometry(){
 }
 function exhaustMaterial(color,brightness=1.12){
  return new THREE.ShaderMaterial({
-   transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,
+   transparent:true,depthWrite:false,premultipliedAlpha:true,toneMapped:false,
    uniforms:{edge:{value:new THREE.Color(color)},brightness:{value:brightness},bend:{value:new THREE.Vector2()},jet:{value:new THREE.Vector4(1,5,0,0)}},
    vertexShader:`
      #include <common>
@@ -565,9 +568,14 @@ function exhaustMaterial(color,brightness=1.12){
        float remaining=clamp(1.0-along,0.0,1.0);
        float hot=pow(remaining,.75)*(.38+.62*facing)*brightness;
        vec3 color=mix(edge,vec3(1.0,.98,.93),(.35*smoothstep(.22,.32,hot)+.65*smoothstep(.46,.68,hot)));
-       float glow=pow(remaining,.8)*(.34+.58*facing)*stream*brightness;
-       gl_FragColor=vec4(color,min(1.0,glow));
+       float glow=pow(remaining,.8)*(.34+.58*facing)*mix(stream,1.05,jet.z*.8)*brightness;
+       glow=min(1.0,glow);
+       gl_FragColor=vec4(color,glow+.75*jet.z*glow*(1.-glow));
        #include <colorspace_fragment>
+       // Keep additive emission at sea level. As the jet expands in thin
+       // air, attenuate the background so a bright limb cannot wash out the core.
+       gl_FragColor.rgb*=gl_FragColor.a;
+       gl_FragColor.a*=jet.z;
      }`
  });
 }

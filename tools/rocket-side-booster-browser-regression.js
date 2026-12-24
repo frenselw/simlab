@@ -681,6 +681,20 @@ async function propulsionArt(base,label){
   await viewport(390,844);
   await call('app.getScene().resize();');
   await shot(label+'-propulsion-upper-stage-mobile');
+  const limb=await call(`const s=app.getScene(),f=app.controller.state.flight;
+    f.state=[RocketParts.R+174900,0,0,3100,1.2,0];f.controls.angle=346;f.controls.throttle=.13;
+    f.attitude=-14*Math.PI/180;app.controller.emit();
+    s.followManual=true;s.yaw=.12;s.setZoom(.81);
+    const plume=s.rocket.userData.flame.children[0],halo=s.halo;
+    const drawHalo=halo.onBeforeRender,drawPlume=plume.onBeforeRender;
+    let order;
+    try{
+      halo.onBeforeRender=()=>order.push('halo');
+      plume.onBeforeRender=()=>order.push('plume');
+      return [.02,-.002].map(pitch=>{order=[];s.pitch=pitch;s.draw();return order;});
+    }finally{halo.onBeforeRender=drawHalo;plume.onBeforeRender=drawPlume;}`);
+  assert.deepEqual(limb,[['halo','plume'],['halo','plume']]);
+  await shot(label+'-propulsion-limb');
   await call('app.command({type:"stop"});');
   assert(!await call('return app.getScene().rocket.userData.flame.visible;'));
 

@@ -357,3 +357,9 @@ Chrome 手機模擬以 769 px 的 body 最小高度及捲動還原重現問題�
 - [NASA Orion 降落傘測試](https://www.nasa.gov/missions/artemis/orion/nasa-completes-orion-parachute-development-tests/)說明減速傘先減速、穩定艙身，主傘其後展開。本模擬以動壓、下降、速度、高度、姿態及轉速判定是否准許抽傘。艙底迎風偏角上限為小傘 60°、主傘 30°，角速率上限 8°/s，最低動壓 5 Pa。門檻由本工作台選定，不代表真實船型規格。受阻時保留原階段阻力及手動轉向能力，已開小傘時由傘繩穩定艙身。暫未模擬纏繩、破傘或隨機故障。
 
 本輪驗證通過 19 個 Node 測試，`npm run check:tests` 核對 310 個登記項目。Chrome 159 以模擬觸控檢查四鍵長按、單步、移出及取消，另檢查轉向噴流、助推器分離、倒轉暫緩開傘、修正姿態和再入着陸。結果見 `output/playwright/rocket-side-booster-lab/rocket-flow-report.json`。未以實體手機量測。私人 Sites 第 24 版部署成功。
+
+## 地球邊緣與尾焰
+
+沿用非評核工作台，無新依賴或存檔。保持大氣光暈的深度測試，固定在雲層之後、火箭尾焰之前繪製。用現有 propulsion-art 案例重現二級火箭在 174.9 km、13% 油門及 346° 時的近景，檢查鏡頭略向上及向下時的實際繪製次序與手機截圖。
+
+原版在微仰視時將地球球心排到鏡頭後，光暈因而後畫並遮暗尾焰。固定次序後，按噴流膨脹程度逐漸減少亮背景穿透焰心，海平面保留原有加亮效果。Chrome 159 手機比例檢查 90、174.9、250、400 km，繪製次序與 propulsion-art 測試均通過。證據見 `output/playwright/rocket-side-booster-lab/` 下的 `limb-zero-original.png`、`limb-fixed.png`、`rocket-limb-report.json` 和 `rocket-limb-propulsion-report.json`。19 個 Node 測試通過，`npm run check:tests` 核對 310 個項目，未實測手機硬件。
