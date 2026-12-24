@@ -691,7 +691,9 @@ export class RocketScene{
       if(this.cameraLock)rocketRadius=size.length()*.0005;
       // Leave room for the departing stage, then ease back to the active craft.
       const tail=this.autoFrame&&!this.cameraLock?Math.min(1,Math.max(0,((this.data.mission?.separationUntil||f.separationUntil||0)-f.t)/2)):0;
-      const framing=.001/(2*Math.tan(Math.PI/9)*.36);
+      const padFrame=!this.cameraLock&&!moonLocal&&!f.capsule?.detached&&siteDistance<80;
+      const fill=padFrame?.36+.085*(1-THREE.MathUtils.smoothstep(agl,10,110)):.36;
+      const framing=.001/(2*Math.tan(Math.PI/9)*fill);
       const goal=Math.max(.025,displayHeight*framing,width*framing/this.camera.aspect)*(1+tail*.7);
       if(!this.followFrame||this.followFrame.aspect!==this.camera.aspect)this.followFrame={distance:goal,goal,aspect:this.camera.aspect};
       this.followFrame.goal=goal;distance=this.followFrame.distance;
@@ -870,17 +872,22 @@ export class RocketScene{
       };
       cameraClearance=clearance();
       if(cameraClearance<margin){
-        if(factory||!f||lockedBody){
-          const eye=this.camera.position.clone().sub(target);
-          const yaw=lockedBody?Math.atan2(eye.x,eye.z):cameraYaw;
-          let low=lockedBody?Math.asin(THREE.MathUtils.clamp(eye.y/distance,-1,1)):cameraPitch,high=Math.PI/2;
-          for(let i=0;i<16;i++){const pitch=(low+high)/2;positionCamera(pitch,yaw);if(clearance()<margin)low=pitch;else high=pitch;}
-          positionCamera(high,yaw);cameraClearance=clearance();
+        // Orbit around the same point on the craft. Translating the target with
+        // the eye would push the entire rocket out of frame on an upward drag.
+        const eye=this.camera.position.clone().sub(target);
+        const yaw=Math.atan2(eye.x,eye.z);
+        let low=Math.atan2(eye.y,Math.hypot(eye.x,eye.z)),high=Math.PI/2;
+        for(let i=0;i<14;i++){
+          const pitch=(low+high)/2;
+          positionCamera(pitch,yaw);
+          if(clearance()<margin)low=pitch;else high=pitch;
         }
-        else{
-          // Lift both the eye and its target out of terrain without clamping the viewing angle.
-          const correction=this.camera.position.clone().sub(moonLocal?moonPosition:this.earth.position).setLength(margin-cameraClearance);
-          this.camera.position.add(correction);target.add(correction);cameraClearance=margin;
+        positionCamera(high,yaw);
+        cameraClearance=clearance();
+        if(!lockedBody&&this.view==='follow'&&this.followManual&&this.orbitOrientation){
+          // Start the next gesture at the visible angle, including reversals.
+          this.orbitOrientation.copy(orbitAttitude(yaw,high));
+          this.camera.up.copy(upAxis).applyQuaternion(this.orbitOrientation);
         }
       }
     }

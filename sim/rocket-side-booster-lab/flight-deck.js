@@ -93,17 +93,25 @@ export function installFlightDeck(d,api){
     }
   }
   function readouts(f){
-    const descent=f.lunar?.landingMission&&f.moon.surface&&f.moon.surface.height<5000;
     const value=(n,u)=>n.textContent+' '+u.textContent;
     set(d.hudHeightLabel,d.heightLabel.textContent);
     set(d.hudHeight,value(d.heightValue,d.heightUnit));
-    set(d.hudSpeedLabel,descent?'垂直速度':d.totalSpeedLabel.textContent);
-    set(d.hudSpeed,descent?value(d.verticalSpeedValue,d.verticalSpeedUnit):value(d.totalSpeedValue,d.totalSpeedUnit));
+    set(d.hudSpeedLabel,d.totalSpeedLabel.textContent);
+    set(d.hudSpeed,value(d.totalSpeedValue,d.totalSpeedUnit));
     const fuel=d.fuelStage1.dataset.active==='true'&&!d.fuelStage1.hidden?d.upperFuelValue:d.fuelValue;
-    d.horizontalCell.hidden=!descent;
-    if(descent)set(d.hudHorizontal,value(d.speedValue,d.speedUnit));
-    set(d.hudFuelLabel,descent?'燃料':d.bodySelectLabel.textContent+'燃料');
+    set(d.hudFuelLabel,d.bodySelectLabel.textContent+'燃料');
     set(d.hudFuel,fuel.textContent);
+    set(d.hudVertical,value(d.verticalSpeedValue,d.verticalSpeedUnit));
+    set(d.hudHorizontal,value(d.speedValue,d.speedUnit));
+    set(d.hudPeriLabel,d.periapsisLabel.textContent);
+    set(d.hudApoLabel,d.apoapsisLabel.textContent);
+    // Keep the tenths and the unit even for a six-digit transfer orbit.
+    for(const [cell,source] of [[d.hudPeri,d.periapsisValue],[d.hudApo,d.apoapsisValue]]){
+      const text=source.textContent;
+      if(cell.textContent===text)continue;
+      cell.textContent=text;
+      cell.classList.toggle('long-reading',text.length>=11);
+    }
     d.dataButton.hidden=d.controlPanel.hidden;
     d.playButton.hidden=d.playButton.disabled&&!controller.ignitionHold;
     const reentry=!d.reentryGauge.hidden;

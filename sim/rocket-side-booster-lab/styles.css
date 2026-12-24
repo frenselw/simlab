@@ -382,17 +382,28 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app.flying .sim-header #playButton:enabled{color:#ffda91}
 #app.flying .sim-header button:disabled{opacity:.68}
 #app.flying .sim-header :is(#viewButton,#timeWarp)[aria-expanded=true]{background:#26535a}
+/* A single instrument strip. Reserve the actual canvas for the scene. */
+#app.flying #simulationPane{padding-top:var(--bar);background:#0b2b35}
 #app.flying #dataButton{
-  position:absolute;top:var(--bar);left:0;right:0;z-index:5;display:grid;grid-template-columns:1.1fr 1fr 1fr 18px;
-  text-align:center;align-items:center;gap:0;padding:6px max(6px,env(safe-area-inset-right)) 8px max(6px,env(safe-area-inset-left));
-  background:linear-gradient(110deg,#102e39ed,#16474aeb);border:0;border-radius:0;border-top:1px solid #bcead626;
-  box-shadow:0 2px 10px #06151d26;color:#fffef5;line-height:1.25;font-variant-numeric:tabular-nums
+  position:relative;display:grid;flex:none;width:100%;margin:0;padding:0 max(4px,env(safe-area-inset-right)) 0 max(4px,env(safe-area-inset-left));
+  background:linear-gradient(108deg,#103541,#133c42);border:0;border-top:1px solid #91c8c630;border-radius:0;
+  color:#fffdf2;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums;box-shadow:none
 }
-#dataButton span{display:grid;gap:2px;white-space:nowrap}
-#dataButton span+span{border-left:1px solid #defff432}
-#dataButton small{font-size:13px;color:#b7dcd9;font-weight:500}
-#dataButton b{font-size:clamp(14px,4.3vw,19px);letter-spacing:-.25px}
-#dataButton svg{color:#b7e8d8}
+#dataButton>span{display:grid;align-items:center;padding:5px 0 6px}
+#dataButton .hud-main{grid-template-columns:repeat(3,1fr)}
+#dataButton .hud-guidance{grid-template-columns:repeat(4,1fr);border-top:1px solid #b4ede11f}
+#dataButton>span>span{display:grid;gap:2px;white-space:nowrap;text-align:center;min-width:0}
+#dataButton>span>span+span{border-left:1px solid #b1dfd42b}
+#dataButton small{font-size:13px;color:#bedfdb;font-weight:500}
+#dataButton b{font-size:clamp(15px,4.3vw,18px);letter-spacing:-.25px;font-weight:650}
+#dataButton .hud-guidance b{font-size:clamp(12px,3.8vw,16px)}
+#dataButton .hud-guidance .long-reading{font-size:clamp(11px,3.25vw,14px);letter-spacing:-.4px}
+#hudHorizontal,#hudVertical{color:#94efdd}
+#hudPeri,#hudApo{color:#ffda94}
+#dataButton .hud-main>span:last-child{position:relative;padding-right:10px}
+#dataButton .hud-main>span:last-child::after{content:"";position:absolute;right:7px;top:40%;width:6px;height:6px;border-top:2px solid #97c9bd;border-right:2px solid #97c9bd;transform:rotate(45deg)}
+#app.flying #dataButton:active{background:#20535a}
+
 #app.flying #viewChoices{display:none}
 #app.flying #viewChoices.open{display:flex;position:absolute;top:var(--bar);left:max(8px,env(safe-area-inset-left));right:auto;bottom:auto;z-index:12;width:min(320px,95vw);max-height:calc(100dvh - var(--bar) - 12px);height:auto;overflow:auto;pointer-events:auto}
 #app.flying .camera-controls{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:9px;border-radius:16px;background:#fffdf4;border:1px solid #97b9ad;width:100%;box-shadow:0 5px 16px #071e273b;max-width:none}
@@ -408,39 +419,58 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app.flying #bodySelect{border:1px solid #9cc6c0;background:#123943eb;color:white;min-height:44px;min-width:56px;border-radius:12px;font-size:14px}
 #app.flying .orbit-legend{bottom:12px;left:34px;max-width:60%;flex-wrap:wrap;row-gap:1px;font-size:12px}
 #app.flying .camera-hint,#app .diagram-open :is(.orbit-legend,.map-label){display:none}
-#app.flying #controlPanel{padding:6px max(9px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(9px,env(safe-area-inset-left));border:0;border-top:1px solid #d5ba84;background:linear-gradient(120deg,#fffdf2,#edf5ec);overscroll-behavior:contain;overflow-x:hidden}
-#app #flightControls{max-width:780px;margin:0 auto;display:grid;gap:4px;align-content:center;height:100%}
-#app .direction-grid{display:grid;grid-template-columns:1fr clamp(88px,25vw,154px);grid-template-rows:48px 64px;gap:2px 10px;align-items:center;padding:0;margin:0}
-#app .direction-grid .control-setting{display:grid;grid-template-columns:62px 44px minmax(0,1fr) 44px;align-items:center;border:0;margin:0;padding:0;gap:2px;min-width:0}
+#app.flying #controlPanel{padding:6px max(10px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));border:0;border-top:1px solid #54908c;background:linear-gradient(120deg,#103640,#0b2733);color:#fafff3;overscroll-behavior:contain;overflow-x:hidden}
+#app #flightControls{max-width:920px;margin:0 auto;display:grid;gap:4px;align-content:center;height:100%}
+#app .direction-grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(86px,24vw,125px);grid-template-rows:54px 58px;gap:2px 10px;align-items:center;padding:0;margin:0}
+#app .direction-grid .control-setting{display:grid;grid-template-columns:46px 70px 46px minmax(0,1fr);align-items:center;border:0;margin:0;padding:0;gap:0;min-width:0}
 #app .direction-grid .fine-controls{display:contents}
-#app .direction-grid .fine-controls button{min-width:44px;min-height:44px;margin:0;border:none;padding:0;background:transparent;color:#1c6765;font-size:15px;box-shadow:none;font-weight:650;touch-action:manipulation;user-select:none;-webkit-touch-callout:none}
-#app .direction-grid .fine-controls button:first-child{grid-column:2;grid-row:1}
-#app .direction-grid .fine-controls button:active{background:#c7eade}
-#app .direction-grid button.range-label{display:grid;align-content:center;gap:0;min-height:44px;margin:0;line-height:1.15;font-weight:500;text-align:left;color:#47655f;font-size:13px;padding:0 2px;border:0;box-shadow:none;background:transparent}
-#app .direction-grid output{font-size:19px;font-weight:700;color:#135450;text-decoration:underline dotted #6d9e90;text-underline-offset:3px}
-#app .direction-grid :is(.throttle-fader,.pitch-dial){grid-column:3;grid-row:1;justify-self:center}
-#app .throttle-fader{height:44px}
+#app .direction-grid .fine-controls button,#app .direction-grid button.range-label{
+  grid-row:1;display:grid;place-content:center;margin:0;min-width:44px;height:48px;min-height:44px;padding:0;
+  font-size:15px;font-weight:650;line-height:1.15;border:1px solid #568486;color:#a9f3df;
+  background:linear-gradient(#25545b,#1c454e);box-shadow:inset 0 1px #ffffff12,0 2px 0 #081c25;
+  touch-action:manipulation;user-select:none;-webkit-touch-callout:none;font-variant-numeric:tabular-nums
+}
+#app .direction-grid .fine-controls button:first-child{grid-column:1;border-radius:13px 0 0 13px}
+#app .direction-grid .fine-controls button:last-child{grid-column:3;border-radius:0 13px 13px 0}
+#app .direction-grid button.range-label{grid-column:2;align-self:center;gap:1px;font-size:12px;letter-spacing:.06em;font-weight:500;text-align:center;color:#b3d4d2;background:#081f2b;border-inline:0;border-radius:0}
+#app .direction-grid output{font-size:19px;line-height:1.1;font-weight:700;color:#fffdf1;letter-spacing:0}
+#app .direction-grid :is(.fine-controls button,button.range-label):enabled:active{background:#97ead6;color:#092f37;box-shadow:none}
+#app .direction-grid button.range-label:active output{color:#092f37}
+#app .direction-grid button.range-label:enabled output{text-decoration:underline dotted #80ada9;text-underline-offset:3px}
+#app .direction-grid button:focus-visible{z-index:1}
+#app .direction-grid :is(.throttle-fader,.pitch-dial){grid-column:4;grid-row:1;justify-self:center}
+#app .throttle-fader{height:44px;width:calc(100% - 16px)}
+#app .throttle-fader::before{content:"";position:absolute;inset:5px 10px auto;height:5px;background:linear-gradient(90deg,#86b2ae 1px,transparent 1px) left/25% 100%;border-right:1px solid #86b2ae;pointer-events:none}
 #app .fader-scale{display:none}
 #app #throttleSlider{writing-mode:horizontal-tb;direction:ltr;height:44px;width:100%;min-width:0;cursor:ew-resize}
-#app #throttleSlider::-webkit-slider-runnable-track{width:100%;height:8px;background:linear-gradient(to right,#167b78 var(--level),#d7e5dc var(--level))}
-#app #throttleSlider::-webkit-slider-thumb{margin:-8px 0 0;width:20px;height:24px;border-radius:7px}
-#app #throttleSlider::-moz-range-track{width:100%;height:8px;background:linear-gradient(to right,#167b78 var(--level),#d7e5dc var(--level))}
-#app #throttleSlider::-moz-range-thumb{width:16px;height:20px}
-#app #pitchDial{width:min(64px,100%);height:auto}
-#app .fine-center{grid-column:2;grid-row:1/3;display:grid;gap:5px;align-content:center;justify-items:center}
-#app .fine-center strong{color:#5b6d68;font-size:13px;line-height:16px}
-#app .fine-center strong[data-lit=true]{color:#09625b}
+#app #throttleSlider::-webkit-slider-runnable-track{width:100%;height:7px;background:linear-gradient(to right,#6de2c1 var(--level),#42636d var(--level))}
+#app #throttleSlider::-webkit-slider-thumb{margin:-9px 0 0;width:20px;height:25px;border-radius:6px;background:linear-gradient(90deg,#e3fbef 42%,#397775 42% 58%,#e3fbef 58%);border:3px solid #e3fbef;box-shadow:0 2px 5px #06202991}
+#app #throttleSlider::-moz-range-track{width:100%;height:7px;background:linear-gradient(to right,#6de2c1 var(--level),#42636d var(--level))}
+#app #throttleSlider::-moz-range-thumb{width:16px;height:20px;background:#e3fbef}
+#app #pitchDial{width:min(58px,100%);height:auto}
+#pitchDial .dial-face{fill:#143c46;stroke:#6a9998;stroke-width:2.5px}
+#pitchDial .dial-ring{fill:#081f2b;stroke:#417475}
+#pitchDial .dial-labels{display:none}
+#pitchDial .dial-ticks{stroke:#93c7bd;stroke-width:2.8px}
+#pitchDial .dial-needle{fill:#ffc365}
+#pitchDial .dial-hub{fill:#112e36;stroke:#ffde94;stroke-width:4px}
+#app .fine-center{grid-column:2;grid-row:1/3;display:grid;grid-template-rows:54px 58px;gap:2px;align-items:center;text-align:center}
+#app .fine-center strong{grid-row:2;color:#b4ccce;font-weight:550;font-size:14px}
+#app .fine-center strong[data-lit=true]{color:#78ebc5}
+#app .fine-center strong::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;vertical-align:2px;margin-right:5px}
+#app .fine-center:not(:has(#secondaryCommand[hidden])) strong{display:none}
 #app .fine-center button,#app #secondaryCommand{width:100%}
-#app .fine-center button{margin:0;min-height:44px;padding:4px 1px;border-radius:11px;font-size:14px}
-#app .fine-center #igniteButton{font-size:17px;background:#ffbf5b;border:1px solid #bd8229;color:#49300c;box-shadow:0 2px 0 #a6681d}
-#app .fine-center strong[data-lit=true]+#igniteButton{background:#165e5a;color:white;border-color:#174f4b;box-shadow:0 2px 0 #0e3a38}
-#app .fine-center:has(#secondaryCommand[hidden])::after{content:"";height:44px}
+#app .fine-center button{margin:0;min-height:48px;padding:4px 1px;border-radius:12px;font-size:14px;box-shadow:0 2px 0 #051e29}
+#app .fine-center #secondaryCommand{grid-row:2}
+#app .fine-center #igniteButton{grid-row:1;font-size:18px;letter-spacing:.08em;background:linear-gradient(#ffcf77,#f6b54c);border:1px solid #ffdc93;color:#452700;box-shadow:0 2px 0 #a6681d}
+#app .fine-center strong[data-lit=true]+#igniteButton{background:#a6ecda;color:#103e3c;border-color:#c1ffeb;box-shadow:0 2px 0 #4f958c}
+#app .fine-center #secondaryCommand button{background:#265260;border-color:#629297;color:#f5fffa}
+#app .fine-center button:active:enabled{transform:translateY(1px)}
+
 #app #actionsDock .lunar-actions{display:flex;margin:0;gap:8px}
 #app #actionsDock button{flex:1;margin:0;min-height:44px}
-#app.flying #dataButton:has(#horizontalCell:not([hidden])){grid-template-columns:repeat(4,1fr) 14px}
-#app.flying #dataButton:has(#horizontalCell:not([hidden])) b{font-size:clamp(12px,3.6vw,16px)}
 #app #autoStatus{font-size:14px;font-weight:bold;text-align:center;line-height:18px}
-#app #autoStatus.warning{color:#9e481f}
+#app #autoStatus.warning{color:#ffce89}
 #app.flying:has(#autoStatus.warning:not([hidden])){--deck:156px}
 #app.flying.compact-flight:not(.landing-choice) #flightControls{display:flex;align-items:center;justify-content:center}
 #app #flightControls>#returnWorkshop{margin:0;min-height:44px;white-space:nowrap}
@@ -491,16 +521,16 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app #instrumentBody .deck-readouts{flex-wrap:wrap}
 #app #instrumentBody :is(p,.small-copy,.hint){font-size:14px;line-height:1.5}
 #app #instrumentBody #lunarMilestone{display:none}
-#app.flying #missionOverlay{padding:calc(var(--bar) + 68px) 0 12px}
-#app.controls-collapsed #missionOverlay{padding-top:var(--bar)}
+#app.flying #missionOverlay{padding:6px 0 8px}
 
 @media(max-width:959px) and (min-height:520px),(max-width:639px) and (max-height:519px){
  #app:not(.flying) #workspace{grid-template-rows:minmax(0,1fr) clamp(245px,37dvh,352px)}
 }
 @media(max-width:365px){
  #app.flying #controlPanel{padding-inline:5px}
- #app .direction-grid{column-gap:4px;grid-template-columns:1fr 84px}
- #app .direction-grid .control-setting{grid-template-columns:52px 44px minmax(0,1fr) 44px;gap:0}
+ #app .direction-grid{column-gap:4px;grid-template-columns:minmax(0,1fr) 82px}
+ #app .direction-grid .control-setting{grid-template-columns:44px 60px 44px minmax(0,1fr)}
+ #app .throttle-fader{width:calc(100% - 10px)}
  #app .direction-grid output{font-size:17px}
  #dataButton small{font-size:12px}
  #app.flying .sim-header{gap:0;padding-inline:2px!important}
@@ -508,28 +538,31 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
  #app.flying .sim-header #viewButton svg{display:none}
 }
 @media(min-width:680px){
- #app.flying:not(.can-resume):not(.compact-flight){--deck:92px}
+ #app.flying #dataButton{grid-template-columns:3fr 4fr}
+ #dataButton .hud-guidance{border-top:none;border-left:1px solid #b1dfd42b}
+ #app.flying #dataButton small{font-size:12px}
+ #app.flying #dataButton b{font-size:clamp(14px,1.9vw,16px)}
+ #app.flying #dataButton .long-reading{font-size:13px}
+ #app.flying:not(.can-resume):not(.compact-flight){--deck:84px}
  #app.flying.can-resume{--deck:132px}
  #app .direction-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;grid-template-rows:auto;gap:9px}
- #app .fine-center{grid-column:3;grid-row:1;display:grid;grid-template-columns:84px 94px;gap:6px;align-items:center}
+ #app .fine-center{grid-column:3;grid-row:1;grid-template-columns:84px 94px;grid-template-rows:1fr;gap:6px}
+ #app .fine-center :is(strong,#secondaryCommand){grid-column:2;grid-row:1}
+ #app .fine-center #igniteButton{grid-column:1;grid-row:1}
  #app .fine-center button{min-width:84px;white-space:nowrap;padding:6px 3px}
- #app .fine-center strong{display:none}
- #app .fine-center:has(#secondaryCommand[hidden])::after{display:none}
- #app .fine-center:has(#secondaryCommand[hidden]) strong{display:block;order:2;width:94px;text-align:center}
- #app .direction-grid .control-setting{grid-template-columns:58px 44px minmax(0,1fr) 44px}
- #app.flying #dataButton{left:50%;transform:translateX(-50%);width:min(calc(100vw - 380px),560px);top:0;height:var(--bar);padding:env(safe-area-inset-top) 4px 0;z-index:21;background:transparent;box-shadow:none;border:0}
- #app.flying #dataButton span{line-height:1.15}
- #app.flying #dataButton small{font-size:12px}
- #app.flying #dataButton b{font-size:16px}
- #app.flying #missionOverlay{padding-top:calc(var(--bar) + 8px)}
+ #app .direction-grid .control-setting{grid-template-columns:44px 60px 44px minmax(0,1fr)}
+}
+@media(min-width:1100px){
+ #app.flying #dataButton{position:absolute;left:50%;transform:translateX(-50%);width:min(calc(100vw - 380px),860px);top:0;height:var(--bar);padding:env(safe-area-inset-top) 4px 0;z-index:21;background:transparent;box-shadow:none;border:0}
 }
 @media(max-height:520px){
- #missionOverlay .highlight{position:absolute;left:15px;top:38%;flex-direction:column}
+ #missionOverlay .highlight{position:absolute;left:15px;top:32%;flex-direction:column}
  #app.flying #missionOverlay{gap:1px}
  #app.flying #missionOverlay .chart-title{font-size:14px}
 }
 @media(max-width:679px) and (max-height:520px){
  #app #missionOverlay .highlight{flex-direction:row;position:static}
- #app #missionOverlay{padding-top:50px}
- #app:has(.diagram-open) #dataButton{display:none}
+ #dataButton>span{padding:2px 0}
+ #dataButton small{font-size:11px}
+ #app.flying #dataButton b{font-size:13px}
 }

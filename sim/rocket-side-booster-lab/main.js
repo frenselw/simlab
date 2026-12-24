@@ -382,7 +382,7 @@ function renderScene(){
     const horizontal=surface?.horizontal??(air?Math.sqrt(Math.max(0,air.speed**2-radial**2)):orbit.tangential);
     const speed=surface?Math.hypot(radial,horizontal):air?.speed??orbit.speed;
     for(const [id,value] of [['totalSpeed',speed],['verticalSpeed',Math.abs(radial)<.05?0:radial],['speed',Math.abs(horizontal)]]){
-      const shown=landed?0:value,km=shown>=1000;
+      const shown=landed?0:value,km=Math.abs(shown)>=1000;
       d[id+'Value'].textContent=fmt(km?shown/1000:shown,km?2:1);
       d[id+'Unit'].textContent=km?'km/s':'m/s';
     }

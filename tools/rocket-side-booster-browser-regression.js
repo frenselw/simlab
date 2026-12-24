@@ -89,6 +89,14 @@ async function layout(base,label){
     const state=M.change(T.reachOrbit(),{type:'capsule-separate'});state.flight.upperStage.auto.mode='manual';await open(base,state);
     const f=await call('const rect=e=>e.getBoundingClientRect().toJSON(),panel=d.getElementById("controlPanel"),header=d.querySelector("header");return{header:rect(header),identity:rect(header.querySelector("h1")),stage:rect(d.getElementById("stage")),panel:rect(panel),controls:["flightMenuButton","playButton","igniteButton","separateButton","chuteArm","viewButton","timeWarp","dataButton","fullscreenButton"].map(id=>({id,rect:rect(d.getElementById(id)),inHeader:header.contains(d.getElementById(id))})),first:d.getElementById("flightControls").parentElement.id,scroll:panel.scrollTop,root:[d.scrollingElement.scrollWidth,d.scrollingElement.scrollHeight]};');
     assert.equal(f.first,'controlPanel');assert.equal(f.scroll,0);assert(f.stage.height>100&&f.panel.height>=80,JSON.stringify(f));assert(f.root[0]<=width+1&&f.root[1]<=height+1);assert(f.header.height<=(width<720?100:width<960?104:54),JSON.stringify(f.header));
+    const guidance=await call(`const text=id=>d.getElementById(id).textContent;
+      return ['Vertical','Horizontal','Peri','Apo'].map((name,i)=>{
+        const id='hud'+name,node=d.getElementById(id),source=['verticalSpeed','speed','periapsis','apoapsis'][i];
+        const expected=text(source+'Value')+(i<2?' '+text(source+'Unit'):'');
+        const box=node.getBoundingClientRect();
+        return {name,expected,value:text(id),visible:box.width>0&&box.height>0&&box.left>=0&&box.right<=innerWidth&&box.bottom<=d.getElementById('stage').getBoundingClientRect().top+.5};
+      });`);
+    assert(guidance.every(x=>x.visible&&x.value&&x.value===x.expected),JSON.stringify(guidance));
     for(const b of f.controls){
       const q=b.rect;
       if(b.id==='separateButton'){assert.equal(q.height,0);continue}
@@ -111,7 +119,7 @@ async function layout(base,label){
     if(width<720){
       const compact=await call(`const stage=d.getElementById('stage'),button=d.getElementById('dataButton'),r=button.getBoundingClientRect();
         return {stage:stage.clientHeight,edgeHitsButton:button.contains(d.elementFromPoint(r.left+r.width/2,r.top+1))};`);
-      assert(compact.stage>=height-131&&compact.edgeHitsButton,JSON.stringify(compact));
+      assert(compact.stage>=height-280&&Math.abs(f.stage.bottom-f.panel.top)<2&&compact.edgeHitsButton,JSON.stringify(compact));
       await click('#dataButton');
       assert(await call('return d.getElementById("instruments").open&&d.getElementById("telemetry").getBoundingClientRect().width>0;'));
       await click('#sheetClose');
@@ -299,6 +307,14 @@ async function launchCamera(base,label){
   tall=M.change(M.change(tall,{type:'launch'}),{type:'ignite'});
   for(const [width,height,state,zooms]of [[390,844,short,[1,1.75]],[1280,800,tall,[1,1.75]]]){
     await viewport(width,height);await open(base,state);
+    const angles=await call(`const s=app.getScene(),samples=[];
+      for(const [x,y] of [[-69,-79],[0,-89],[0,40]]){
+        s.rotate(x,y);
+        const rect=s.gripRect(),h=s.host.clientHeight;
+        samples.push({top:rect.top/h,bottom:(rect.top+rect.height)/h,eye:s.camera.position.y});
+      }
+      s.setView('follow',true);return samples;`);
+    assert(angles.every(r=>r.top>.02&&r.bottom<.98)&&angles[2].eye>angles[1].eye,JSON.stringify(angles));
     const rows=await call(`const s=app.getScene(),c=app.controller,initial=app.getState(),render=s.renderer.render,rows=[];
       let capture=null;
       s.renderer.render=()=>{};
@@ -327,7 +343,7 @@ async function launchCamera(base,label){
       c.state=capture||initial;c.emit();return rows;`);
     assert(rows.every(row=>row.frames>10&&row.altitude>=75&&row.top>.025&&row.bottom<.98&&row.maxStep<.065&&row.padMotion>.005),JSON.stringify(rows));
     await shot(label+'-launch-follow-'+width);
-    report.flows.push({label,case:'launch-camera',width,height,rows});
+    report.flows.push({label,case:'launch-camera',width,height,angles,rows});
   }
   await viewport(390,844);
   await open(base,T.singlePad(0,0,4));

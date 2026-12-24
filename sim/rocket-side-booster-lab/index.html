@@ -17,11 +17,17 @@
   <div class="workspace" id="workspace">
     <div class="simulation-pane" id="simulationPane">
     <button type="button" id="dataButton" hidden aria-description="點按展開完整飛行數據" aria-haspopup="dialog" title="查看完整飛行數據">
-      <span><small id="hudHeightLabel"></small><b id="hudHeight"></b></span>
-      <span><small id="hudSpeedLabel"></small><b id="hudSpeed"></b></span>
-      <span id="horizontalCell" hidden><small>水平速度</small><b id="hudHorizontal"></b></span>
-      <span><small id="hudFuelLabel"></small><b id="hudFuel"></b></span>
-      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m5 3 5 5-5 5"/></svg>
+      <span class="hud-main">
+        <span><small id="hudHeightLabel"></small><b id="hudHeight"></b></span>
+        <span><small id="hudSpeedLabel"></small><b id="hudSpeed"></b></span>
+        <span><small id="hudFuelLabel"></small><b id="hudFuel"></b></span>
+      </span>
+      <span class="hud-guidance">
+        <span><small>垂直速度</small><b id="hudVertical"></b></span>
+        <span><small>水平速度</small><b id="hudHorizontal"></b></span>
+        <span><small id="hudPeriLabel"></small><b id="hudPeri"></b></span>
+        <span><small id="hudApoLabel"></small><b id="hudApo"></b></span>
+      </span>
     </button><div id="flightReadouts" class="flight-readouts"><div class="telemetry" id="telemetry" hidden><div class="flight-metrics"><div class="altitude-metric"><span class="metric-label"><span id="heightLabel">離地高度</span> <span class="math"><i>h</i></span></span><span class="metric-value"><b id="heightValue">0.0</b><small id="heightUnit">km</small></span><small id="surfaceAltitude" class="surface-altitude"></small></div><div class="velocity-metrics"><span class="metric-label"><span id="totalSpeedLabel">總速率</span> <span class="math"><i>v</i></span></span><span class="metric-value"><b id="totalSpeedValue">0.0</b><small id="totalSpeedUnit">m/s</small></span></div><div class="speed-components"><span>垂直 <b id="verticalSpeedValue">0.0</b> <small id="verticalSpeedUnit">m/s</small></span><span>水平 <b id="speedValue">0.0</b> <small id="speedUnit">m/s</small></span></div></div><div class="fuel-metrics"><span class="metric-label fuel-title">推進劑</span><span class="fuel-stage" id="fuelStage0"><span id="fuelLabel0">主級</span><b id="fuelValue">100%</b><span class="fuel-track"><span id="fuelBar"></span></span></span><span class="fuel-stage" id="boosterFuelStage" hidden><span>固體一對</span><b id="boosterFuelValue"></b><span class="fuel-track"><span id="boosterFuelBar"></span></span></span><span class="fuel-stage" id="fuelStage1" hidden><span>上級</span><b id="upperFuelValue">100%</b><span class="fuel-track"><span id="upperFuelBar"></span></span></span><span id="lunarMilestone" class="metric-label" hidden></span><span id="reentryGauge" class="reentry-gauge" hidden><span id="heatReadout"></span><span id="heatTarget"></span></span></div>
       </div></div>
     <section id="stage" class="stage" aria-label="立體火箭及軌道模擬">
