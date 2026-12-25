@@ -18,7 +18,7 @@
       this.record=(type,t,f)=>{
         const mission=this.state.flight;
         if(separations.has(type))mission.separationUntil=t+SEPARATION_TAIL;
-        const body=f===mission.upperStage?(mission.craft.stages.length===1?'core':'upper'):f.capsule?.detached?'capsule':f.separated?'upper':'rocket';
+        const body=f===mission.lowerStage?'lower':f===mission.upperStage?(mission.craft.stages.length===1?'core':'upper'):f.capsule?.detached?'capsule':f.separated?'upper':'rocket';
         this.events=[{type,t,body},...this.events].sort((a,b)=>b.t-a.t).slice(0,2);
       };
     }
@@ -120,7 +120,7 @@
         else if(action.type==='ignite'&&before.status==='pad'&&before.t===0&&!M.thrust(before))this.ignitionHold=IGNITION_HOLD;
         if(!f||!before)this.events=[];
         else{
-          const upper=f.controlled==='upper',body=upper?f.upperStage:f,oldBody=upper?before.upperStage:before;
+          const body=R.selected(f),oldBody=R.selected(before);
           if(action.type==='ignite'&&body.controls.lit&&!oldBody.controls.lit)this.record('ignite',f.t,body);
           if(action.type==='jettison'&&f.boosters?.status==='jettisoned'&&before.boosters?.status!=='jettisoned')this.record('jettison',f.t,f);
           if(action.type==='separate'&&f.separated&&!before.separated)this.record('separate',f.t,f);
@@ -153,6 +153,8 @@
       const wait=R.chuteWait(flight,M.atmosphere(O.elements(flight.state).height));
       if(wait&&wait!=='ready')return 1;
     }
+    const lower=flight.lowerStage;
+    if(lower&&!R.terminal(lower)&&(lower.controls.lit||flight.controlled==='lower'&&O.elements(lower.state).height<120000))return 20;
     if(flight.capsule?.detached){
       const upper=flight.upperStage;
       const activeUpper=upper&&!R.terminal(upper);

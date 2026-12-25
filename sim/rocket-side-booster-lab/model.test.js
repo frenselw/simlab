@@ -83,3 +83,31 @@ const manual=T.manualOrbit();assert(O.safe(manual.flight.state));const manualOrb
  for(const dt of [1/60,1/30,.1]){let s=M.change(T.singlePad(1,4,0),{type:'control',key:'throttle',value:.5});s=M.change(s,{type:'ignite'});for(let i=0;i<Math.round(10/dt);i++)M.advance(s,dt);assert.equal(s.flight.status,'pad');assert.deepEqual(s.flight.state,[P.R,0,0,0,0,0]);assert(s.flight.fuel[0]<6000);}
 }
 console.log('rocket launch pad: low positive acceleration lifts off consistently at 60/30fps and coarse steps; underpowered motors remain supported.');
+
+{
+  const a=T.launched();
+  M.advance(a,10);
+  const firstFuel=a.flight.fuel[0];
+  let split=M.change(a,{type:'separate'});
+  assert.equal(split.flight.lowerStage.fuel[0],firstFuel);
+  const initialAngle=split.flight.lowerStage.attitude;
+  for(const action of [{type:'select-body',value:'lower'},{type:'control',key:'throttle',value:.45},
+    {type:'control',key:'angle',value:40},{type:'ignite'}])split=M.change(split,action);
+  const upperControls=P.clone(split.flight.controls);
+  M.advance(split,2);
+  const lower=split.flight.lowerStage;
+  assert.notEqual(lower.attitude,initialAngle);
+  assert(lower.fuel[0]<firstFuel&&lower.controls.lit);
+  assert.deepEqual(split.flight.controls,upperControls);
+  assert.equal(lower.t,split.flight.t);
+  split=M.change(split,{type:'select-body',value:'main'});
+  M.advance(split,1);
+  assert(split.flight.lowerStage.fuel[0]<lower.fuel[0]);
+  assert.equal(split.flight.controls.lit,false);
+  assert.equal(M.impactRadius(240,0),0);
+  assert(falling.impactSpeed>95);
+  for(const moon of [false,true]){
+    const size=v=>M.impactRadius(240,v,moon);
+    assert(size(20)<size(100)&&size(100)<size(500));
+  }
+}

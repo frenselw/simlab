@@ -417,7 +417,7 @@ export function installFlightDeck(d,api){
     if(repeat&&(!f||watch||d.controlPanel.hidden||bodyKey()!==repeat.body||!flightControlAllowed(repeat.key)))cancelRepeat();
     mountFlight(!!f);
     d.flightControls.hidden=!f;
-    d.missionActions.hidden=!f?.upperStage||d.bodySelect.disabled;
+    d.missionActions.hidden=!f?.upperStage&&!f?.lowerStage||d.bodySelect.disabled;
     d.watchReturn.hidden=!watch;
     if(!f){d.dataButton.hidden=true;closeDiagram();return}
     const l=f.lunar,ended=controller.state.phase==='ended',locked=l&&RocketLunar.guidanceLocked(f);
@@ -428,8 +428,8 @@ export function installFlightDeck(d,api){
     d.app.classList.toggle('compact-flight',!manual);
     d.app.classList.toggle('landing-choice',!d.actionsDock.hidden);
     d.app.classList.toggle('can-resume',manual&&!d.actionsDock.hidden);
-    d.separateButton.hidden=f.status==='pad'||ended||!!l?.landingMission||!!locked||!!f.capsule?.detached;
-    d.chuteArm.hidden||=!f.capsule?.detached||ended||f.controlled==='upper';
+    d.separateButton.hidden=f.controlled==='lower'||f.status==='pad'||ended||!!l?.landingMission||!!locked||!!f.capsule?.detached;
+    d.chuteArm.hidden||=!f.capsule?.detached||ended||f.controlled!=='main';
     d.angleButton.disabled=d.exactButton.disabled=!flightControlAllowed('angle');
     d.secondaryCommand.hidden=d.separateButton.hidden&&d.chuteArm.hidden;
     if(ended&&d.returnWorkshop.parentElement!==d.flightControls)d.flightControls.append(d.returnWorkshop);

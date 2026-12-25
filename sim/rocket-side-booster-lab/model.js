@@ -3,6 +3,11 @@
   const clone=P.clone,PHASES=['workshop','pad','ascent','coast','ended'];
   function fresh(){return {variant:0,phase:'workshop',craft:P.emptyCraft(0),flight:null};}
   function flight(craft,source='own',q=[P.R,0,0,0,0,0]){return {capsule:R.fresh(),upperStage:null,controlled:'main',boosters:craft.boosters?{status:'ready',fuel:P.BOOSTER.fuel}:null,source,craft:clone(craft),t:0,state:q.slice(),fuel:[P.capacity(craft.stages[0]),craft.stages[1]?P.capacity(craft.stages[1]):null],active:0,separated:false,attitude:0,angularVelocity:0,rcsDirection:0,controls:{mode:'tilt',angle:0,throttle:1,lit:false},status:source==='practice'?'flying':'pad',maxHeight:Math.max(0,O.elements(q).height)};}
+  // Illustrative visual radius in metres, not a geological prediction.
+  function impactRadius(mass,speed,moon=false){
+    if(!(mass>0&&speed>0))return 0;
+    return Math.min(moon?26:22,(moon?1.35:1)*Math.pow(.5*mass*speed*speed/2500,.235));
+  }
   function atmosphere(h){if(h>=120000)return 0;const t=Math.max(0,Math.min(1,(h-80000)/40000));return 1.225*Math.exp(-Math.max(0,h)/8500)*(1-t*t*(3-2*t));}
   function coreThrust(f){if(f.capsule?.detached)return R.thrust(f);return f.controls.lit&&f.fuel[f.active]>0?P.ENGINES[f.craft.stages[f.active].engine].thrust*f.controls.throttle:0;}
   function thrust(f){return coreThrust(f)+(P.burning(f)?f.craft.boosters*P.BOOSTER.thrust:0);}
@@ -29,7 +34,7 @@
     const angle=oldAttitude+R.angleDelta(f.attitude,oldAttitude)/2,y=[...old,oldFuel,...(f.boosters?[f.boosters.fuel]:[])];let next=rk4(y,dt,f,angle,options),usedDt=dt;
     if(f.status==='pad'&&Math.hypot(next[0],next[1])<=P.R){next=[P.R,0,0,0,0,0,...next.slice(6)];}
     else{const interval=contactInterval(y,next,dt,f,angle,options);if(interval){
-      let [lo,hi]=interval;for(let i=0;i<32;i++){const mid=(lo+hi)/2,q=rk4(y,mid,f,angle,options);if(clearance(q,f.t+mid)>0)lo=mid;else hi=mid;}usedDt=hi;next=rk4(y,hi,f,angle,options);const r=Math.hypot(next[0],next[1]),ground=S.radius(next,f.t+hi);next[0]*=ground/r;next[1]*=ground/r;f.status='impact';f.controls.lit=false;next[3]=next[4]=next[5]=0;
+      let [lo,hi]=interval;for(let i=0;i<32;i++){const mid=(lo+hi)/2,q=rk4(y,mid,f,angle,options);if(clearance(q,f.t+mid)>0)lo=mid;else hi=mid;}usedDt=hi;next=rk4(y,hi,f,angle,options);const r=Math.hypot(next[0],next[1]),ground=S.radius(next,f.t+hi);next[0]*=ground/r;next[1]*=ground/r;f.impactSpeed=Math.hypot(...next.slice(3,6));f.status='impact';f.controls.lit=false;next[3]=next[4]=next[5]=0;
     }else f.status='flying';}
     f.state=next.slice(0,6);f.fuel[f.active]=Math.max(0,next[6]);if(f.boosters){f.boosters.fuel=Math.max(0,next[7]);if(f.boosters.status==='burning'&&f.boosters.fuel<1e-8){f.boosters.fuel=0;f.boosters.status='spent';}}f.t+=usedDt;f.maxHeight=Math.max(f.maxHeight||0,O.elements(f.state).height);
     if(f.fuel[f.active]<1e-8){f.fuel[f.active]=0;f.controls.lit=false;}
@@ -62,9 +67,55 @@
     }
     b.state=next.slice(0,6);b.fuel=Math.max(0,next[6]);if(b.fuel<1e-8)b.fuel=0;b.t+=used;return used;
   }
-  function ignite(s){if(!s.flight||s.flight.fuel[s.flight.active]<=0||['ended','workshop'].includes(s.phase))return;s.flight.controls.lit=true;if(s.flight.boosters?.status==='ready')s.flight.boosters.status='burning';s.phase='ascent';}
+  function ignite(s){if(!s.flight||R.terminal(s.flight)||s.flight.fuel[s.flight.active]<=0||['ended','workshop'].includes(s.phase))return;s.flight.controls.lit=true;if(s.flight.boosters?.status==='ready')s.flight.boosters.status='burning';s.phase='ascent';}
   function stop(s){if(s.flight)s.flight.controls.lit=false;if(s.flight&&s.flight.status==='flying')s.phase=P.burning(s.flight)?'ascent':'coast';}
+  function detachLower(f){
+    // Keep the reference trajectory at the coupling. Track the lower nozzle independently.
+    const craft={payload:0,capsule:false,separator:true,stages:[clone(f.craft.stages[0])]};
+    const b=flight(craft,'own',f.state);
+    Object.assign(b,{capsule:null,status:'flying',t:f.t,start:f.t,attitude:f.attitude,angularVelocity:f.angularVelocity,
+      controls:{...f.controls,lit:false},join:R.stageHeight(b)+.65});
+    b.fuel[0]=f.fuel[0];
+    const axis=[Math.cos(b.attitude),Math.sin(b.attitude)];
+    for(let i=0;i<2;i++){
+      b.state[i]-=axis[i]*b.join;
+      b.state[i+3]-=1.5*axis[i];
+    }
+    f.lowerStage=b;
+  }
+  function advanceLower(b,end,report){
+    while(!R.terminal(b)&&b.t<end-1e-9){
+      const dt=Math.min(end-b.t,b.controls.lit||O.elements(b.state).height<120000?.1:2);
+      step(b,dt,undefined,report);
+      const q=b.state;
+      if(!R.terminal(b)&&Math.hypot(q[0],q[1])<P.R+12000&&clearance(q,b.t)<=b.join+3){
+        const slope=R.contactVelocity(q,b.t).slope;
+        const angle=Math.atan2(q[1],q[0])-b.attitude-Math.atan(slope);
+        const extent=b.join*Math.max(0,-Math.cos(angle))+1.47*Math.abs(Math.sin(angle));
+        if(clearance(q,b.t)<=extent*Math.hypot(1,slope)){
+          b.impactSpeed=Math.hypot(...q.slice(3));q.fill(0,3);b.status='impact';b.controls.lit=false;R.stopTurn(b);report?.('impact',b.t,b);
+        }
+      }
+    }
+  }
   function advance(s,seconds,budget=20000,report){
+    const f=s.flight,b=f?.lowerStage;
+    if(!b||R.terminal(b))return advancePrimary(s,seconds,budget,report);
+    // Bound catch-up even if the other body is coasting at high warp.
+    const span=Math.min(seconds,budget*2);
+    if(!(span>0)||!['coast','ascent'].includes(s.phase))return {elapsed:0,steps:0,limited:false};
+    const alone=R.terminal(f)&&(!f.upperStage||R.terminal(f.upperStage));
+    const result=alone?{elapsed:span,steps:1}:advancePrimary(s,span,budget,report);
+    if(alone)f.t+=span;
+    advanceLower(b,f.t,report);
+    // Keep the camera on the impact until the pilot selects another live stage.
+    if(!R.terminal(b)&&(s.phase==='ended'||alone)){
+      s.phase='coast';
+    }else if(alone)s.phase='ended';
+    result.limited=result.elapsed<seconds-1e-7;
+    return result;
+  }
+  function advancePrimary(s,seconds,budget=20000,report){
     const f=s.flight;if(f?.capsule?.detached&&['ascent','coast'].includes(s.phase))return R.advance(s,seconds,budget,step,atmosphere,report);if(!f||!['pad','ascent','coast'].includes(s.phase)||['impact','escaped'].includes(f.status))return {elapsed:0,steps:0,limited:false};
     const target=f.t+seconds,start=f.t;let steps=0;
     while(f.t<target-1e-9&&steps<budget){
@@ -77,10 +128,17 @@
   function change(s,action){
     const n=clone(s),f=n.flight;const target=R.selected(f);
     if(f?.controlled==='upper'&&['control','ignite','stop'].includes(action.type))f.upperStage.auto.mode='manual';
+    if(f?.controlled==='lower'){
+      if(action.type==='ignite'||action.type==='stop'){
+        if(!R.terminal(target)&&target.fuel[0]>0)target.controls.lit=action.type==='ignite';
+        return n;
+      }
+      if(['capsule-separate','jettison','separate','chute-arm','auto-dispose'].includes(action.type))return n;
+    }
     switch(action.type){
       case 'capsule-separate':if(R.separate(f,flight))n.phase='coast';break;
       case 'chute-arm':if(f?.capsule?.detached&&!R.terminal(f))f.capsule.chute.armed=true;break;
-      case 'select-body':if(f?.upperStage&&['main','upper'].includes(action.value))f.controlled=action.value;break;
+      case 'select-body':if((action.value==='main'&&f||action.value==='upper'&&f?.upperStage||action.value==='lower'&&f?.lowerStage&&!R.terminal(f.lowerStage)))f.controlled=action.value;break;
       case 'auto-dispose':if(f?.upperStage&&!R.terminal(f.upperStage))f.upperStage.auto.mode='waiting';break;
       case 'boosters':if(n.phase==='workshop'&&P.canFit(n.craft,0,'boosters'))n.craft.boosters=(n.craft.boosters||0)+2;break;
       case 'jettison':if(['burning','spent'].includes(f?.boosters?.status)&&f.status==='flying')f.boosters.status='jettisoned';break;
@@ -108,14 +166,14 @@
       case 'capsule':if(n.phase==='workshop'&&P.canFit(n.craft,n.craft.stages.length-1,'capsule'))delete n.craft.capsule;break;
       case 'launch':if(n.phase==='workshop'&&P.complete(n.craft)){n.flight=flight(n.craft);n.phase='pad';}break;
       case 'workshop':n.phase='workshop';n.flight=null;break;
-      case 'control':if(f&&['pad','ascent','coast'].includes(n.phase)){if(action.key==='throttle'&&Number.isFinite(action.value)&&action.value>=0&&action.value<=1)target.controls.throttle=action.value;if(action.key==='angle'&&Number.isFinite(action.value)&&action.value>=0&&action.value<360){target.controls.angle=action.value;target.controls.mode='tilt';}if(action.key==='mode'&&['tilt','prograde','retrograde'].includes(action.value))target.controls.mode=action.value;}break;
+      case 'control':if(f&&!R.terminal(target)&&['pad','ascent','coast'].includes(n.phase)){if(action.key==='throttle'&&Number.isFinite(action.value)&&action.value>=0&&action.value<=1)target.controls.throttle=action.value;if(action.key==='angle'&&Number.isFinite(action.value)&&action.value>=0&&action.value<360){target.controls.angle=action.value;target.controls.mode='tilt';}if(action.key==='mode'&&['tilt','prograde','retrograde'].includes(action.value))target.controls.mode=action.value;}break;
       case 'ignite':if(f?.capsule?.detached){if(!R.terminal(target)&&((target.capsule&&target.capsule.chute.phase==='stowed'&&target.capsule.fuel>0)||(!target.capsule&&target.fuel[0]>0)))target.controls.lit=true;}else ignite(n);break;
       case 'stop':if(target)target.controls.lit=false;if(!f?.capsule?.detached&&f)stop(n);break;
-      case 'separate':if(!P.attached(f||{})&&f?.craft.stages.length===2&&!f.separated&&!['impact','escaped'].includes(f.status)){stop(n);f.active=1;f.separated=true;f.fuel[0]=0;n.phase=f.status==='pad'?'pad':'coast';}break;
+      case 'separate':if(!P.attached(f||{})&&f?.craft.stages.length===2&&!f.separated&&!['impact','escaped'].includes(f.status)){if(f.status==='flying')detachLower(f);stop(n);f.active=1;f.separated=true;f.fuel[0]=0;n.phase=f.status==='pad'?'pad':'coast';}break;
 
     }
     if(n.phase==='workshop'&&n.craft.boosters&&!P.stageComplete(n.craft.stages[0]))return clone(s);
     return n;
   }
-  return Object.freeze({PHASES,clone,fresh,flight,atmosphere,targetAttitude:R.targetAttitude,coreThrust,thrust,derivative,rk4,step,boosterTilt,boosterDirection,boosterFlight,boosterClearance,stepBooster,advance,change});
+  return Object.freeze({PHASES,clone,fresh,flight,impactRadius,atmosphere,targetAttitude:R.targetAttitude,coreThrust,thrust,derivative,rk4,step,boosterTilt,boosterDirection,boosterFlight,boosterClearance,stepBooster,advance,change});
 });

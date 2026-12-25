@@ -48,7 +48,7 @@ const eventNames={ignite:'點火',liftoff:'火箭離地','booster-spent':'助推
   'moon-auto-survey':'懸停勘察落點','moon-auto-translate':'側向 RCS 改道','moon-auto-final':'垂直下降','moon-auto-no-site':'附近未找到安全落點'};
 let renderedEvents=null,eventsExpanded=false;
 function eventText({type,t,body}){
-  const name={capsule:'太空艙',upper:'二級',core:'主級'}[body]||'';
+  const name={capsule:'太空艙',lower:'一級',upper:'二級',core:'主級'}[body]||'';
   const showBody=['ignite','landed','impact','destroyed'].includes(type);
   return 'T+ '+fmt(t)+' s　'+(showBody?name:'')+eventNames[type];
 }
@@ -119,7 +119,7 @@ function command(action,options){
   clearToast();
   if(assembly&&scene.hangar.rig.active)sound.cue('servo');
   else if(!separationTypes.has(action.type))sound.action(action,before,controller.state);
-  if(action.type==='capsule-separate')lastPaths=-Infinity;
+  if(action.type==='capsule-separate'||action.type==='select-body')lastPaths=-Infinity;
   if(action.type==='moon-takeover'||action.type==='moon-interrupt'||action.type==='manual'){
     if(action.type==='manual')releaseReturnCamera();warp=actualWarp=1;warpSeconds=warpElapsed=0;render();
   }
@@ -386,7 +386,7 @@ function render(){
     const warpText=separation.active?'分離 · 1×':f?.lunar?lunarStatus:
       controller.running?'實際 '+fmt(actualWarp,1)+'×':chuteHold?'開傘待命 · 1×':limit===1?'發射 · 1×':limit===20?'上限 20×':'最高 '+limit+'×';
     if(d.warpStatus.textContent!==warpText)d.warpStatus.textContent=warpText;
-    if(f&&editable){d.timeValue.textContent=fmt(f.t)+' s';const stageLabel=f.capsule?.detached?(f.lunar?.landingMission?'登月艙':'太空艙'):s.flight?.upperStage?remainingStageName(s.flight):f.craft.stages.length===1?'主級':f.active?'上級':'下級';d.playButton.textContent=controller.running?'暫停':'繼續';const flightState=controller.ignitionHold>0&&f.status==='pad'?(controller.running?'點火 · 準備離台':'點火程序已暫停'):phase==='pad'?'待發射 · 點火後開始':phase==='ended'?'試飛已結束':controller.running?'飛行中'+(P.burning(f)?' · 固體燃燒中':!f.controls.lit?' · 主引擎關閉，滑行中':''):'已暫停';d.flightState.textContent=stageLabel+' · '+flightState;d.flightState.title=d.flightState.textContent;d.throttleValue.textContent=fmt(f.controls.throttle*100,0)+'%';d.throttleSlider.value=Math.round(f.controls.throttle*100);d.throttleSlider.style.setProperty('--level',d.throttleSlider.value+'%');if(dialGesture&&(!flightControlAllowed('angle')||dialGesture.target!==controlTarget()))cancelDial();paintDial(dialGesture?.angle??currentAngle(),Boolean(dialGesture));d.boosterStatus.textContent=f.boosters?({ready:'固體就緒；首次點火會同時點燃助推器。',burning:'固體燃燒中，可提早全部分離；分離後繼續燃燒。',spent:'固體已燃盡，可全部分離；附著乾重 '+(f.craft.boosters*P.BOOSTER.dry)+' kg。',jettisoned:'全部側助推器已分離。'})[f.boosters.status]:'';const useMoon=f.lunar?.landingMission&&f.moon.height<20000000;
+    if(f&&editable){d.timeValue.textContent=fmt(f.t)+' s';const stageLabel=f===s.flight?.lowerStage?'一級':f.capsule?.detached?(f.lunar?.landingMission?'登月艙':'太空艙'):s.flight?.upperStage?remainingStageName(s.flight):f.craft.stages.length===1?'主級':f.active?'上級':'下級';d.playButton.textContent=controller.running?'暫停':'繼續';const flightState=controller.ignitionHold>0&&f.status==='pad'?(controller.running?'點火 · 準備離台':'點火程序已暫停'):phase==='pad'?'待發射 · 點火後開始':phase==='ended'?'試飛已結束':controller.running?'飛行中'+(P.burning(f)?' · 固體燃燒中':!f.controls.lit?' · 主引擎關閉，滑行中':''):'已暫停';d.flightState.textContent=stageLabel+' · '+flightState;d.flightState.title=d.flightState.textContent;d.throttleValue.textContent=fmt(f.controls.throttle*100,0)+'%';d.throttleSlider.value=Math.round(f.controls.throttle*100);d.throttleSlider.style.setProperty('--level',d.throttleSlider.value+'%');if(dialGesture&&(!flightControlAllowed('angle')||dialGesture.target!==controlTarget()))cancelDial();paintDial(dialGesture?.angle??currentAngle(),Boolean(dialGesture));d.boosterStatus.textContent=f.boosters?({ready:'固體就緒；首次點火會同時點燃助推器。',burning:'固體燃燒中，可提早全部分離；分離後繼續燃燒。',spent:'固體已燃盡，可全部分離；附著乾重 '+(f.craft.boosters*P.BOOSTER.dry)+' kg。',jettisoned:'全部側助推器已分離。'})[f.boosters.status]:'';const useMoon=f.lunar?.landingMission&&f.moon.height<20000000;
       const restLabel=f.status==='pad'?'待發射':f.status==='landed'?'已着陸':
         f.status==='impact'?(f.lunar?.outcome==='moon-hard-landing'?'硬着陸':'已撞擊'):'';
       const resting=Boolean(restLabel);
@@ -407,11 +407,11 @@ function render(){
 
 function renderRecovery(){const f=controller.state?.flight,c=f?.capsule,detached=c?.detached,body=RocketRecovery.selected(f),editable=controller.editable;
   d.recoveryControls.hidden=!editable||!f||(!detached&&!RocketRecovery.canSeparate(f));
-  d.chuteArm.hidden=false;d.chuteArm.disabled=!detached||f.controlled==='upper'||Boolean(c?.chute.armed)||RocketRecovery.terminal(f||{});d.chuteArm.title=!detached?'分離太空艙後可令降落傘待命':f.controlled==='upper'?'切換至太空艙以操控降落傘':'待命後，下降至合適高度、速度及姿態才會展開';d.chuteArm.textContent=c?.chute.armed?'降落傘已待命':'降落傘待命';d.autoDispose.hidden=!detached||f.controlled!=='upper';const manual=f?.upperStage?.auto.mode==='manual';d.autoDispose.disabled=!manual||Boolean(f?.upperStage&&RocketRecovery.terminal(f.upperStage));d.autoDispose.textContent=manual?'恢復自動離軌':'自動離軌已啟用';
+  d.chuteArm.hidden=false;d.chuteArm.disabled=!detached||f.controlled!=='main'||Boolean(c?.chute.armed)||RocketRecovery.terminal(f||{});d.chuteArm.title=!detached?'分離太空艙後可令降落傘待命':f.controlled==='upper'?'切換至太空艙以操控降落傘':'待命後，下降至合適高度、速度及姿態才會展開';d.chuteArm.textContent=c?.chute.armed?'降落傘已待命':'降落傘待命';d.autoDispose.hidden=!detached||f.controlled!=='upper';const manual=f?.upperStage?.auto.mode==='manual';d.autoDispose.disabled=!manual||Boolean(f?.upperStage&&RocketRecovery.terminal(f.upperStage));d.autoDispose.textContent=manual?'恢復自動離軌':'自動離軌已啟用';
   for(const button of document.querySelectorAll('[data-throttle],[data-pitch]'))button.disabled=!flightControlAllowed(button.hasAttribute('data-pitch')?'angle':'throttle');d.throttleSlider.disabled=!flightControlAllowed('throttle');const dialDisabled=!flightControlAllowed('angle');d.pitchDial.setAttribute('aria-disabled',String(dialDisabled));d.pitchDial.tabIndex=dialDisabled?-1:0;if(dialDisabled)cancelDial();
   const modes={waiting:'等待安全距離',turning:'逆行轉向',burning:'離軌燃燒',coasting:'已進入再入軌道','no-fuel':'燃料不足，離軌未完成',manual:'手動操控',done:'已結束'};
   d.recoveryStatus.textContent=detached?'太空艙：'+({landed:'安全着陸',impact:'硬着陸／撞毀',destroyed:'隔熱防護耗盡',escaped:'離開範圍'}[f.status]||'飛行中')+' · 隔熱盾 '+fmt((1-c.heat)*100,0)+'% · '+remainingStageName(f)+'：'+(modes[f.upperStage?.auto.mode]||'已分離')+(c.touchdown?' · 接地總速率 '+fmt(Math.hypot(c.touchdown.normal,c.touchdown.tangent),2)+' m/s':''):c?'內置返航引擎、隔熱盾及兩階段降落傘；關機後可分艙。':'舊試飛沿用原設定，重新試飛使用新版太空艙。';
-  d.reentryHint.hidden=!detached||f.controlled==='upper';
+  d.reentryHint.hidden=!detached||f.controlled!=='main';
   if(detached){const e=RocketRecovery.reentry(f,M.atmosphere),o=O.elements(f.state);d.reentryHint.textContent=RocketRecovery.terminal(f)?'熱防護餘量 '+fmt((1-c.heat)*100,0)+'%（非溫度）':c.chute.phase!=='stowed'?'降落傘減速中，氣流與傘繩穩定艙身；返航引擎已鎖定。':c.chute.armed&&o.radial>=0?'上升中，降落傘已待命；下降至安全高度及速度才會展開。':'隔熱盾迎風偏角 '+(o.speed>1?fmt(e.shieldAngle,0)+'°':'—')+' · 路徑角 γ '+fmt(e.pathAngle,1)+'°（負值下降）\n'+(o.speed>1?'用角度掣調至約 '+fmt(e.targetAngle,0)+'°，令艙底迎風；減速燃燒後關機。':'用角度掣調整艙身朝向。')+(e.flux>.001&&!e.protected?' 隔熱盾偏離來流，熱防護消耗較快。':'')+' 再入期間隨速度方向微調，路徑斜度由軌道決定。';}
   renderCommandZones(f,body);
 }
@@ -425,10 +425,10 @@ function separationAction(f){
 }
 const remainingStageName=mission=>mission?.craft.stages.length===1?'主級':'二級';
 function renderCommandZones(f,body){if(!f)return;const phase=EDIT_PHASE(),dead=RocketRecovery.terminal(body),detached=f.capsule?.detached,fuel=body.capsule?.detached?body.capsule.fuel:body.fuel[body.active],mainName=detached?(f.lunar?.landingMission?'登月艙':'太空艙'):f.craft.stages.length===1?'主級':f.active?'二級':'一級';
-  d.bodyControl.hidden=false;const selected=f.controlled||'main',bodyLabel=selected==='upper'?remainingStageName(f):mainName;d.bodySelect.value=selected;d.bodySelectLabel.textContent=bodyLabel;d.bodySelect.setAttribute('aria-label','操控：'+bodyLabel);d.bodySelect.disabled=!f.upperStage||renderLost;for(const option of d.bodyMenu.querySelectorAll('[data-control-body]')){const upper=option.dataset.controlBody==='upper',name=upper?remainingStageName(f):mainName;if(option.textContent!==name)option.textContent=name;option.hidden=upper&&!f.upperStage;option.setAttribute('aria-pressed',String(option.dataset.controlBody===selected));}if(d.bodySelect.disabled)closeBodyMenu();
+  d.bodyControl.hidden=false;const selected=f.controlled||'main',bodyLabel=selected==='lower'?'一級':selected==='upper'?remainingStageName(f):mainName;d.bodySelect.value=selected;d.bodySelectLabel.textContent=bodyLabel;d.bodySelect.setAttribute('aria-label','操控：'+bodyLabel);d.bodySelect.disabled=!f.upperStage&&!f.lowerStage||renderLost;for(const option of d.bodyMenu.querySelectorAll('[data-control-body]')){const lower=option.dataset.controlBody==='lower',upper=option.dataset.controlBody==='upper',name=lower?'一級':upper?remainingStageName(f):mainName;if(option.textContent!==name)option.textContent=name;option.hidden=lower?(!f.lowerStage||stageEnded(f.lowerStage)):upper&&!f.upperStage;option.setAttribute('aria-pressed',String(option.dataset.controlBody===selected));}if(d.bodySelect.disabled)closeBodyMenu();
   d.recoveryControls.hidden=!controller.editable||!detached;
   d.igniteButton.hidden=d.separateButton.hidden=false;
-  const bodyName=f.controlled==='upper'?remainingStageName(f):mainName;d.igniteButton.textContent=body.controls.lit?'關機':'點火';d.igniteButton.setAttribute('aria-label',bodyName+d.igniteButton.textContent);
+  const bodyName=bodyLabel;d.igniteButton.textContent=body.controls.lit?'關機':'點火';d.igniteButton.setAttribute('aria-label',bodyName+d.igniteButton.textContent);
   const capsule=body.capsule?.detached?body.capsule:null;
   d.igniteButton.disabled=dead||(!body.controls.lit&&(fuel<=0||Boolean(capsule&&capsule.chute.phase!=='stowed')))||renderLost;
   const text=dead?'引擎已停止':fuel<=0?(capsule?'返航引擎燃料已用盡'+(capsule.chute.phase==='stowed'?' · RCS 仍可轉向':''):'燃料已用盡'):
@@ -452,11 +452,11 @@ function renderFuel(f){
   const m=controller.state.flight,stages=m.craft.stages,two=stages.length===2;
   const landing=m.lunar?.landingMission,capacity=landing?RocketLunar.landingCapacity(m):null;
   const pod=m.capsule?.detached,upper=m.upperStage;
-  const lower=m.lunar?m.lunar.drops?.find(p=>p.kind==='lower'):scene?.lowerStage?.coast;
+  const lower=m.lunar?m.lunar.drops?.find(p=>p.kind==='lower'):m.lowerStage;
   const first=m.separated?lower:two?m:pod?upper:m;
   const second=two?(pod?upper:m):null;
-  const focus=f.capsule?.detached?'pod':watching?.id==='lower'?'first':two&&m.separated?'second':'first';
-  const control=m.controlled==='upper'?(two?'second':'first'):pod?'pod':two&&m.separated?'second':'first';
+  const focus=f.capsule?.detached?'pod':watching?.id==='lower'||m.controlled==='lower'?'first':two&&m.separated?'second':'first';
+  const control=m.controlled==='lower'?'first':m.controlled==='upper'?(two?'second':'first'):pod?'pod':two&&m.separated?'second':'first';
   const tanks={};
   function tank(key,row,name,body,fuel,max,count=1){
     row.hidden=!body;
@@ -494,11 +494,11 @@ function renderFuel(f){
     (focus==='first'?tanks.second:null)??(focus==='pod'?tanks.second??tanks.first:tanks.pod);
   if(primary)deck.fuel(primary,companion);
 }
-// A viewing choice never issues a select-body or a flight-control command.
+// Guided lunar flights keep their mission controller while tracking discarded hardware.
 let watching=null;
 function stageChoices(f){
   if(!f)return [];
-  const lower=f.lunar?f.lunar.drops?.find(p=>p.kind==='lower'):scene?.lowerStage?.coast;
+  const lower=f.lunar?f.lunar.drops?.find(p=>p.kind==='lower'):f.lowerStage;
   const choices=[];
   if(lower)choices.push({id:'lower',name:'一級',body:lower});
   if(f.upperStage)choices.push({id:'upper',name:remainingStageName(f),body:f.upperStage});
@@ -516,7 +516,10 @@ function watchStage(id){
   interaction?.cancel();cancelDial();closeBodyMenu();closeWarpMenu();
   releaseReturnCamera();
   watching=null;
-  if(choice.body!==selectedFlight()){
+  if(!mission.lunar&&choice.body!==selectedFlight()){
+    lastPaths=-Infinity;
+    command({type:'select-body',value:id});
+  }else if(choice.body!==selectedFlight()){
     const lower=id==='lower';
     // The spent stage no longer carries a capsule, boosters, or the next stage.
     const craft={payload:0,capsule:false,separator:false,stages:[mission.craft.stages[0]]};
@@ -524,14 +527,13 @@ function watchStage(id){
     if(lower){sample.status='flying';sample.capsule=null;}
     const join=lower?RocketRecovery.stageHeight(sample)+.65:0;
     const frame=mission.lunar?{epoch:mission.lunar.epoch,landingMission:mission.lunar.landingMission}:null;
-    watching={id,name:choice.name,sample,update(f,drop){
-      const body=lower?(f.lunar?f.lunar.drops.find(p=>p.kind==='lower'):drop?.coast):id==='upper'?f.upperStage:f;
+    watching={id,name:choice.name,sample,update(f){
+      const body=lower?f.lunar.drops.find(p=>p.kind==='lower'):id==='upper'?f.upperStage:f;
       if(!body||stageEnded(body)||body===RocketRecovery.selected(f))return false;
       if(sample.t===f.t&&this.lastBody===body)return true;
       this.lastBody=body;
       if(lower){
-        sample.fuel[0]=f.lunar?body.fuel:body.fuel[0];
-        sample.state=body.state;sample.t=body.t;sample.attitude=drop?.attitude;
+        sample.fuel[0]=body.fuel;
       }else Object.assign(sample,body);
       if(f.lunar&&id!=='main'){
         Object.assign(sample,RocketLunar.stageSample(f,body,controller.lunarTable));
@@ -571,14 +573,13 @@ function syncStageViews(f){
     if(button.textContent!==label)button.textContent=label;
     button.disabled=ended&&!controlled;
     button.setAttribute('aria-pressed',String(active&&view==='follow'));
-    button.setAttribute('aria-label','跟隨'+label);
+    button.setAttribute('aria-label',(f.lunar?'跟隨':'操控')+label);
   }
 }
 function displayMission(){return Boolean(controller.state?.flight?.upperStage);}
 function renderScene(){
   const s=controller.state;
-  const dropTrack=scene?.trackLower(s.flight);
-  if(watching&&(s.phase==='ended'||!s.flight||!watching.update(s.flight,dropTrack))){
+  if(watching&&(s.phase==='ended'||!s.flight||!watching.update(s.flight))){
     if(s.flight&&s.phase!=='ended')toast(watching.name+'已結束飛行，鏡頭已返回操控對象。');
     watching=null;lastPaths=-Infinity;
     if(scene)scene.followFrame=null;
@@ -586,7 +587,7 @@ function renderScene(){
   const f=watching?.sample||selectedFlight(),workshop=controller.editable&&EDIT_PHASE()==='workshop';
   const space=['orbit','plane'].includes(view);
   const other=watching?(watching.id==='main'?s.flight.upperStage:s.flight):
-    displayMission()?(f===s.flight?s.flight.upperStage:s.flight):null;
+    f&&f===s.flight?.lowerStage?s.flight:displayMission()?(f===s.flight?s.flight.upperStage:s.flight):null;
   d.stage.classList.toggle('is-flight',Boolean(f));d.stage.classList.toggle('is-space',space||Boolean(f&&(f.orbit||O.elements(f.state)).height>70000));d.flightReadouts.hidden=d.telemetry.hidden=!f;d.directionLegend.hidden=!f;d.orbitLegend.hidden=!f||!space||renderLost;d.cameraSurface.hidden=renderLost||!s;d.renderFault.hidden=!renderMessage;d.renderFault.textContent=renderMessage;
   document.querySelectorAll('[data-camera-view]').forEach(b=>{const key=b.dataset.cameraView;b.hidden=key==='factory'&&!workshop;b.disabled=renderLost||(key==='factory'?!workshop:key==='follow'?!f:!scene?.flightReady);b.setAttribute('aria-pressed',String(view===key));});d.scaleNote.textContent=space?'飛船圖示非同比例':workshop?'3D 裝配間':'跟隨鏡頭 · 同比例近景';
   renderCameraLock(f);deck?.updateViews();
@@ -764,7 +765,7 @@ d.igniteButton.addEventListener('click',()=>{
   }
 });
 d.separateButton.addEventListener('click',()=>{
-  if(watching)return; // High-warp separation can also be queued directly.
+  if(watching||controller.state.flight?.controlled==='lower')return; // High-warp separation can also be queued directly.
   const flight=controller.state.flight,action=separationAction(flight);
   if(!action.enabled)return;
   if(Math.min(warp,RocketRuntime.warpLimit(flight))>1)controller.queueSeparation(action.type);

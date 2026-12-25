@@ -678,6 +678,7 @@
     const f=s.flight;
     f.controls.lit=false;
     f.rcsTranslation=null;
+    if(reason==='earth-impact')f.impactSpeed=f.lunar.landing?.speed??returnAir(f,f.eci).speed;
     f.lunar.outcome=reason;
     if(f.lunar.braking)f.lunar.braking=false;
     f.lunar.maneuver=null;
@@ -889,7 +890,7 @@
     advanceDrops(f,table,t,h);
     f.eci=q;
     f.t=t+h;
-    if(reason==='moon-impact'&&l.landingMission){
+    if(reason==='moon-impact'){
       if(l.touchdown){
         l.impact={point:l.touchdown.point,speed:Math.hypot(l.touchdown.vertical,l.touchdown.horizontal),mass:flightMass(f)};
       }else{

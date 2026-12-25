@@ -2,11 +2,75 @@ import * as THREE from './vendor/three-0.185.1/three.module.min.js';
 import {terrainLighting,groundLight,setTerrainNormals,terrainSlopeDetail,surfaceUniforms} from './terrain.js';
 const S=window.RocketSurface,R=6371000;
 export const siteSurfaceShader=`uniform float uLaunchCut;
-bool siteOpening(vec3 p){if(uLaunchCut<.5||p.y<.99)return false;vec2 m=p.xz*6371000.0;return dot(m,m)<2.89||(abs(m.x)<1.8&&m.y< -1.5&&m.y> -26.0);}
+uniform vec4 uScars[8];
+uniform int uScarCount;
+bool siteOpening(vec3 p){
+ for(int i=0;i<8;i++){
+  if(i>=uScarCount)break;
+  vec4 scar=uScars[i];vec3 d=p-scar.xyz;
+  if(dot(d,d)<scar.w*scar.w)return true;
+ }
+ if(uLaunchCut<.5||p.y<.99)return false;vec2 m=p.xz*6371000.0;return dot(m,m)<2.89||(abs(m.x)<1.8&&m.y< -1.5&&m.y> -26.0);}
 
 `;
 export function clipPadSurface(material,uniforms,flat=false){
  const compile=material.onBeforeCompile;material.onBeforeCompile=shader=>{compile(shader);Object.assign(shader.uniforms,uniforms);shader.vertexShader='varying vec2 vPadPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvPadPoint='+(flat?'vec2(position.x,-position.y)':'position.xz')+';');shader.fragmentShader=siteSurfaceShader+'varying vec2 vPadPoint;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(siteOpening(vec3(vPadPoint.x/6371000.0,1.0,vPadPoint.y/6371000.0)))discard;');};material.customProgramCacheKey=()=>flat?'rocket-pad-deck-cut':'rocket-pad-apron-cut';
+}
+// Radii are in metres. Cut only the crater floor out of the underlying terrain.
+function craterMesh(){
+ const positions=[],colors=[],indices=[],segments=40;
+ const rings=[[0,-.36,0x291e1c],[.34,-.31,0x392521],[.69,-.14,0x5b3930],
+  [.87,.025,0x87604a],[.98,.14,0xb2865d],[1.12,.08,0x956c49],[1.46,-.04,0x58422f]];
+ rings.forEach(([r,h,tint],j)=>{
+  for(let i=0;i<segments;i++){
+   const a=i*Math.PI*2/segments,noise=.5*Math.sin(7*a)+.3*Math.sin(11*a)+.2*Math.cos(17*a);
+   const radius=r*(1+noise*(j>4?.09:.026));
+   positions.push(radius*Math.sin(a),h+noise*r*.035,radius*Math.cos(a));
+   colors.push(...new THREE.Color(tint).multiplyScalar(1+noise*r*.29).toArray());
+   if(j){const b=j*segments+i,c=j*segments+(i+1)%segments;
+    indices.push(b-segments,b,c,c,c-segments,b-segments);}
+  }
+ });
+ const geo=new THREE.BufferGeometry();
+ geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+ geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+ geo.setIndex(indices);geo.computeVertexNormals();
+ return new THREE.Mesh(geo,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
+}
+function installCraters(group,terrain,site,center){
+ const scars=new Map(),up=new THREE.Vector3(0,1,0);
+ let revision=-1;
+ group.clearCraters=()=>{
+  for(const {mesh} of scars.values()){
+   group.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();
+  }
+  scars.clear();site.uScarCount.value=0;group.userData.craters=[];
+ };
+ group.recordCrater=(id,body,mass)=>{
+  if(scars.has(id)||scars.size>=site.uScars.value.length||S.isWater(body.state,body.t))return;
+  const r=window.RocketModel.impactRadius(mass,body.impactSpeed??Math.hypot(...body.state.slice(3,6)));
+  if(!r)return;
+  const dir=new THREE.Vector3(...S.direction(body.state,body.t)),mesh=craterMesh();
+  mesh.scale.setScalar(r/R);mesh.visible=false;group.add(mesh);
+  scars.set(id,{mesh,dir,r});group.userData.craters.push({id,r});revision=-1;
+ };
+ group.syncCraters=()=>{
+  if(!scars.size||revision===group.userData.placementRevision)return;
+  revision=group.userData.placementRevision;site.uScarCount.value=0;
+  for(const {mesh,dir,r} of scars.values()){
+   mesh.visible=false;
+   if(!group.visible||dir.distanceTo(center)*R+2*r>group.userData.radius)continue;
+   // Project onto the actual rendered triangle whenever the local ground grid moves.
+   const ray=new THREE.Raycaster(dir.clone().multiplyScalar(1.004).applyMatrix4(group.matrixWorld),
+    dir.clone().negate().transformDirection(group.matrixWorld));
+   const hit=ray.intersectObject(terrain,false)[0];if(!hit)continue;
+   mesh.position.copy(group.worldToLocal(hit.point));
+   const normal=hit.face.normal;if(normal.dot(dir)<0)normal.negate();
+   mesh.quaternion.setFromUnitVectors(up,normal);
+   site.uScars.value[site.uScarCount.value++].set(dir.x,dir.y,dir.z,r*.99/R);
+   mesh.visible=true;
+  }
+ };
 }
 export function createContactGround(sun,colorAt,site,relief,world,localLights){
  const group=new THREE.Group(),side=81,spacing=480000/4096,vertices=side*side,positions=new Float32Array(vertices*3),colors=new Float32Array(vertices*3),indices=[];
@@ -89,7 +153,7 @@ export function createContactGround(sun,colorAt,site,relief,world,localLights){
   for(let y=cy-4;y<=cy+4;y++)for(let x=cx-4;x<=cx+4;x++){const seed=THREE.MathUtils.euclideanModulo(Math.sin(x*127.1+y*311.7)*43758.5453,1),a=(x+.2+seed*.6)*step*Math.PI/180,b=THREE.MathUtils.clamp((y+.2+seed*.6)*step,-89.999,89.999)*Math.PI/180;point.set(Math.cos(b)*Math.cos(a),Math.sin(b),Math.cos(b)*Math.sin(a));n.set(point.dot(basis[0]),point.dot(basis[1]),point.dot(basis[2]));if(S.waterAt(n.x,n.y,n.z)||n.distanceTo(center)*R<35)continue;if(seed<.86)continue;const size=2+seed*4,height=S.heightAt(n.x,n.y,n.z)+size*.3;transform.position.copy(n).multiplyScalar(1+height/R).sub(origin);transform.quaternion.setFromUnitVectors(up,n);transform.scale.set(size/R,size/R,size*.8/R);transform.updateMatrix();rocks.setMatrixAt(rocks.count++,transform.matrix);}
   rocks.instanceMatrix.needsUpdate=true;group.userData.props=rocks.count;group.userData.rebuilds++;group.userData.placementRevision++;
  };
- group.userData={triangles:indices.length/3,rebuilds:0,placementRevision:0,props:0};return group;
+ group.userData={triangles:indices.length/3,rebuilds:0,placementRevision:0,props:0,craters:[]};installCraters(group,mesh,site,center);return group;
 }
 export function clipContact(material,uniforms,local=false){
  const compile=material.onBeforeCompile;material.onBeforeCompile=shader=>{compile(shader);Object.assign(shader.uniforms,uniforms);shader.vertexShader='varying vec3 vContactDirection;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvContactDirection=normalize(position'+(local?'+vec3(0.0,6371000.0,0.0)':'')+');');shader.fragmentShader=siteSurfaceShader+'uniform vec3 uContactCenter;uniform float uContactRadius;varying vec3 vContactDirection;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(uContactRadius>0.0&&distance(normalize(vContactDirection),uContactCenter)<uContactRadius)discard;if(siteOpening(normalize(vContactDirection)))discard;');};material.customProgramCacheKey=()=>local?'rocket-contact-local-site':'rocket-contact-global-site';

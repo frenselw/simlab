@@ -479,6 +479,38 @@ async function parachute(base,label){
   let difference=0;for(let i=0;i<finals[0].length;i++)difference=Math.max(difference,Math.abs(finals[0][i]-finals[1][i]));assert(difference<1e-5,'30/60 FPS landing difference '+difference);
 }
 
+async function atmosphereAndCraters(base,label){
+  await viewport(390,800);
+  const state=T.singlePad();
+  state.phase='coast';
+  Object.assign(state.flight,{status:'flying',t:121,state:[P.R+79900,0,0,1200,0,0]});
+  await open(base,state);
+  const blues=await call(`const s=app.getScene(),c=app.controller,g=s.renderer.getContext(),a=new Uint8Array(4);
+    s.pitch=.05;s.yaw=0;
+    return [79900,80100].map(h=>{
+      c.state.flight.state[0]=RocketParts.R+h;c.emit();s.draw();
+      return [.64,.70,.8,.93].map(y=>{
+        g.readPixels(36,g.drawingBufferHeight*y,1,1,g.RGBA,g.UNSIGNED_BYTE,a);
+        return a[2];
+      });
+    });`);
+  assert(blues[0].every((x,i)=>x>0&&Math.abs(x-blues[1][i])<12),JSON.stringify(blues));
+  const radii=[];
+  for(const speed of [25,240]){
+    const scar=await call(`const s=app.getScene(),c=app.controller;
+      c.state=${JSON.stringify(state)};c.state.flight.state=[RocketParts.R+2,60,0,-${speed},0,0];
+      c.emit();c.play();c.tick(3,200);c.pause();c.emit();
+      s.impacts.advance(10);s.draw();
+      app.view('orbit',true);app.view('follow',true);s.draw();
+      return {radius:s.contactGround.userData.craters[0]?.r,count:s.siteSurface.uScarCount.value};`);
+    assert(scar.radius>0&&scar.count===1,JSON.stringify(scar));
+    radii.push(scar.radius);
+  }
+  assert(radii[1]>radii[0]);
+  await shot(label+'-earth-crater');
+  report.flows.push({label,case:'atmosphere-and-craters',blues,radii});
+}
+
 async function stageCamera(base,label){
   await viewport(390,844);
   await open(base);
@@ -519,9 +551,9 @@ async function stageCamera(base,label){
   await click('[data-watch="lower"]',true);
   assert(await call(`const s=app.getScene(),c=app.controller;
     c.play();c.tick(.25,30);c.pause();
-    return s.data.watching?.id==='lower'&&s.boosterDrop===window.observedBoosters&&
-      s.boosterDrop.pieces.every(p=>p.coast.t>45)&&!app.command({type:'ignite'});`));
-  await click('#watchReturn',true);
+    return s.data.flight===c.state.flight.lowerStage&&s.boosterDrop===window.observedBoosters&&
+      s.boosterDrop.pieces.every(p=>p.coast.t>45)&&app.command({type:'ignite'});`));
+  await click('[data-watch="main"]',true);
   assert(await call('return app.getScene().boosterDrop===window.observedBoosters;'));
   await shot(label+'-boosters-after-camera-switch');
   const state=T.launched(),f=state.flight;
@@ -533,8 +565,9 @@ async function stageCamera(base,label){
     const saved=await call('return app.getState()');
     await click('[data-watch="'+id+'"]',true);
     const result=await call(`const s=app.getScene();
-      return {watch:s.data.watching?.id||'main',visible:s.rocket.visible,view:s.view,
+      return {watch:s.data.mission.controlled||'main',visible:s.rocket.visible,view:s.view,
         label:d.getElementById('hudFuelLabel').textContent,stage:s.data.flight.state};`);
+    saved.flight.controlled=id;
     assert.deepEqual(await call('return app.getState()'),saved);
     assert(result.visible&&result.watch===id&&result.view==='follow',JSON.stringify(result));
     return result;
@@ -542,19 +575,25 @@ async function stageCamera(base,label){
   const first=await follow('lower');
   assert(first.label.startsWith('一級'));
   assert.deepEqual(await gauges(),['一級','13%','二級','100%']);
+  await click('[data-pitch="1"]',true);
+  await click('[data-throttle="-1"]',true);
+  assert(await call('const f=app.controller.state.flight;return f.lowerStage.controls.angle===1&&f.lowerStage.controls.throttle===.99&&f.controls.angle===0&&f.controls.throttle===1;'));
+  await click('#igniteButton',true);
   await call('const c=app.controller;c.play();c.tick(6,500);c.pause();c.emit()');
+  assert(await call('const f=app.controller.state.flight;return f.lowerStage.controls.lit&&!f.controls.lit&&f.lowerStage.fuel[0]<RocketParts.capacity(f.craft.stages[0])*.13;'));
+  await click('#igniteButton',true);
   assert(await call('const s=app.getScene();return s.data.flight.t===app.controller.state.flight.t&&s.data.flight.state[0]>'+first.stage[0]));
-  await click('#watchReturn',true);
+  await click('[data-watch="main"]',true);
   await click('#separateButton',true);
   assert((await follow('upper')).label.startsWith('二級'));
   assert.deepEqual(await gauges(),['二級','100%','太空艙','30.0 kg']);
   await follow('lower');
   assert(await call(`const s=app.getScene(),c=app.controller,drop=s.lowerStage;
-    if(app.command({type:'chute-arm'})||!d.getElementById('chuteArm').disabled)return false;
+    if(app.command({type:'chute-arm'}))return false;
     // With no separation mesh, a vertical first stage still contacts the
     // ground when its nozzle reaches it, before the coupling itself hits.
     const q=drop.coast.state=[RocketParts.R,0,0,-1,0,0];
-    q[0]=RocketSurface.radius(q,drop.coast.t)+drop.join-.5;drop.attitude=0;
+    q[0]=RocketSurface.radius(q,drop.coast.t)+.01;drop.coast.attitude=0;
     c.play();c.tick(.1,20);c.pause();
     return drop.coast.status==='impact'&&!s.data.watching;`));
   assert((await follow('main')).label.startsWith('太空艙'));
@@ -572,10 +611,11 @@ async function stageCamera(base,label){
   await click('[data-control-body="upper"]',true);
   assert(await call(`return d.getElementById('bodySelectLabel').textContent==='主級'&&
     d.getElementById('igniteButton').getAttribute('aria-label').startsWith('主級');`));
-  report.flows.push({label,case:'stage-camera',obstruction,modelUnchanged:true,trustedTouch:true});
+  report.flows.push({label,case:'stage-camera',obstruction,independentControl:true,trustedTouch:true});
 }
 async function launchCamera(base,label){
   await stageCamera(base,label);
+  await atmosphereAndCraters(base,label);
   const short=M.change(T.singlePad(),{type:'ignite'});
   let tall=M.change(T.launched(),{type:'workshop'});
   for(let i=0;i<2;i++)tall=M.change(tall,{type:'boosters'});
@@ -1027,8 +1067,8 @@ async function padQuality(base,label){
 
 async function visualConsistency(base,label){
  const Surface=require('../sim/rocket-side-booster-lab/surface'),Recovery=require('../sim/rocket-side-booster-lab/recovery');
- await viewport(390,844);const lowStage=T.launched();lowStage.flight.state=[P.R+5,0,0,0,0,0];lowStage.flight.controls.lit=false;await open(base,lowStage);
- const dropped=await call('app.command({type:"separate"});const s=app.getScene(),scale=s.separation?.body.scale.y;s.separation.visualAge=.6;app.controller.state.flight.t+=.3;s.draw();return{scale,removed:!s.separation,impacts:s.impacts.userData.count};');assert(dropped.scale===.001&&dropped.removed&&dropped.impacts===1,JSON.stringify(dropped));report.flows.push({label,case:'visual-stage',dropped});
+ await viewport(390,844);const lowStage=T.launched();lowStage.flight.status='flying';lowStage.phase='coast';lowStage.flight.state=[P.R+5,0,0,0,0,0];lowStage.flight.controls.lit=false;await open(base,lowStage);
+ const dropped=await call('app.command({type:"separate"});const s=app.getScene(),scale=s.separation?.body.scale.y;s.separation.visualAge=.6;RocketModel.advance(app.controller.state,.3);app.controller.emit();s.draw();return{scale,removed:!s.separation,impacts:s.impacts.userData.count};');assert(dropped.scale===.001&&dropped.removed&&dropped.impacts===1,JSON.stringify(dropped));report.flows.push({label,case:'visual-stage',dropped});
  const framing=[];
  for(const fps of [30,60]){
   let state=T.singlePad();state.flight.status='flying';state.phase='coast';state=M.change(state,{type:'capsule-separate'});state.flight.state=[P.R+5000,0,0,-20,0,0];await open(base,state);

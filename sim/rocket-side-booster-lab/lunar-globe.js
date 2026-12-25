@@ -12,9 +12,7 @@ export const moonLighting=`
 `;
 
 export function lunarImpactSize(impact){
-  const energy=.5*impact.mass*impact.speed**2;
-  // shortcut: crater scale is illustrative, calibrate with lunar impact data if size becomes a learning outcome.
-  return T.MathUtils.clamp(1.6+.32*Math.log1p(energy/400),1.6,13);
+  return window.RocketModel.impactRadius(impact.mass,impact.speed,true);
 }
 
 export function createLunarEffects(){
@@ -449,7 +447,7 @@ export function createLunarGround(globe){
         const bowl=1-T.MathUtils.smoothstep(range,.12,.84);
         const rim=1-T.MathUtils.smoothstep(Math.abs(range-.87),0,.28);
         elevation+=crater*(.14*rim-.34*bowl);
-        appearance.shade*=1-.35*bowl+.18*rim;
+        appearance.shade*=1-.63*bowl+.32*rim;
       }
       relative.copy(direction).multiplyScalar(radius+elevation);
       positions.set([relative.dot(east)*.001,(relative.dot(anchor)-radius)*.001,relative.dot(north)*.001],3*i);

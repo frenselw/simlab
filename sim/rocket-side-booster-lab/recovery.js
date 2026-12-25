@@ -129,6 +129,7 @@
     const samples=Math.max(1,Math.ceil(Math.hypot(next[0]-start[0],next[1]-start[1])/250));
     if(Math.min(Math.hypot(...start.slice(0,2)),Math.hypot(...next.slice(0,2)))<P.R+S.MAX_HEIGHT+1000){for(let i=1;i<=samples;i++){if(S.clearance(integrate(h*i/samples),f.t+h*i/samples)<=0){let lo=h*(i-1)/samples,hi=h*i/samples;for(let j=0;j<30;j++){const mid=(lo+hi)/2;if(S.clearance(integrate(mid),f.t+mid)>0)lo=mid;else hi=mid;}used=hi;next=integrate(used);
       c.touchdown=contactVelocity(next,f.t+used);
+      f.impactSpeed=Math.hypot(next[3],next[4]);
       f.status=Math.hypot(next[3],next[4])<20?'landed':'impact';
       const r=Math.hypot(next[0],next[1]),ground=S.radius(next,f.t+used);next[0]*=ground/r;next[1]*=ground/r;next[3]=next[4]=0;break;}}}
     f.state=next;f.t+=h;c.fuel=Math.max(0,c.fuel-flow*used);
@@ -163,6 +164,6 @@
       if(u&&!terminal(u)){for(let j=0;j<3&&u.t<f.t-1e-9&&!terminal(u);j++)step(u,Math.min(dt,f.t-u.t));const hitTime=u.t;u.t=f.t;const o=O.elements(u.state);u.heat=Math.min(1,u.heat+Math.sqrt(atmosphere(o.height))*(o.speed/7800)**3*dt*.25);if(u.heat>=1){u.status='destroyed';u.controls.lit=false;}if(u.status==='destroyed')report?.(u.status,u.t,u);else if(u.status==='impact')report?.(u.status,hitTime,u);if(terminal(u))u.auto.mode='done';}if(u){u.t=f.t;settle(u);}resolveContact(f);steps++;if(terminal(f)&&(!u||terminal(u))){s.phase='ended';break;}}
     return {elapsed:f.t-start,steps,limited:f.t<target-1e-7};
   }
-  const selected=f=>f?.controlled==='upper'&&f.upperStage?f.upperStage:f;
+  const selected=f=>f?.controlled==='lower'&&f.lowerStage?f.lowerStage:f?.controlled==='upper'&&f.upperStage?f.upperStage:f;
   return Object.freeze({fresh,mass,thrust,targetAttitude,angleDelta,turn,stopTurn,rcsDirection,localAngle,reentry,chuteLoad,chuteWait,deploymentBlock,area,stageHeight,contact,resolveContact,contactVelocity,landingPose,terminal,canSeparate,separate,advance,selected,stepCapsule});
 });
