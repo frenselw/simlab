@@ -158,9 +158,9 @@ export function createMeadow(rng){
   }
   const counts=[];
   for(let i=0;i<910;i++){
-    const angle=rng()*Math.PI*2,r=11+Math.pow(rng(),1.5)*95;
+    const angle=rng()*Math.PI*2,r=12.3+Math.pow(rng(),1.5)*95;
     const x=Math.cos(angle)*r,z=Math.sin(angle)*r;
-    if((x>5&&Math.abs(z-x*.29)<11)||(z<0&&z>-30&&Math.abs(x)<3)||Math.hypot(x+10,z)<3)continue;
+    if((x>14&&x<40&&z>-4&&z<31)||(x>5&&Math.abs(z-x*.29)<11)||(z<0&&z>-30&&Math.abs(x)<3)||Math.hypot(x+10,z)<3)continue;
     const gold=rng()<.35,flower=rng()<.22;
     for(let j=0;j<5;j++){
       const px=x+rng()*2-1,pz=z+rng()*2-1,h=.2+rng()*.62,b=.065+rng()*.12,a=rng()*6.28;

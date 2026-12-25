@@ -3,6 +3,7 @@ import {createTerrain,geographicGLSL,groundLight,orbitalLighting,terrainSlopeDet
 import {createGlobalTerrain} from './global-terrain.js';
 import {createTerrainDetail} from './terrain-detail.js';
 import {moonLighting} from './lunar-globe.js';
+import {woodlandShape} from './forest.js';
 import {createMeadow,paintCloudAtlas} from './meadow.js';
 const P=window.RocketParts,cache=new Map(),canvasMaps=new Map(),lostCanvases=new Set();
 export const artRecovery=new EventTarget();
@@ -365,9 +366,22 @@ export function createPad(){
  const frame=[];for(const x of [-1.5,1.5])for(const z of [-1.5,1.5])box(frame,x,14.6,z,.3,29.2,.3);
  for(const y of [1,7,13,19,25,29]){box(frame,0,y,0,4,.22,4,'#6c9995');for(const z of [-1.8,1.8]){box(frame,0,y+1,z,3.8,.1,.1);for(const x of [-1.8,1.8])box(frame,x,y+.55,z,.1,1.1,.1);}}
  for(let y=4;y<28;y+=6)for(const z of [-1.5,1.5])box(frame,0,y,z,.14,Math.hypot(3,6),.14,'#7f999e',0,0,(y%12===4?1:-1)*Math.atan(.5));
+ // Painted lift spine and ochre landing rails on the service gantry.
+ box(frame,-1.28,14.7,0,1.12,29,2.56,'#356669');
+ for(const y of [1,7,13,19,25]){
+  box(frame,-1.28,y+2.8,0,1.23,3.9,2.66,'#88ad9e');
+  box(frame,-1.28,y+4,0,1.28,.54,2.72,'#e9af51');
+  box(frame,0,y-.27,0,4.12,.33,4.12,'#28535d');
+  for(const z of [-1.82,1.82])box(frame,0,y+1.1,z,4,.14,.14,'#ffc258');
+ }
+ box(frame,0,.42,0,4.95,.84,4.95,'#335a60');
+ box(frame,0,30.38,0,3.85,.5,3.85,'#458381');
+ box(frame,-1.4,32,0,.16,3.5,.16,'#f2e6bd');
+ box(frame,-1.4,33.83,0,.42,.58,.42,'#f39c46');
  box(frame,0,30,0,4.8,.35,4.8,'#c4d6cf');box(frame,0,29.7,2.2,4.5,.2,.25,'#d9b669');instances(tower,boxGeometry,fixtureMaterial,frame);
  const armRows=[];for(const y of [10,23]){box(armRows,4,y,1.6,8,.22,.6,'#d9b669',0,-.38);box(armRows,4,y+.7,1.6,8,.1,.12,'#c7d6d0',0,-.38);}instances(arms,boxGeometry,fixtureMaterial,armRows);
  const support=[],pipes=[];
+ const teal='#367877',ivory='#faf0cd',ochre='#f3ad46',slate='#244956';
  box(support,28,.15,20,8.8,.3,6.8,'#84958d');
  box(support,28,2.05,20,8,3.5,6,'#c6d4c7');
  box(support,28,3.68,20,8.15,.25,6.2,'#77a7a0');
@@ -379,22 +393,49 @@ export function createPad(){
   box(support,x,2.38,23.27,1.35,.88,.08,'#92bbc3');
   box(support,x,2.38,23.32,.08,.92,.045,'#dee6d9');
  }
- box(support,23.94,2.35,20,.14,1.1,3.7,'#496e78');
- box(support,23.84,2.44,20,.08,.76,3.45,'#aacdd0');
+ // Road-facing ribbon windows, a deep projecting canopy and a folded teal roof.
+ for(const side of [-1,1]){
+  const x=28+side*4;
+  box(support,x,2.21,20,.24,1.62,5.42,slate);
+  for(const z of [18.3,20,21.7]){
+   box(support,x+side*.14,2.22,z,.09,1.28,1.55,'#6ba4af');
+   box(support,x+side*.2,2.64,z,.05,.31,1.54,'#b6e2d7');
+  }
+  box(support,x,1.38,20,.66,.17,5.66,ochre);
+  box(support,x,3.47,20,1.56,.26,7.3,teal);
+  box(support,28+side*2.24,4.62,20,4.73,.35,7.5,teal,0,0,-side*.22);
+  box(support,28+side*4.54,4.07,20,.18,.21,7.55,ivory);
+  for(const z of [17,23])box(support,x,.62+1.28,z,.43,3.8,.45,teal);
+ }
+ box(support,28,4.45,20,5.56,.86,6.82,slate);
+ box(support,28,5.2,20,.43,.22,7.64,ochre);
+ box(support,28,2.2,16.91,6.82,1.57,.28,slate);
+ for(const x of [25.6,27.2,28.8,30.4])box(support,x,2.2,16.74,1.45,1.26,.12,'#82bfc0');
+ box(support,28,3.23,16.74,8.86,.22,1.32,teal);
+ box(support,28,3.16,16.1,8.86,.12,.17,ochre);
  for(const x of [32,38])for(const z of [23,29])box(support,x,6.8,z,.4,13.6,.4);
  for(const y of [4.4,9])for(const z of [23,29]){
   box(support,35,y,z,6.2,.26,.26,'#789598');
   box(support,35,y+1.7,z,.2,Math.hypot(6,3.4),.2,'#6a878d',0,0,(z===23?1:-1)*Math.atan2(6,3.4));
  }
  box(support,35,13.3,26,8,.35,8,'#6b8c91');pipes.push([35,16,26,4.3,5,4.3,0,0,0,'#d7e1d9']);pipes.push([35,18.8,26,4.6,.3,4.6,0,0,0,'#61948e']);
+ for(const y of [14.07,17.98])pipes.push([35,y,26,4.39,.6,4.39,0,0,0,teal]);
+ pipes.push([35,17.49,26,4.38,.22,4.38,0,0,0,ochre]);
+ pipes.push([35,19.29,26,3.7,.76,3.7,0,0,0,teal]);
+ pipes.push([35,19.81,26,1.42,.4,1.42,0,0,0,ivory]);
+ for(const x of [31.94,38.06])for(const y of [4.4,9,13])box(support,x,y,26,.51,.42,6.5,teal);
+ for(const z of [25.5,26.5])box(support,30.48,8.9,z,.13,17.8,.13,ochre);
+ for(let i=1;i<16;i++)box(support,30.48,i*1.08,26,.12,.1,1.12,ivory);
  pipes.push([20,.4,14,.16,22,.16,Math.PI/2,0,Math.PI/2,'#5f9e9b']);pipes.push([31,.4,20,.16,12,.16,Math.PI/2,0,0,'#5f9e9b']);pipes.push([33,.4,26,.16,4,.16,Math.PI/2,0,Math.PI/2,'#5f9e9b']);pipes.push([35,7,26,.16,14,.16,0,0,0,'#5f9e9b']);
  box(support,0,.05,-27,5,.12,1,'#4c6268');
  instances(launch,boxGeometry,fixtureMaterial,support);instances(launch,cylinderGeometry,fixtureMaterial,pipes);
- const roadSites=[[17,-1],[41,14]],posts=[],housings=[];
- for(const [x,z] of roadSites){
+ const roadSites=[[17,-3.3,1],[41,18.8,-1]],posts=[],housings=[];
+ for(const [x,z,side] of roadSites){
+   box(posts,x,.46,z,.46,.92,.46,slate);
+   box(posts,x,.97,z,.4,.23,.4,ochre);
    box(posts,x,2.7,z,.19,5.4,.19,'#769094');
-   box(posts,x,5.4,z-.65,.22,.19,1.45,'#769094');
-   box(housings,x,5.3,z-1.35,.7,.24,.56,'#3a5158');
+   box(posts,x,5.4,z+side*.65,.22,.19,1.45,'#769094');
+   box(housings,x,5.3,z+side*1.35,.7,.24,.56,'#3a5158');
  }
  instances(launch,boxGeometry,fixtureMaterial,posts.concat(housings));
  instances(tower,boxGeometry,fixtureMaterial,[[1.1,28.7,2.17,1.8,.81,.47,0,0,0,'#3a5158']]);
@@ -405,7 +446,7 @@ export function createPad(){
  };
  group.launchLamps=[
    lampLens(tower,'tower-floodlight','#cbe8ff',1.1,28.7,2.44,1.62,.64,.09),
-   ...roadSites.map(([x,z])=>lampLens(launch,'road-lamp','#ffdb9a',x,5.16,z-1.35,.61,.08,.48))
+   ...roadSites.map(([x,z,side])=>lampLens(launch,'road-lamp','#ffdb9a',x,5.16,z+side*1.35,.61,.08,.48))
  ];
  launch.traverse(mesh=>{if(mesh.isMesh)mesh.castShadow=mesh.receiveShadow=true;});
  for(const receiver of [apron,deck,side,grates])receiver.receiveShadow=true;
@@ -793,9 +834,10 @@ export function createLandscape(){
   roots.push({x,z,y,current:y});
   return roots.length-1;
  };
- const trunks=[],cones=[],leaves=[],trunkRoots=[],coneRoots=[],leafRoots=[];
+ const trunks=[],cones=[],leaves=[],copse=[],trunkRoots=[],coneRoots=[],leafRoots=[],copseRoots=[];
  let treeMin=Infinity,buildingMin=Infinity;
- const grove=random(282);
+ const grove=random(282),canopy=random(842);
+ const tints=['#fff6cb','#ceefcf','#e1f6ed','#ffdfa5','#eafcc1'];
  for(let i=0;i<436;i++){
   const clustered=i>=256,cluster=Math.floor((i-256)/9);
   const a=clustered?cluster*2.399+.17*grove():i*2.399;
@@ -806,11 +848,11 @@ export function createLandscape(){
   const root=addRoot(x,z),y=roots[root].y,t=clustered?.8+grove()*.85:.8+i%7*.12;
   treeMin=Math.min(treeMin,Math.hypot(x,z));
   trunks.push([x,y+3.5*t,z,.8*t,8*t,.8*t]);trunkRoots.push(root);
-  for(let tier=0;tier<2;tier++){
-   const row=[x,y+(9+tier*5)*t,z,(7-tier)*t,(i%2?13:7)*t,(7-tier)*t,0,a,0,tier?(i%3?'#82b250':'#afca55'):'#397966'];
-   (i%2?cones:leaves).push(row);
-   (i%2?coneRoots:leafRoots).push(root);
-  }
+  const pine=canopy()<.43,width=t*(.8+.46*canopy());
+  const row=[x,y,z,width,t*(.88+.24*canopy()),width*(.85+.3*canopy()),0,canopy()*Math.PI*2,0,tints[Math.floor(canopy()*tints.length)]];
+  if(Math.hypot(x,z)>1250){copse.push(row);copseRoots.push(root);continue;}
+  (pine?cones:leaves).push(row);
+  (pine?coneRoots:leafRoots).push(root);
  }
  // Bake soft contact shade in site coordinates. No extra shadow pass for the groves.
  surfaceUniforms.uGroveShade.value=canvasMap('groves',256,256,(ctx,w,h)=>{
@@ -822,9 +864,11 @@ export function createLandscape(){
    ctx.fillStyle=g;ctx.fillRect(x-r,z-r,2*r,2*r);
   }
  });
- anchored(new THREE.CylinderGeometry(1,1,1,4,1,true),new THREE.MeshLambertMaterial({color:'#756457'}),trunks,(_,i)=>trunkRoots[i]);
- anchored(new THREE.ConeGeometry(1,1,7),new THREE.MeshLambertMaterial({color:'#ffffff'}),cones,(_,i)=>coneRoots[i]);
- anchored(new THREE.IcosahedronGeometry(1,0),new THREE.MeshLambertMaterial({color:'#ffffff'}),leaves,(_,i)=>leafRoots[i]);
+ anchored(new THREE.CylinderGeometry(.58,1,1,3,1,true),new THREE.MeshLambertMaterial({color:'#79553d'}),trunks,(_,i)=>trunkRoots[i]);
+ const foliage=new THREE.MeshLambertMaterial({vertexColors:true});
+ anchored(woodlandShape('pine'),foliage,cones,(_,i)=>coneRoots[i]);
+ anchored(woodlandShape('oak'),foliage,leaves,(_,i)=>leafRoots[i]);
+ anchored(woodlandShape('copse'),foliage,copse,(_,i)=>copseRoots[i]);
  const walls=[],roofs=[],windows=[],windowRoots=[],foundations=[],details=[],facilities=[],buildingRoots=[],detailRoots=[];
  for(const [name,x,z,w,h,d]of plans){
   const root=addRoot(x,z),corners=[[-1,-1],[-1,1],[1,-1],[1,1]].map(([a,b])=>[x+a*(w+4)/2,z+b*(d+4)/2]);
@@ -847,15 +891,56 @@ export function createLandscape(){
    for(let j=0;j<3;j++)glass(x+side*(w/2+.18),top+h*.72,z+d*(j-1)*.25,.35,Math.min(3,h*.14),d*.17);
   }
   for(const side of [-1,1])trim(x+side*w*.47,top+h*.5,z,1.4,h,d+.3,'#b3c2b7');
-  if(name==='assembly'){for(const side of [-1,1])details.push([x+side*w*.46,top+h/2,z,2,h+1,d+2,0,0,0,'#6b9e98']);details.push([x,top+h+4,z,w*.35,5,d*.6,0,0,0,'#a8beb8']);}
-  if(name==='control')details.push([x,top+h+7,z,.6,14,.6,0,0,0,'#567e86']);
+  const jade='#337772',sun='#f6b44e',cream='#f8edcc',ink='#25485a';
+  const ridge=top+h;
+  if(name==='assembly'||name==='logistics'){
+   // The long wall facing the pad is the loading elevation. Break up the
+   // retaining wall as well as the facade so the hillside reads as a terrace.
+   const gate=name==='assembly',face=x-w/2,span=gate?d*.44:d*.56;
+   const rise=gate?9:5;
+   for(const side of [-1,1]){
+    details.push([x,ridge+1.8+rise*.5,z+side*(d+6)*.25,w+8,1.9,Math.hypot((d+6)*.5,rise),side*Math.atan2(rise,(d+6)*.5),0,0,jade]);
+    trim(x,ridge+1.4,z+side*(d/2+3),w+9,1.4,1.6,sun);
+    trim(x,ridge-.8,z+side*d/2,w+2,2,2,ink);
+    trim(face-1.1,top+h*.4,z+side*span*.54,3.4,h*.8,2.6,jade);
+    trim(face-2.9,top+h*.51,z+side*span*.54,.46,h*.46,1.15,sun);
+    for(const offset of [.32,.43]){
+     const az=z+side*d*offset;
+     trim(face-1,top+h*.52,az,2,h*.94,gate?7:4,jade);
+     glass(face-2.1,top+h*.59,az,.6,h*.52,gate?4:2.7);
+     trim(face-2.2,top+h*.9,az,.8,2,gate?6:4,cream);
+    }
+   }
+   trim(x,ridge+rise+2,z,w+9,1.8,3.4,cream);
+   for(const offset of [-.3,0,.3])trim(x+offset*w,ridge+rise+3.5,z,w*.19,2.8,8,ink);
+   // The hillside plinth can be taller than a storey. Continue the roller
+   // door below the road grade so its sill stays buried at every terrain LOD.
+   const high=top+h*.68,doorHeight=high-bottom+2;
+   trim(face-1.3,high-doorHeight/2,z,3,doorHeight,span,ink);
+   for(let i=0;i<8;i++)trim(face-2.9,high-doorHeight*(i+.5)/8,z,.45,doorHeight*.112,span*.92,i===1?'#91c6bc':'#50797e');
+   for(const side of [-1,1])trim(face-2,high-doorHeight/2,z+side*span*.52,2.4,doorHeight,1.8,sun);
+   trim(face-3,top+h*.7,z,9,1.8,span+7,sun);
+   trim(face-1,top+h*.88,z,4.3,h*.19,span*.62,cream);
+   trim(face-3.26,top+h*.88,z,.45,h*.109,span*.5,jade);
+   // Buttresses follow the anchored foundation and disappear below grade.
+   for(const at of [-.47,-.3,.3,.47])trim(face-2,(top+bottom)/2,z+d*at,3,top-bottom+1,2.4,'#718f83');
+  }else if(name==='control'){
+   trim(x,ridge+3,z,w*.66,6,d*.78,ink);
+   glass(x,ridge+4,z,w*.69,4.5,d*.8);
+   trim(x,ridge+7,z,w*.78,1.5,d*.93,jade);
+   trim(x,ridge+8,z,w*.68,1,d*.84,sun);
+   trim(x,ridge+16,z,.8,16,.8,cream);
+   trim(x,ridge+22,z,7,1.3,1.4,jade);
+   trim(x,ridge+24,z,1.5,1.5,1.5,sun);
+  }else{
+   for(const offset of [-.24,.24])trim(x+w*offset,ridge+2,z,w*.37,2.8,d*.48,jade);
+  }
   for(let i=first;i<details.length;i++)detailRoots.push(root);
  }
  const box=new THREE.BoxGeometry(1,1,1);
  anchored(box,material('#acb5a7'),foundations,(_,i)=>buildingRoots[i]);
  const baseMesh=anchors[anchors.length-1].mesh;
- anchored(box,material('#ffffff',{roughness:.85}),walls,(_,i)=>buildingRoots[i]);
- anchored(box,material('#ffffff',{metalness:.35}),roofs,(_,i)=>buildingRoots[i]);
+ anchored(box,material('#ffffff',{roughness:.8}),walls.concat(roofs),(_,i)=>buildingRoots[i%buildingRoots.length]);
  anchored(box,material('#8fb6c2',{roughness:.26,metalness:.4,emissive:'#233f4b',emissiveIntensity:.14}),windows,(_,i)=>windowRoots[i]);
  anchored(box,material('#ffffff'),details,(_,i)=>detailRoots[i]);
  const storage=[],caps=[],tankRoot=addRoot(1100,-950);

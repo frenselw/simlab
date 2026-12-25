@@ -1111,6 +1111,9 @@ async function siteGround(base,label){
   finally{s.renderer.setRenderTarget(previous);geometry.dispose();material.dispose();target.dispose();samples.dispose();}
   const red=i=>buffer[i*4],roadGaps=probes.slice(0,roadSamples).filter((_,i)=>Math.abs(red(i)-77)<3).length;
   const [dash,asphalt,edge,inner,grass]=Array.from({length:5},(_,i)=>red(roadSamples+i));
+  const details=s.landscape.nearDetails;
+  const budget={batches:details.length,triangles:details.reduce((sum,m)=>sum+m.count*(m.geometry.index||m.geometry.attributes.position).count/3,0),
+   forest:s.forest.userData.trianglesPerTree,trees:details[0].count,crowns:details.slice(1,4).reduce((n,m)=>n+m.count,0)};
   const results=[],matrix=new T.Matrix4(),ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,-1,0));
   for(const [quality,altitude] of [[0,116.2],[1,116.2],[2,116.2],[0,850],[0,0],[0,116.2]]){
    const f=__rocketApp.controller.state.flight;
@@ -1138,9 +1141,11 @@ async function siteGround(base,label){
    const shader=s.renderer.info.programs.every(p=>p.diagnostics?.runnable!==false);
    results.push({quality,altitude,sampleError,trunksVisible:trunk.visible,maxRootGap,midTrees:mid.count,maxTree,shader,unchanged:before===JSON.stringify(__rocketApp.getState())});
   }
-  return {roadSamples,roadGaps,dash,asphalt,edge,inner,grass,results};
+  return {roadSamples,roadGaps,dash,asphalt,edge,inner,grass,results,budget};
  })()`);
  assert(results.roadSamples>300&&results.roadGaps===0,JSON.stringify(results));
+ const {batches,triangles,forest,trees,crowns}=results.budget;
+ assert(batches<=12&&triangles<=20220&&forest<=18&&trees>=400&&crowns===trees,JSON.stringify(results.budget));
  assert(results.dash-results.asphalt>100&&results.edge-results.inner>70&&Math.abs(results.grass-77)<3,JSON.stringify(results));
  assert(results.results.every(r=>r.sampleError<.002&&r.maxRootGap<.002&&r.midTrees>0&&r.maxTree<26&&r.trunksVisible===(r.quality<2)&&r.shader&&r.unchanged),JSON.stringify(results));
  await shot(label+'-sharper-road-116m');

@@ -111,7 +111,7 @@ export function orientGroundSphere(geometry,direction){
  for(let i=0;i<positions.count;i++){p.fromArray(data.groundBase,i*3).applyQuaternion(rotation);positions.setXYZ(i,p.x,p.y,p.z);normals.setXYZ(i,p.x,p.y,p.z);}positions.needsUpdate=normals.needsUpdate=true;geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(),1);return true;
 }
 export const launchFacilities=[['assembly',650,200,130,42,90],['logistics',850,260,90,18,60],['control',580,-480,80,22,50],['utility',720,420,42,12,30]];
-export const launchRoads=[[[15,5],[50,12],[200,60],[320,60]],[[320,60],[500,60],[650,247]],[[320,260],[650,260],[850,292]],[[320,-450],[450,-450],[580,-453]],[[320,420],[650,420],[720,437]],[[320,-950],[800,-950],[1025,-950]],[[320,-1800],[320,2400]]];
+export const launchRoads=[[[15,5],[50,12],[200,60],[320,60]],[[320,60],[460,60],[489,69],[554,183],[583,200]],[[320,273],[715,273],[850,292]],[[320,-450],[450,-450],[580,-453]],[[320,420],[650,420],[720,437]],[[320,-950],[800,-950],[1025,-950]],[[320,-1800],[320,2400]]];
 const glNumber=n=>n.toFixed(3);
 const roadSegments=launchRoads.flatMap((points,index)=>{
  let travelled=0;
@@ -134,20 +134,39 @@ void roadSegment(vec2 p,vec2 a,vec2 tangent,float span,float width,float start,f
  if(distanceToLine-width<nearest.x-nearest.y)nearest=vec3(distanceToLine,width,start+along);
 }
 vec3 siteRoadColor(vec3 base,vec2 p,float aa){
- if(p.x< -2.0||p.x>1050.0||p.y< -1820.0||p.y>2420.0||aa>=5.0)return base;
+ if(p.x< -17.0||p.x>1050.0||p.y< -1820.0||p.y>2420.0||aa>=5.0)return base;
  vec3 nearest=vec3(1e6,0.0,0.0);
  ${roadSegments}
  float edge=nearest.x-nearest.y;
- float shoulder=1.0-smoothstep(1.45-aa,1.45+aa,edge);
- float asphalt=1.0-smoothstep(-aa,aa,edge);
- float side=1.0-smoothstep(.20-aa,.20+aa,abs(edge+.80));
- float stripe=1.0-smoothstep(.42-aa,.42+aa,nearest.x);
- float dash=1.0-smoothstep(4.8-aa,4.8+aa,abs(mod(nearest.z,21.0)-10.5));
- float marks=1.0-smoothstep(.45,1.8,aa);
- vec3 road=mix(vec3(.060,.071,.078),vec3(.55,.59,.57),side*.82*marks);
- road=mix(road,vec3(.80,.65,.33),stripe*dash*marks);
- vec3 surface=mix(base,vec3(.24,.28,.26),shoulder);
+ bool yardArea=p.x<43.&&abs(p.y)<34.;
+ if(edge>2.+aa&&!yardArea)return base;
+ // Warm gravel verge, shaded kerb and softer worn paths in the asphalt.
+ float shoulder=1.-smoothstep(1.3-aa,2.+aa,edge);
+ float asphalt=1.-smoothstep(-aa,aa,edge);
+ float kerb=1.-smoothstep(.22-aa,.22+aa,abs(edge-.38));
+ float side=1.-smoothstep(.20-aa,.20+aa,abs(edge+.8));
+ float stripe=1.-smoothstep(.32-aa,.32+aa,nearest.x);
+ float dash=1.-smoothstep(4.8-aa,4.8+aa,abs(mod(nearest.z,21.)-10.5));
+ float marks=1.-smoothstep(.45,1.8,aa);
+ float lane=1.-smoothstep(0.,1.6+aa,abs(nearest.x-nearest.y*.45));
+ vec3 road=mix(vec3(.071,.108,.116),vec3(.14,.185,.188),.37*lane+.24*base.g);
+ vec3 surface=mix(base,vec3(.39,.33,.21)+base*.16,shoulder*.88);
+ surface=mix(surface,vec3(.66,.61,.44),kerb*marks);
+ // Leave the crossroad clear instead of crossing two dashed centre lines.
+ float junction=min(min(abs(p.y-60.),abs(p.y-273.)),min(abs(p.y-420.),min(abs(p.y+450.),abs(p.y+950.))));
+ float openRoad=smoothstep(13.-aa,14.+aa,max(abs(p.x-320.),junction));
+ road=mix(road,vec3(.80,.79,.58),side*.86*marks);
+ road=mix(road,vec3(.94,.59,.14),stripe*dash*marks*openRoad);
  surface=mix(surface,road,asphalt);
+ if(yardArea){
+  // A paved service yard joins the deck to the access road and pump house.
+  vec2 yard=abs(p-vec2(27.,13.5))-vec2(12.,16.8);
+  float rim=min(length(p)-10.8,min(max(yard.x,yard.y),max(abs(p.x-13.)-5.,abs(p.y-4.)-6.)));
+  float paving=1.-smoothstep(-aa,aa,rim);
+  float paint=1.-smoothstep(.14-aa,.14+aa,abs(rim+.53));
+  vec3 stone=mix(vec3(.34,.40,.37)+base*.065,vec3(.96,.68,.19),paint*marks);
+  surface=mix(surface,stone,paving*(1.-asphalt));
+ }
  return mix(surface,base,smoothstep(2.5,5.0,aa));
 }
 float buildingShadow(vec2 point,vec2 center,vec2 size,float height,vec2 direction){
