@@ -21,9 +21,14 @@ const homepage = fs.readFileSync(path.join(directory, 'index.html'), 'utf8');
 assert(homepage.includes('<title>SimLab · 互動模擬</title>') && homepage.includes('<h1>SimLab · 互動模擬</h1>'));
 assert.deepEqual([...homepage.matchAll(/<a href="([^"]+)"/g)].map(match => match[1]), activities.map(slug => slug + '/index.html'));
 const images = [...homepage.matchAll(/<img src="([^"]+)" width="(\d+)" height="(\d+)" alt="([^"]+)"/g)];
-assert.deepEqual(images.map(match => match[1]), activities.map(slug => 'previews/' + slug + '.png'));
-for (const [, file, width, height] of images) {
+assert.deepEqual(images.map(match => match[1].split('?')[0]), activities.map(slug => 'previews/' + slug + '.png'));
+for (const [, src, width, height] of images) {
+  const file = src.split('?')[0];
   const png = fs.readFileSync(path.join(directory, file));
+  if (file === 'previews/rocket-side-booster-lab.png') {
+    const hash = require('node:crypto').createHash('sha256').update(png).digest('hex');
+    assert.equal(src, file + '?v=' + hash.slice(0, 12), 'Update the rocket preview cache key when replacing the screenshot');
+  } else assert.equal(src, file);
   assert(png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])), 'Expected real PNG screenshot: ' + file);
   assert.equal(png.readUInt32BE(16), Number(width));
   assert.equal(png.readUInt32BE(20), Number(height));
