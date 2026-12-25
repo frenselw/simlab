@@ -268,9 +268,9 @@ export function createHangar(){
     faded.transparent=true;faded.opacity=.16;
     mesh.userData.paint={solid,faded};
   }
-  root.frame=(distance,camera,assembly)=>{
-    // Keep the outer walls and galleries behind the eye at all zooms.
-    const scale=Math.max(1,distance/22);
+  root.frame=(fitDistance,camera,assembly)=>{
+    // Fit galleries to the unzoomed assembly height only, even for the tallest stacks.
+    const scale=Math.max(1,fitDistance/22);
     hall.scale.setScalar(scale);
     hall.position.y=.8*(scale-1);
     hall.updateMatrix();

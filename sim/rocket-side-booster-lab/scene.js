@@ -794,13 +794,14 @@ export class RocketScene{
   }
   drawFactory(){
     this.styleWorkshop();
-    const target=new THREE.Vector3(),distance=this.frameFactory(target,this.rocket.userData.height)/this.zoom;
+    const target=new THREE.Vector3(),distance=this.frameFactory(target,this.rocket.userData.height);
+    this.camera.zoom=this.zoom;
     const pitch=Math.max(this.pitch,Math.asin(Math.max(-1,(-.6-target.y)/distance)));
     this.camera.position.copy(target).add(new THREE.Vector3(Math.sin(this.yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(this.yaw)*Math.cos(pitch)).multiplyScalar(distance));
     this.camera.near=.1;this.camera.far=500;this.camera.lookAt(target);this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld();
     this.hangar.frame(distance,this.camera,this.assemblyPreview?.visible?this.assemblyPreview:this.rocket);
     this.rocket.visible=!this.assemblyPreview?.visible;
-    const pixelsPerUnit=this.host.clientHeight/(2*Math.tan(Math.PI/9)*distance);
+    const pixelsPerUnit=this.host.clientHeight*this.camera.zoom/(2*Math.tan(Math.PI/9)*distance);
     for(const rocket of [this.rocket,this.assemblyPreview])for(const mesh of rocket?.microDetails||[])mesh.visible=pixelsPerUnit>18&&this.quality<2;
     this.renderFrame();
   }
@@ -839,6 +840,8 @@ export class RocketScene{
     const tracked=this.trackLower(this.data.mission);
     this.data.watching?.update(this.data.mission,tracked);
     this.camera=space?this.orbitCamera:this.perspectiveCamera;
+    // Zoom the entire workshop through the lens, keeping the eye and gallery fit fixed.
+    this.perspectiveCamera.zoom=factory?this.zoom:1;
     this.rocket.userData.boosters.visible=Boolean(this.data.craft.boosters&&(!f||P.attached(f)));if(f?.boosters?.status==='jettisoned'&&!this.rocket.boosterBoundsRemoved){this.rocket.updateMatrixWorld(true);const inverse=this.rocket.matrixWorld.clone().invert(),bounds=new THREE.Box3();for(const part of this.rocket.userData.parts)if(part!==this.rocket.userData.boosters)bounds.union(new THREE.Box3().setFromObject(part).applyMatrix4(inverse));this.rocket.userData.partBounds=bounds;this.rocket.hullPoints=null;this.rocket.boosterBoundsRemoved=true;}
     const lunar=f?.lunar,moonLocal=Boolean(lunar?.landingMission&&(f.capsule?.detached||lunar.impact||this.data.watching?.id==='upper'&&f.moon.height<20000000)&&!space);
     const agl=f?S.clearance(f.state,f.t):0,altitude=f?Math.max(0,(f.orbit||O.elements(f.state)).height):0;
@@ -1033,7 +1036,7 @@ export class RocketScene{
         }
       }
     }
-    if(!space){distance/=this.zoom;this.camera.fov=40;}
+    if(!space&&!factory)distance/=this.zoom;
     const moonRadius=lunar?RocketLunar.MOON_RADIUS*(space?3/P.R:.001):0;
     this.moonTarget=skyFrame?new THREE.Vector3(...skyFrame.moon).applyQuaternion(worldRotation)
       .multiplyScalar(space?3000/P.R:1).add(this.earth.position):null;
@@ -1131,7 +1134,7 @@ export class RocketScene{
     this.camera.updateProjectionMatrix();
     this.camera.far=far;
     this.camera.updateMatrixWorld();
-    const tanHalfFov=Math.tan(THREE.MathUtils.degToRad(this.perspectiveCamera.fov)/2);
+    const tanHalfFov=Math.tan(THREE.MathUtils.degToRad(this.perspectiveCamera.fov)/2)/this.perspectiveCamera.zoom;
     if(moonPosition){
       if(!this.moonGlobe){this.moonGlobe=createLunarGlobe();this.scene.add(this.moonGlobe);}
       const moonDepth=Math.max(moonRadius,this.camera.position.distanceTo(moonPosition));

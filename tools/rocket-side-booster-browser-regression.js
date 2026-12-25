@@ -225,7 +225,45 @@ async function assemblyConstraints(base,label){
   assert(slots.every(list=>list.length)&&slots[0].every(x=>!x)&&slots[1].every(x=>!x)&&slots[2].every(Boolean),JSON.stringify(slots));
   report.flows.push({case:'assembly-constraints',label,ready,slots});
 }
-async function assembly(base,label){await assemblyConstraints(base,label);await factoryRig(base,label);await viewport(390,844);await open(base);
+async function factoryZoom(base,label){
+  await viewport(390,844);await open(base);
+  await call(`const s=app.getScene();s.reducedMotion=true;
+    for(const action of [{type:'part',stage:0,part:'engine',value:0},{type:'part',stage:0,part:'large',value:1},{type:'capsule'}])app.command(action);
+    s.draw();`);
+  // Compare projected widths at different depths, including the pre-flight loading path.
+  const sample=()=>call(`const s=app.getScene();
+    const span=(obj,y,z=0)=>{
+      const point=x=>obj.localToWorld(s.camera.position.clone().set(x,y,z)).project(s.camera);
+      const a=point(-.5),b=point(.5);
+      return Math.hypot(a.x-b.x,a.y-b.y);
+    };
+    return {rocket:span(s.rocket,4),wall:span(s.hangar.children[0],8,-14),arm:span(s.hangar.rig.moving[0],0),bench:span(s.hangar,0)};`);
+  const reference=await sample(),samples=[];
+  const check=async zoom=>{
+    const widths=await sample();
+    for(const key in reference)assert(Math.abs(widths[key]/reference[key]-zoom)<1e-6,key+' at '+zoom);
+    samples.push({zoom,widths});
+  };
+  const center=await call('const r=app.getScene().host.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};');
+  const pinch=(type,gap)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:gap?
+    [-1,1].map((sign,i)=>({id:71+i,x:center.x+sign*gap,y:center.y,radiusX:2,radiusY:2,force:1})):[]});
+  await pinch('touchStart',85);
+  for(let i=1;i<=5;i++){await pinch('touchMove',85+i*10);await H.delay(20);}
+  await pinch('touchEnd');
+  await wait(()=>call('const s=app.getScene();return s.zoom>1.3&&!s.cameraDirty;'),'workshop pinch');
+  await check(await call('return app.getScene().zoom;'));
+  for(const zoom of [.4,1,1.6,2.5]){
+    await call('const s=app.getScene();s.setZoom('+zoom+');s.draw();');
+    await check(zoom);
+    await shot(label+'-factory-zoom-'+zoom);
+  }
+  await call('const s=app.getScene();s.setZoom(1.4);s.drawFactory();');
+  await check(1.4);
+  await click('#launchButton',true);
+  assert(await call('return app.getState().phase==="pad"&&app.getScene().perspectiveCamera.zoom===1;'));
+  report.flows.push({label,case:'factoryZoom',trustedTouch:true,reference,samples});
+}
+async function assembly(base,label){await factoryZoom(base,label);await assemblyConstraints(base,label);await factoryRig(base,label);await viewport(390,844);await open(base);
   const install=part=>click('[data-part="'+part+'"]');
   for(const part of ['engine-0','large','large','separator','boosters'])await install(part);
   await click('#slot1');
