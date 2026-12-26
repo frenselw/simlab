@@ -4,12 +4,16 @@ const S=window.RocketSurface,R=6371000;
 export const siteSurfaceShader=`uniform float uLaunchCut;
 uniform vec4 uScars[8];
 uniform int uScarCount;
-bool siteOpening(vec3 p){
+bool craterOpening(vec3 p){
  for(int i=0;i<8;i++){
   if(i>=uScarCount)break;
   vec4 scar=uScars[i];vec3 d=p-scar.xyz;
   if(dot(d,d)<scar.w*scar.w)return true;
  }
+ return false;
+}
+bool siteOpening(vec3 p){
+ if(craterOpening(p))return true;
  if(uLaunchCut<.5||p.y<.99)return false;vec2 m=p.xz*6371000.0;return dot(m,m)<2.89||(abs(m.x)<1.8&&m.y< -1.5&&m.y> -26.0);}
 
 `;
@@ -40,7 +44,14 @@ function craterMesh(){
 function installCraters(group,terrain,site,center){
  const scars=new Map(),up=new THREE.Vector3(0,1,0);
  let revision=-1;
+ group.overCrater=(x,y,z)=>{
+  for(const {dir,r} of scars.values()){
+   if((x-dir.x)**2+(y-dir.y)**2+(z-dir.z)**2<(1.15*r/R)**2)return true;
+  }
+  return false;
+ };
  group.clearCraters=()=>{
+  if(scars.size)group.userData.placementRevision++;
   for(const {mesh} of scars.values()){
    group.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();
   }
@@ -52,7 +63,7 @@ function installCraters(group,terrain,site,center){
   if(!r)return;
   const dir=new THREE.Vector3(...S.direction(body.state,body.t)),mesh=craterMesh();
   mesh.scale.setScalar(r/R);mesh.visible=false;group.add(mesh);
-  scars.set(id,{mesh,dir,r});group.userData.craters.push({id,r});revision=-1;
+  scars.set(id,{mesh,dir,r});group.userData.craters.push({id,r});group.userData.placementRevision++;
  };
  group.syncCraters=()=>{
   if(!scars.size||revision===group.userData.placementRevision)return;
@@ -155,6 +166,22 @@ export function createContactGround(sun,colorAt,site,relief,world,localLights){
  };
  group.userData={triangles:indices.length/3,rebuilds:0,placementRevision:0,props:0,craters:[]};installCraters(group,mesh,site,center);return group;
 }
-export function clipContact(material,uniforms,local=false){
- const compile=material.onBeforeCompile;material.onBeforeCompile=shader=>{compile(shader);Object.assign(shader.uniforms,uniforms);shader.vertexShader='varying vec3 vContactDirection;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvContactDirection=normalize(position'+(local?'+vec3(0.0,6371000.0,0.0)':'')+');');shader.fragmentShader=siteSurfaceShader+'uniform vec3 uContactCenter;uniform float uContactRadius;varying vec3 vContactDirection;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(uContactRadius>0.0&&distance(normalize(vContactDirection),uContactCenter)<uContactRadius)discard;if(siteOpening(normalize(vContactDirection)))discard;');};material.customProgramCacheKey=()=>local?'rocket-contact-local-site':'rocket-contact-global-site';
+export function clipContact(material,uniforms,surface='global'){
+ const compile=material.onBeforeCompile;
+ // The depth-only sea sphere must still hide submerged geometry outside the bowls.
+ const cut=surface==='ocean'?'craterOpening(dir)':
+  '(uContactRadius>0.0&&distance(dir,uContactCenter)<uContactRadius)||siteOpening(dir)';
+ // Undo orientGroundSphere's longitude offset, as in the Earth colour pass.
+ const point=surface==='local'?'position+vec3(0.0,6371000.0,0.0)':
+  surface==='ocean'?'vec3(mat2(cos(.7),-sin(.7),sin(.7),cos(.7))*position.xz,position.y).xzy':'position';
+ material.onBeforeCompile=shader=>{
+  compile(shader);
+  Object.assign(shader.uniforms,uniforms);
+  shader.vertexShader='varying vec3 vContactDirection;\n'+shader.vertexShader.replace(
+   '#include <begin_vertex>','#include <begin_vertex>\nvContactDirection=normalize('+point+');');
+  shader.fragmentShader=siteSurfaceShader+'uniform vec3 uContactCenter;uniform float uContactRadius;varying vec3 vContactDirection;\n'+
+   shader.fragmentShader.replace('#include <clipping_planes_fragment>',
+    '#include <clipping_planes_fragment>\n{vec3 dir=normalize(vContactDirection);if('+cut+')discard;}');
+ };
+ material.customProgramCacheKey=()=>'rocket-contact-'+surface+'-site';
 }

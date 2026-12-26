@@ -508,7 +508,44 @@ async function atmosphereAndCraters(base,label){
   }
   assert(radii[1]>radii[0]);
   await shot(label+'-earth-crater');
-  report.flows.push({label,case:'atmosphere-and-craters',blues,radii});
+  // Crash the upper stage near sea level. The lower stage is still flying
+  // after the first effect expires, then impacts a few metres away.
+  const split=T.launched();
+  split.phase='coast';
+  Object.assign(split.flight,{status:'flying',t:100,state:[P.R+42,60,0,-420,0,0],attitude:Math.PI});
+  split.flight.controls.lit=false;
+  split.flight.fuel[1]*=.68;
+  await open(base,split);
+  await click('#separateButton',true);
+  const stages=await call(`const s=app.getScene(),c=app.controller,f=c.state.flight,b=f.lowerStage;
+    f.state[0]=RocketParts.R+2;f.controls.angle=180;
+    b.state=[RocketParts.R+1,88,0,-21,0,0];b.attitude=0;b.controls.angle=0;
+    c.play();c.tick(1,500);c.pause();c.emit();s.impacts.advance(5);s.draw();
+    const first=[f.status,b.status,s.rocket.visible,s.separation?.body.visible];
+    c.play();c.tick(2,400);c.pause();c.emit();s.impacts.advance(1.9);s.draw();
+    return {first,second:[f.status,b.status,s.rocket.visible,s.impacts.userData.active]};`);
+  assert.deepEqual(stages.first,['impact','flying',false,true]);
+  assert.deepEqual(stages.second,['impact','impact',false,1]);
+  const pixels=[];
+  for(const [pitch,yaw] of [[.64,0],[1.12,.77],[1.45,1.7]]){
+    const sample=await call(`const s=app.getScene(),g=s.renderer.getContext();
+      s.followManual=true;s.pitch=${pitch};s.yaw=${yaw};
+      s.followFrame.impactAge=1;s.followFrame.distance=s.followFrame.goal;
+      s.impacts.advance(5);s.draw();
+      const x=Math.floor(g.drawingBufferWidth/2),y=Math.floor(g.drawingBufferHeight/2);
+      const p=new Uint8Array(64*64*4);
+      g.readPixels(x-32,y-32,64,64,g.RGBA,g.UNSIGNED_BYTE,p);
+      let blank=0,earth=0;
+      for(let i=0;i<p.length;i+=4){
+        if(p[i+3]<250||p[i]>222&&p[i+1]>220&&p[i+2]>195)blank++;
+        if(p[i]>p[i+1]&&p[i+1]>=p[i+2])earth++;
+      }
+      return {blank,earth,count:s.siteSurface.uScarCount.value,depth:s.oceanDepth.visible,rocket:s.rocket.visible};`);
+    assert(sample.count===2&&sample.depth&&!sample.rocket&&sample.blank===0&&sample.earth>3000,JSON.stringify(sample));
+    pixels.push(sample);
+  }
+  await shot(label+'-deep-impact');
+  report.flows.push({label,case:'atmosphere-and-craters',blues,radii,stages,pixels});
 }
 
 async function stageCamera(base,label){

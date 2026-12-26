@@ -94,6 +94,8 @@ export function createForest(relief,world,contact,occupied){
     radius=R+world.surfaceHeight(unit);
    }
    mesh.getMatrixAt(i,matrix);
+   // Keep the cached instance index, but bury trees rooted in a fresh crater.
+   if(contact?.overCrater?.(unit.x,unit.y,unit.z))radius-=size*2;
    matrix.elements[12]=unit.x*(radius-size*.045)/R;
    matrix.elements[13]=unit.y*(radius-size*.045)/R;
    matrix.elements[14]=unit.z*(radius-size*.045)/R;

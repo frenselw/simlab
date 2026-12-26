@@ -58,7 +58,9 @@ export class RocketScene{
     if(this.flightReady)return;
     await loadFlightArt();
     const planet=await createPlanet();this.relief=await createRelief(planet.sun);this.landscape=createLandscape();clipPadSurface(this.landscape.meadow.material,this.siteSurface);this.sky=createSky();this.sky.renderOrder=-10;
-    this.earth=planet.earth;this.clouds=planet.clouds;this.halo=planet.halo;this.planetSun=planet.sun;this.planetOpacity=planet.opacity;this.earthMap=this.earth.material.uniforms.uMap.value;this.oceanDepth=new THREE.Mesh(this.earth.geometry,new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:true,depthTest:true}));this.oceanDepth.renderOrder=-.5;this.shadowUniforms.uShadowPlanetCenter.value=this.earth.position;this.shadowUniforms.uShadowSun.value=this.planetSun;this.globalTerrain=planet.globalTerrain;this.globalTerrain.onChange=()=>this.draw();this.contactGround=createContactGround(planet.sun,this.globalTerrain.colorAt,this.siteSurface,this.relief,this.globalTerrain,this.localLights);this.forest=createForest(this.relief,this.globalTerrain,this.contactGround,this.landscape.occupied);this.globalTerrain.add(this.forest);const materials=new Set();this.relief.traverse(o=>{if(o.material&&o.geometry?.attributes.landFade)materials.add(o.material);});for(const material of materials)clipContact(material,this.contactGround.clipping,true);clipContact(this.globalTerrain.children[0].material,this.contactGround.clipping);
+    this.earth=planet.earth;this.clouds=planet.clouds;this.halo=planet.halo;this.planetSun=planet.sun;this.planetOpacity=planet.opacity;this.earthMap=this.earth.material.uniforms.uMap.value;this.oceanDepth=new THREE.Mesh(this.earth.geometry,new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:true,depthTest:true}));this.oceanDepth.renderOrder=-.5;this.shadowUniforms.uShadowPlanetCenter.value=this.earth.position;this.shadowUniforms.uShadowSun.value=this.planetSun;this.globalTerrain=planet.globalTerrain;this.globalTerrain.onChange=()=>this.draw();this.contactGround=createContactGround(planet.sun,this.globalTerrain.colorAt,this.siteSurface,this.relief,this.globalTerrain,this.localLights);this.forest=createForest(this.relief,this.globalTerrain,this.contactGround,this.landscape.occupied);this.globalTerrain.add(this.forest);const materials=new Set();this.relief.traverse(o=>{if(o.material&&o.geometry?.attributes.landFade)materials.add(o.material);});for(const material of materials)clipContact(material,this.contactGround.clipping,'local');
+    clipContact(this.globalTerrain.children[0].material,this.contactGround.clipping);
+    clipContact(this.oceanDepth.material,this.contactGround.clipping,'ocean');
     Object.assign(this.earth.material.uniforms,this.contactGround.clipping);this.earth.material.fragmentShader=siteSurfaceShader+'uniform vec3 uContactCenter;uniform float uContactRadius;\n'+this.earth.material.fragmentShader.replace('/* ground-contact-cut */','if(siteOpening(point)||(uContactRadius>0.0&&distance(normalize(point),uContactCenter)<uContactRadius))discard;');
     this.launchArmAge=0;this.launchStarted=false;this.impacts=createImpactEffects();this.effectClock=0;
     const coords=[],starColors=[],sizes=[],rng=(()=>{let t=512;return()=>{t=(t*1664525+1013904223)>>>0;return t/4294967296;};})();
@@ -332,7 +334,7 @@ export class RocketScene{
     if(sameFlight&&this.lastChutePhase==='stowed'&&chute!=='stowed')this.chuteFrameAge=0;else if(!sameFlight||chute==='stowed')this.chuteFrameAge=1.2;
     this.lastChutePhase=chute;
     if(!data.live||!this.data?.live||!data.mission?.separated||data.mission.t<this.separation?.start||data.mission.upperStage)this.clearSeparation();
-    if(!data.live||!this.data?.live||!mission||mission.t<(this.lastMissionTime||0)||effectCraft!==this.effectCraft){this.launchEffects?.clear();this.launchStarted=Boolean(f&&(f.t>0||f.status!=='pad'));this.launchArmAge=this.launchStarted?1.1:0;this.impacts?.clear();this.contactGround?.clearCraters();this.impacted=false;this.pendingImpact=false;this.pendingBurnup=false;}
+    if(!data.live||!this.data?.live||!mission||mission.t<(this.lastMissionTime||0)||effectCraft!==this.effectCraft){this.launchEffects?.clear();this.launchStarted=Boolean(f&&(f.t>0||f.status!=='pad'));this.launchArmAge=this.launchStarted?1.1:0;this.impacts?.clear();this.contactGround?.clearCraters();this.pendingImpact=false;this.pendingBurnup=false;}
     if(data.live&&this.data?.live&&key===this.craftKey&&f?.status==='impact'&&!f.lunar&&this.lastFlightStatus==='flying')this.pendingImpact=true;
     if(data.live&&this.data?.live&&key===this.craftKey&&f?.status==='destroyed'&&this.lastFlightStatus==='flying')this.pendingBurnup=true;
     const drop=this.trackLower(data.mission);
@@ -348,7 +350,10 @@ export class RocketScene{
       const animate=data.workshop&&this.data?.workshop&&this.view==='factory'&&!this.reducedMotion&&this.assemblyCommand;
       let outgoing=null;
       if(this.rocket){
-        if(drop&&data.live&&this.data?.live&&f?.separated&&previous&&!previous.separated&&!previous.join&&!this.data.watching&&craft===this.effectCraft){
+        // Only split the intact launch vehicle. Switching from a detached stage
+        // to the capsule changes meshes too, but there is no joint to split.
+        if(drop&&data.live&&this.data?.live&&f===mission&&f.separated&&!mission.upperStage&&
+          previous===this.data.mission&&!previous?.separated&&this.rocket.userData.ranges[1]&&craft===this.effectCraft){
           this.clearSeparation();
           this.separation={body:this.rocket,...drop,visualAge:0,join:this.rocket.userData.ranges[1].base,height:this.rocket.userData.height};
           for(const child of this.rocket.children)child.visible=Boolean(child.userData.part&&child.userData.part.part!=='boosters'&&(child.userData.part.stage===0||child.userData.part.part==='separator'));
@@ -640,7 +645,7 @@ export class RocketScene{
       }
       return;
     }
-    if(this.otherRocket&&other?.status==='destroyed'&&this.lastOtherStatus==='flying'&&this.data.live)this.impacts.emit(other.state,other.t,this.otherRocket.scale.y*this.otherRocket.userData.height*.7,false,this.otherRocket);
+    if(this.otherRocket&&other?.status==='destroyed'&&this.lastOtherStatus==='flying'&&this.data.live)this.impacts.emit(other.state,other.t,this.otherRocket.scale.y*this.otherRocket.userData.height*.7,this.otherRocket);
     if(this.otherRocket&&other){const theta=space?0:Math.atan2(f.state[1],f.state[0]),dx=other.state[0]-f.state[0],dy=other.state[1]-f.state[1],unit=space?3/P.R:.001;this.otherRocket.position.copy(f.status==='landed'&&!space?this.flightOrigin:this.rocket.position).add(new THREE.Vector3(-Math.sin(theta)*dx+Math.cos(theta)*dy,Math.cos(theta)*dx+Math.sin(theta)*dy,0).multiplyScalar(unit));this.otherRocket.scale.setScalar(space?16/(this.orbitFrame.pixelsPerUnit*this.otherRocket.userData.height):.001);this.otherRocket.rotation.z=theta-other.attitude;this.drawLandingPose(this.otherRocket,other,space);this.otherRocket.visible=!['destroyed','impact'].includes(other.status);this.drawEngine(this.otherRocket,other);this.drawRcs(this.otherRocket,other);}
     this.lastOtherStatus=other?.status;if(f.status==='destroyed')this.rocket.visible=false;
     this.drawThermal(this.rocket,f);this.drawThermal(this.otherRocket,other);this.drawParachute(this.rocket,f,space);this.drawParachute(this.otherRocket,other,space);
@@ -1202,6 +1207,11 @@ export class RocketScene{
     this.updateRegionalSurface(Boolean(f&&!space&&this.relief.visible&&groundInView));
     // Flight uses the startup terrain so camera changes cannot fetch detail tiles.
     this.globalTerrain.updateDetail(this.camera,detailPixels,this.quality,this.earth.visible,this.relief.visible&&this.relief.userData.opacity>=.999,false);
+    const primary=this.data.mission;
+    for(const [id,body] of [['main',primary],['upper',primary?.upperStage],['lower',primary?.lowerStage]]){
+      if(body?.status==='impact'&&(!body.lunar||body.lunar.outcome==='earth-impact'))
+        this.contactGround.recordCrater(id,body,P.mass(body));
+    }
     this.contactGround.position.copy(this.globalTerrain.position);this.contactGround.rotation.copy(this.globalTerrain.rotation);this.contactGround.scale.copy(this.globalTerrain.scale).multiplyScalar(space?1:P.R/(P.R-5));this.contactGround.update(f,Boolean(f&&!factory&&!space),this.quality);this.contactGround.updateMatrixWorld(true);if(groundDetails)this.landscape.updateGround(this.contactGround,this.relief);this.forest.update(f,this.camera,detailPixels,this.quality,Boolean(f&&!factory&&!space));L.shade(this.forest,this.shadowUniforms);
     this.updateSunShadow(agl,Boolean(f&&this.contactGround.visible&&this.quality<2));
     this.starOcclusion.uPlanetRadius.value=this.earth.visible?this.earth.scale.x:0;this.stars.visible=space||Boolean(f&&(altitude>25000||daylight<.15));this.stars.material.transparent=true;this.stars.material.opacity=space?1:Math.max(THREE.MathUtils.smoothstep(altitude,25000,120000),(1-daylight)*.5);this.stars.material.depthWrite=false;this.stars.position.copy(this.camera.position);this.stars.scale.setScalar(this.camera.far/140);
@@ -1213,16 +1223,12 @@ export class RocketScene{
     }
     this.drawEngine(this.rocket,f);
     this.drawEffects(f,space,theta);
-    const primary=this.data.mission;
-    for(const [id,body] of [['main',primary],['upper',primary?.upperStage],['lower',primary?.lowerStage]]){
-      if(body?.status==='impact'&&(!body.lunar||body.lunar.outcome==='earth-impact'))
-        this.contactGround.recordCrater(id,body,P.mass(body));
-    }
     this.contactGround.syncCraters();
-    if(this.pendingImpact){this.impacts.emit(f.state,f.t,Math.max(.015,displayHeight*this.rocket.scale.y*.8),true);this.pendingImpact=false;this.impacted=true;this.effectClock=performance.now();}
-    if(this.pendingBurnup){this.impacts.emit(f.state,f.t,this.rocket.scale.y*this.rocket.userData.height*.7,true,this.rocket);this.pendingBurnup=false;this.effectClock=performance.now();}
+    if(this.pendingImpact){this.impacts.emit(f.state,f.t,Math.max(.015,displayHeight*this.rocket.scale.y*.8));this.pendingImpact=false;this.effectClock=performance.now();}
+    if(this.pendingBurnup){this.impacts.emit(f.state,f.t,this.rocket.scale.y*this.rocket.userData.height*.7,this.rocket);this.pendingBurnup=false;this.effectClock=performance.now();}
     this.impacts.update(this.contactGround.visible?this.contactGround:this.globalTerrain,this.reducedMotion);
-    if(f?.status==='impact'&&lunar?.outcome!=='moon-hard-landing'&&(!this.impacted||this.impacts.mainHidden()||!this.impacts.userData.active))this.rocket.visible=false;
+    // An unrelated stage's explosion must never bring the destroyed craft back.
+    if(f?.status==='impact'&&lunar?.outcome!=='moon-hard-landing')this.rocket.visible=false;
     const surfaceVelocity=moonLocal&&f.moon.surface?.velocity;
     const speed=surfaceVelocity?Math.hypot(...surfaceVelocity):f?(f.orbit?.speed??Math.hypot(f.state[3],f.state[4])):0;
     const force=f?M.thrust(f):0;

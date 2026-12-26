@@ -969,7 +969,13 @@ export function createLandscape(){
     const heights=root.corners.map(([x,z])=>visualY(x,z));
     root.current=Math.max(...heights,visualY(root.x,root.z))+.3;
     root.low=Math.min(...heights,visualY(root.x,root.z))-.3;
-   }else root.current=visualY(root.x,root.z);
+   }else{
+    root.current=visualY(root.x,root.z);
+    if(root!==roots[tankRoot]&&contact.userData.craters?.length){
+     const x=root.x/6371000,z=root.z/6371000;
+     if(contact.overCrater(x,Math.sqrt(1-x*x-z*z),z))root.current-=60;
+    }
+   }
   }
   for(const {mesh,positions}of anchors){
    for(const [i,[original,id]]of positions.entries()){
