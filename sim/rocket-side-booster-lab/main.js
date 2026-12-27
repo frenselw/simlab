@@ -637,8 +637,10 @@ function renderScene(){
         !f?.lunar&&other?.status==='flying'?O.path(other.state):[],f?.lunar,forecast,localMoon);
       lastPaths=performance.now();lastLunarTrailSize=lunarTrail?.length??0;
     }
+    syncStageViews(s.flight);
+    const orbitHeader=space&&!d.stageViews.hidden?d.stageViews.offsetTop+d.stageViews.offsetHeight:0;
     scene.autoFrame=autoView;
-    scene.setData({craft:workshop?s.craft:f?.craft||s?.craft||P.emptyCraft(s?.variant||0),flight:f,other,watching,workshop,mission:s?.flight,skyStart,skyData,running:controller.running,live:controller.editable});positionTargets(workshop);
+    scene.setData({craft:workshop?s.craft:f?.craft||s?.craft||P.emptyCraft(s?.variant||0),flight:f,other,watching,workshop,orbitHeader,mission:s?.flight,skyStart,skyData,running:controller.running,live:controller.editable});positionTargets(workshop);
   }
   d.otherOrbitLegend.hidden=!space||!displayMission()||Boolean(f?.lunar);
   const legend=d.orbitLegend.querySelector(".predicted").parentElement;
@@ -647,7 +649,6 @@ function renderScene(){
   const meaning=forecast?.events?.contact?'關機將接地':forecast?.localMoon?'即時關機預測':'關機後路徑';
   if(legend.lastChild.textContent!==meaning)legend.lastChild.textContent=meaning;
   d.otherOrbitLegend.lastChild.textContent=f?.capsule?.detached?remainingStageName(s.flight)+'軌道':'太空艙軌道';
-  syncStageViews(s.flight);
   syncSound();
   if(watching)return;
   // Resizes and camera gestures redraw the scene without rerendering the mission panel.

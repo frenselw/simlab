@@ -28,19 +28,19 @@
         + lightPool(uRoadLightB,point,normal,21.0,vec3(1.0,.79,.51),surface)
         + lightPool(uExhaustLight,point,normal,110.0,vec3(1.0,.48,.16),surface);
  }`;
- const shaded=new WeakMap();
- function shade(group,uniforms,bodyVisibility=-1){
+ const shaded=new WeakMap(),groundPoint=new Float32Array(3);
+ function shade(group,uniforms,bodyVisibility=-1,nightShader='',receiver=groundPoint){
   const seen=new Set();group?.traverse(object=>{for(const material of [].concat(object.material||[])){
    if(seen.has(material)||!(material.isMeshLambertMaterial||material.isMeshPhongMaterial))continue;seen.add(material);
    let visibility=shaded.get(material);
    if(!visibility){
-    visibility={value:bodyVisibility};shaded.set(material,visibility);const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
-    material.onBeforeCompile=shader=>{compile.call(material,shader);Object.assign(shader.uniforms,uniforms,{uBodySunVisibility:visibility});shader.vertexShader='varying vec3 vShadowWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',`vec4 shadowPoint=vec4(transformed,1.0);
+    visibility={value:bodyVisibility,receiver:{value:receiver}};shaded.set(material,visibility);const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
+    material.onBeforeCompile=shader=>{compile.call(material,shader);Object.assign(shader.uniforms,uniforms,{uBodySunVisibility:visibility,uLightReceiver:visibility.receiver});shader.vertexShader='varying vec3 vShadowWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',`vec4 shadowPoint=vec4(transformed,1.0);
  #ifdef USE_INSTANCING
  shadowPoint=instanceMatrix*shadowPoint;
  #endif
  vShadowWorld=(modelMatrix*shadowPoint).xyz;
- #include <project_vertex>`);shader.fragmentShader=localLightShader+'varying vec3 vShadowWorld;uniform vec3 uShadowPlanetCenter,uShadowSun;uniform float uShadowPlanetRadius,uShadowEnabled,uBodySunVisibility,uNightSkyFill;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`float solarVisibility=1.0;
+ #include <project_vertex>`);shader.fragmentShader=nightShader+localLightShader+'varying vec3 vShadowWorld;uniform vec3 uShadowPlanetCenter,uShadowSun,uLightReceiver;uniform float uShadowPlanetRadius,uShadowEnabled,uBodySunVisibility,uNightSkyFill;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`float solarVisibility=1.0;
  if(uShadowEnabled>.5){solarVisibility=uBodySunVisibility;if(solarVisibility<0.0){vec3 point=vShadowWorld-uShadowPlanetCenter;float r=max(length(point),.000001);float horizon=-sqrt(max(0.0,1.0-pow(uShadowPlanetRadius/r,2.0)));solarVisibility=smoothstep(horizon-.005,horizon+.005,dot(point/r,uShadowSun));}}
  vec3 worldNormal=normalize(normal*mat3(viewMatrix));
  vec3 skyFill=vec3(.036,.056,.095)*uNightSkyFill*(.4+.6*max(0.0,worldNormal.y));
@@ -53,10 +53,23 @@
  outgoingLight=(outgoingLight-totalEmissiveRadiance)*tint*plane+totalEmissiveRadiance;
  ${material.userData?.noRimLight?'':'outgoingLight+=edge*vec3(.13,.21,.24)*smoothstep(-.42,.18,incidence);'}
  outgoingLight=mix(diffuseColor.rgb*(vec3(.020,.028,.045)+skyFill)+totalEmissiveRadiance,outgoingLight,solarVisibility);
+ ${nightShader?`if(uShadowEnabled>.5 && dot(uMoonSource.xyz,uMoonSource.xyz)>1.){
+   bool vehicle=dot(uLightReceiver,uLightReceiver)>.5;
+   vec3 point=vehicle?uLightReceiver:(vShadowWorld-uShadowPlanetCenter)/uShadowPlanetRadius;
+   // Preserve the silhouette of a coasting vehicle in Earth's shadow.
+   if(vehicle)outgoingLight+=vec3(.012,.019,.029)*edge*edge*(1.-solarVisibility);
+   float range=length(point)/max(1.,length(uMoonSource.xyz));
+   if(range<.25){
+     vec3 fill=(vec3(.020,.028,.045)+skyFill)*starFill(worldNormal);
+     vec3 moon=moonDiffuse(lunarRay(point),worldNormal)*.052;
+     outgoingLight+=diffuseColor.rgb*(moon+fill)*(1.-smoothstep(.1,.25,range))*(1.-solarVisibility*max(0.,incidence));
+   }
+ }`:''}
  outgoingLight+=diffuseColor.rgb*localIllumination(vShadowWorld,worldNormal,${material.userData?.vapour?'0.0':'1.0'});
  #include <opaque_fragment>`);};material.customProgramCacheKey=()=>key+'-planet-shadow'+(material.userData?.noRimLight?'-terrain':'');material.needsUpdate=true;
    }
    visibility.value=bodyVisibility;
+   visibility.receiver.value=receiver;
   }});
  }
  return Object.freeze({solar,exposure,shade,fixedSun,localLightShader});

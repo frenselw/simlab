@@ -52,4 +52,26 @@ for(const [month,date,hour,minute,phase]of [[2,19,1,23,0],[2,25,19,18,.5],[3,2,2
   const {moonRadius,sunRadius,phase:actual}=Sky.observe(Sky.at(data,Date.UTC(2026,month,date,hour,minute)),[0,0,0]);
   assert(Math.abs(actual-phase)<.02&&moonRadius>.004&&moonRadius<.006&&sunRadius>.004&&sunRadius<.006);
 }
+for(const [degrees,expected] of [[0,1],[45,.335],[90,.091],[120,.026],[180,0]]){
+  assert(Math.abs(Sky.phaseFlux(degrees)-expected)<.002);
+  assert.equal(Sky.phaseFlux(-degrees),Sky.phaseFlux(degrees));
+}
+for(let a=1;a<=180;a++)assert(Sky.phaseFlux(a)<=Sky.phaseFlux(a-1));
+assert.equal(Sky.visibleSun(0,1,2),0);
+assert.equal(Sky.visibleSun(0,2,1),.75);
+assert.equal(Sky.visibleSun(3,2,1),1);
+const lunarAt=stamp=>Sky.moonlight(Sky.at(data,Date.parse('2026-'+stamp+'Z')));
+const clear=lunarAt('02-02T08:00'),total=lunarAt('03-03T11:33'),partial=lunarAt('08-28T04:13');
+assert(clear.flux>.8&&clear.visibility===1);
+assert(total.phase>.98&&total.flux===0);
+assert(partial.phase>.98&&partial.visibility>0&&partial.visibility<1);
+assert(lunarAt('02-17T12:00').flux<.00001);
+assert.equal(Sky.moonlight(null).flux,0);
+let previousVisibility=0;
+for(let i=0;i<=120;i++){
+  const a=i/75,light=Sky.eclipseLight(a,.27,.94,.26);
+  assert(light>=previousVisibility&&light<=1);
+  assert(Math.abs(light-Sky.eclipseLight(a,.27,.94,.26,48))<.02);
+  previousVisibility=light;
+}
 console.log('Explorer sky matches independent Horizons samples:',{maxAngle,maxPhase});

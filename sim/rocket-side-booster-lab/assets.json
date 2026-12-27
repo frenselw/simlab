@@ -21,6 +21,7 @@
     "rocket-side-booster-lab/ui-runtime.js",
     "rocket-side-booster-lab/interaction.js",
     "rocket-side-booster-lab/scene.js",
+    "rocket-side-booster-lab/night-light.js",
     "rocket-side-booster-lab/hangar.js",
     "rocket-side-booster-lab/assembly-rig.js",
     "rocket-side-booster-lab/scene-art.js",

@@ -1,13 +1,16 @@
+import {nightShader,nightUniforms,orientNight,eclipse} from './night-light.js';
 import {createHangar} from './hangar.js';
 import {surfaceUniforms,surfaceTextureBytes,orientGroundSphere} from './terrain.js';
 import * as THREE from './vendor/three-0.185.1/three.module.min.js';
-import {material,dispose,fadeEnvironment,buildRocket,createPad,createLaunchEffects,createRelief,createLandscape,createPlanet,createSky,skyDisc,createParachute,createReentryEffects,loadFlightArt,loadRegionalSurface,textureBudget,artRecovery,artTexturesReady,restoreArtTextures} from './scene-art.js';
+import {material,dispose,fadeEnvironment,buildRocket,createPad,createLaunchEffects,createRelief,createLandscape,createPlanet,createSky,skyDisc,skyCover,createParachute,createReentryEffects,loadFlightArt,loadRegionalSurface,textureBudget,artRecovery,artTexturesReady,restoreArtTextures} from './scene-art.js';
 import {createContactGround,clipContact,siteSurfaceShader,clipPadSurface} from './contact-ground.js';
 import {createForest} from './forest.js';
 import {createImpactEffects,hullPoints,hullMinimum,hullClearance} from './impact-effects.js';
 import {createLunarGlobe,createLunarGround,createLunarEffects} from './lunar-globe.js';
 const P=window.RocketParts,O=window.RocketOrbit,M=window.RocketModel,S=window.RocketSurface,L=window.RocketLighting,Sky=window.RocketSky;
 const viewAxis=new THREE.Vector3(0,0,1),northAxis=new THREE.Vector3(...S.fromGeocentric(0,0,1));
+const shadeBody=(group,uniforms,visibility)=>L.shade(group,uniforms,visibility,nightShader);
+const vehicleReceivers=new WeakMap();
 const upAxis=new THREE.Vector3(0,1,0);
 const worldVector=q=>new THREE.Vector3(q[1],q[0],q[2]);
 function lunarPose(rocket,body,rotation){
@@ -45,7 +48,7 @@ export class RocketScene{
     this.studio=createPad();this.studio.visible=false;this.hangar=createHangar();this.scene.add(this.studio,this.hangar);
     this.localLights=Object.fromEntries(['uTowerLight','uRoadLightA','uRoadLightB','uExhaustLight'].map(name=>[name,{value:new THREE.Vector4(0,0,0,0)}]));
     this.padLights=[this.localLights.uTowerLight,this.localLights.uRoadLightA,this.localLights.uRoadLightB];
-    this.shadowUniforms={...this.localLights,uNightSkyFill:{value:0},uShadowPlanetCenter:{value:new THREE.Vector3()},uShadowPlanetRadius:{value:1},uShadowSun:{value:new THREE.Vector3()},uShadowEnabled:{value:0}};
+    this.shadowUniforms={...nightUniforms,...this.localLights,uNightSkyFill:{value:0},uShadowPlanetCenter:{value:new THREE.Vector3()},uShadowPlanetRadius:{value:1},uShadowSun:{value:new THREE.Vector3()},uShadowEnabled:{value:0}};
     this.lightPosition=new THREE.Vector3();
     this.siteSurface={uLaunchCut:{value:0},uScars:{value:Array.from({length:8},()=>new THREE.Vector4())},uScarCount:{value:0}};
     clipPadSurface(this.studio.padDeck.material,this.siteSurface,true);clipPadSurface(this.studio.apron.material,this.siteSurface);
@@ -64,20 +67,34 @@ export class RocketScene{
     Object.assign(this.earth.material.uniforms,this.contactGround.clipping);this.earth.material.fragmentShader=siteSurfaceShader+'uniform vec3 uContactCenter;uniform float uContactRadius;\n'+this.earth.material.fragmentShader.replace('/* ground-contact-cut */','if(siteOpening(point)||(uContactRadius>0.0&&distance(normalize(point),uContactCenter)<uContactRadius))discard;');
     this.launchArmAge=0;this.launchStarted=false;this.impacts=createImpactEffects();this.effectClock=0;
     const coords=[],starColors=[],sizes=[],rng=(()=>{let t=512;return()=>{t=(t*1664525+1013904223)>>>0;return t/4294967296;};})();
-    for(let i=0;i<1050;i++){const a=rng()*Math.PI*2,latitude=i%4===0?(rng()-.5)*.26+Math.sin(a)*.35:Math.asin(2*rng()-1),bright=rng();coords.push(70*Math.cos(latitude)*Math.cos(a),70*Math.sin(latitude),70*Math.cos(latitude)*Math.sin(a));const color=new THREE.Color(i%7===0?'#a9d0fa':i%11===0?'#ffe0af':'#e1edf5').multiplyScalar(.35+bright*.65);starColors.push(color.r,color.g,color.b);sizes.push(bright>.97?2.4:bright>.8?1.4:.65+bright*.6);}
+    for(let i=0;i<1050;i++){
+      const a=rng()*Math.PI*2,band=i%4===0;
+      const latitude=band?(rng()-.5)*(.22+.09*Math.cos(3*a))*1.5:Math.asin(2*rng()-1);
+      const x=70*Math.cos(latitude)*Math.cos(a),z=70*Math.cos(latitude)*Math.sin(a),y=70*Math.sin(latitude);
+      coords.push(x,.939793*y+.341743*z,.939793*z-.341743*y);
+      const rank=rng(),level=rank<.75?0:rank<.95?1:rank<.995?2:3;
+      const color=new THREE.Color(i%7===0?'#b7d1fb':i%11===0?'#ffe0b8':'#e4ecff');
+      color.multiplyScalar([.27,.59,.83,1.08][level]*(.8+.2*rng()));
+      starColors.push(color.r,color.g,color.b);sizes.push([1.34,1.62,2.12,2.55][level]);
+    }
     const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));geo.setAttribute('color',new THREE.Float32BufferAttribute(starColors,3));geo.setAttribute('aSize',new THREE.Float32BufferAttribute(sizes,1));this.stars=new THREE.Points(geo,new THREE.PointsMaterial({vertexColors:true,size:1,sizeAttenuation:false,transparent:true,depthWrite:false}));
     // Clip stars analytically to the globe, including cameras inside its atmosphere.
     const {uCelestial,uSunDisc,uMoonDisc,uSkyTangent,uOrbitSky}=this.sky.material.uniforms;
-    this.starOcclusion={uPlanetCenter:{value:this.earth.position},uPlanetRadius:{value:0},uCelestial,uSunDisc,uMoonDisc,uSkyTangent,uOrbitSky};
+    this.stars.renderOrder=-2; // behind the transparent cloud shell
+    const {uObserver,uWeather,uSurfaceRotation,uSpace}=this.sky.material.uniforms;
+    this.starOcclusion={uMoonSource:nightUniforms.uMoonSource,uObserver,uWeather,uSurfaceRotation,uSpace,uPlanetCenter:{value:this.earth.position},uPlanetRadius:{value:0},uCelestial,uSunDisc,uMoonDisc,uSkyTangent,uOrbitSky};
     this.stars.material.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,this.starOcclusion,{uPixelRatio:this.starPixelRatio});
       shader.vertexShader='attribute float aSize;uniform float uPixelRatio,uOrbitSky;uniform vec2 uSkyTangent;varying vec3 vStarWorld;\n'+shader.vertexShader;
       shader.vertexShader=shader.vertexShader.replace('gl_PointSize = size;','gl_PointSize = aSize * uPixelRatio;');
       shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvStarWorld=(modelMatrix*vec4(position,1.0)).xyz;');
+      // The star shell is a direction field. Its drawing radius must not
+      // put stars in front of distant lunar terrain (including log depth).
+      shader.fragmentShader=shader.fragmentShader.replace('#include <logdepthbuf_fragment>','gl_FragDepth=1.0;');
       // Project orbital sky points in the same angular view as the background.
       shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nif(uOrbitSky>.5){vec3 ray=mat3(viewMatrix)*normalize(vStarWorld-cameraPosition);gl_Position=vec4(ray.xy/uSkyTangent,-ray.z,-ray.z);}');
-      shader.fragmentShader='varying vec3 vStarWorld;uniform vec3 uPlanetCenter;uniform float uPlanetRadius,uCelestial,uOrbitSky;uniform vec4 uSunDisc,uMoonDisc;\n'+skyDisc+'\n'+shader.fragmentShader;
-      shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>','diffuseColor.a *= 1.0-smoothstep(.12,.5,length(gl_PointCoord-.5));\n#include <alphatest_fragment>');
+      shader.fragmentShader='varying vec3 vStarWorld;uniform vec3 uPlanetCenter;uniform float uPlanetRadius,uCelestial,uOrbitSky;uniform vec4 uSunDisc,uMoonDisc;\n'+skyDisc+'\nuniform vec4 uMoonSource;\n'+skyCover+'\n'+shader.fragmentShader;
+      shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>','diffuseColor.a *= (1.0-smoothstep(.12,.5,length(gl_PointCoord-.5)))*starTransmission(ray);\n#include <alphatest_fragment>');
       shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nvec3 center=uPlanetCenter-cameraPosition;vec3 ray=normalize(vStarWorld-cameraPosition);if(uCelestial>.5&&(discOffset(ray,uSunDisc)<uSunDisc.w||discOffset(ray,uMoonDisc)<uMoonDisc.w))discard;float along=dot(ray,center);float radius2=uPlanetRadius*uPlanetRadius;if(uOrbitSky<.5&&uPlanetRadius>0.0&&(dot(center,center)<radius2||(along>0.0&&dot(center,center)-along*along<radius2)))discard;');
     };
     this.stars.material.customProgramCacheKey=()=> 'rocket-painted-stars';
@@ -288,8 +305,12 @@ export class RocketScene{
     else u.uSkyTangent.value.set(1/projection[0],1/projection[5]);
     u.uSkyBasis.value.setFromMatrix4(this.camera.matrixWorld);
     u.uCelestial.value=Number(Boolean(frame));
-    this.stars.quaternion.identity();
-    if(!frame){u.uStarFrame.value.identity();return;}
+    orientNight(frame,this.data.flight,rotation,this.stars,northAxis);
+    if(!frame){
+      u.uMoonDisc.value.set(0,0,0,0);u.uSunDisc.value.set(0,0,0,0);
+      u.uObserver.value.copy(this.camera.position).sub(this.earth.position).divideScalar(space?3:P.R/1000);
+      return;
+    }
     const observer=u.uObserver.value,flight=this.data.flight;
     if(space&&flight)observer.copy(this.rocket.position).multiplyScalar(P.R/3000);
     else observer.copy(this.camera.position).sub(this.earth.position);
@@ -302,9 +323,6 @@ export class RocketScene{
     }
     if(this.moonGlobe?.visible)u.uMoonDisc.value.w=0;
     u.uMoonLight.value.fromArray(result.moonLight).applyQuaternion(rotation);
-    // East, up, north reverses the handedness of the Earth-fixed axes.
-    if(!space||!flight?.lunar)this.stars.quaternion.copy(rotation).multiply(new THREE.Quaternion().setFromAxisAngle(northAxis,frame.angle));
-    u.uStarFrame.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(this.stars.quaternion)).transpose();
   }
   clearSeparation(){if(this.separation){this.scene.remove(this.separation.body);dispose(this.separation.body);this.separation=null;}}
   clearBoosterDrop(){if(this.boosterDrop){this.scene.remove(this.boosterDrop.body);dispose(this.boosterDrop.body);this.boosterDrop=null;}}
@@ -390,7 +408,17 @@ export class RocketScene{
     if(carriedCanopy){const body=f?.capsule?.detached?this.rocket:this.otherRocket;body.add(carriedCanopy);body.userData.parachute=carriedCanopy;if(carriedLanding)body.userData.landingMotion=carriedLanding;}
     this.data=data;this.effectCraft=effectCraft;this.lastMissionTime=mission?.t||0;this.lastFlightStatus=f?.status;this.lastFlightTime=f?.t||0;this.draw();
   }
-  drawEffects(f,space,theta){
+  shadeVehicle(body,flight,visibility=-1){
+    if(!flight)return shadeBody(body,this.shadowUniforms,visibility);
+    // Orbit glyphs have a fixed pixel size. Use the actual vehicle centre
+    // in Earth radii for illumination regardless of camera scale.
+    let receiver=vehicleReceivers.get(body);
+    if(!receiver){receiver=new THREE.Vector3();vehicleReceivers.set(body,receiver);}
+    const q=flight.state;
+    receiver.set(q[1],q[0],q[2]||0).applyQuaternion(this.worldRotation).multiplyScalar(1/P.R);
+    L.shade(body,this.shadowUniforms,visibility,nightShader,receiver);
+  }
+  drawEffects(f,space,theta,worldSun){
     if(this.boosterDrop&&f){
       const drop=this.boosterDrop,angle=space?0:theta,units=space?3/P.R:.001,scale=space?this.rocket.scale.y:.001;
       for(const piece of drop.pieces){
@@ -411,6 +439,7 @@ export class RocketScene{
           piece.body.quaternion.copy(base.multiply(tilt));
         }
         piece.body.position.copy(this.rocket.position).addScaledVector(offset,units);piece.body.scale.setScalar(scale);
+        this.shadeVehicle(piece.body,piece.coast,L.solar(piece.coast.state,worldSun).sunlight);
         piece.flame.visible=piece.coast.fuel>0&&piece.coast.status==='flying';
         if(piece.flame.visible)this.drawBoosterJet(piece.flame,Math.hypot(piece.coast.state[0],piece.coast.state[1],piece.coast.state[2])-P.R,piece.coast.t,piece.coast);
         piece.body.visible=piece.coast.status==='flying';
@@ -429,6 +458,7 @@ export class RocketScene{
     const units=space?3/P.R:.001,scale=space?this.rocket.scale.y:.001;
     drop.body.scale.setScalar(scale);drop.body.position.copy(this.rocket.position).addScaledVector(offset,units);drop.body.rotation.z=angle-drop.attitude;
     drop.body.updateMatrixWorld(true);
+    this.shadeVehicle(drop.body,drop.coast,L.solar(drop.coast.state,worldSun).sunlight);
     this.drawEngine(drop.body,drop.coast);
   }
   line(name,points,color,dashed=false){
@@ -705,6 +735,17 @@ export class RocketScene{
     distances.setX(index,distances.getX(index+1)-next.distanceTo(start));
     positions.needsUpdate=distances.needsUpdate=true;
   }
+  reserveOrbitHeader(fit,up,span){
+    if(this.orbitFocus||!this.data.orbitHeader)return;
+    const height=Math.max(1,this.host.clientHeight);
+    // Leave room for the 24px vehicle above its projected origin.
+    const top=Math.min(.44,(this.data.orbitHeader+27)/height);
+    const bottom=Math.min(.12,Math.max(.065,16/height));
+    const half=Math.max(fit.halfHeight,span/(2*(1-top-bottom)));
+    const shift=Math.max(0,span/2-half*(1-2*top));
+    fit.halfHeight=half;
+    fit.target.addScaledVector(up,shift);
+  }
   frameOrbit(f,target){
     const {yaw,pitch}=this,aspect=this.perspectiveCamera.aspect;
     const orientation=this.orbitOrientation??orbitAttitude(yaw,pitch);
@@ -713,7 +754,8 @@ export class RocketScene{
     if(this.moonMap){
       const center=point.fromArray(f.sky.moon).applyQuaternion(this.worldRotation).multiplyScalar(3000/P.R);
       const radius=RocketLunar.MOON_RADIUS*3/P.R;
-      const fit=this.orbitFocus||{target:center,halfHeight:1.26*radius/Math.min(1,aspect)};
+      const fit=this.orbitFocus||{target:center.clone(),halfHeight:1.26*radius/Math.min(1,aspect)};
+      this.reserveOrbitHeader(fit,up,2.12*radius);
       // Preserve the user's offset relative to the moving Moon.
       if(fit.moonCenter)fit.target.sub(fit.moonCenter).add(center);
       fit.moonCenter=center;
@@ -749,6 +791,7 @@ export class RocketScene{
       const sphere=geometry.boundingSphere;range=Math.max(range,sphere.center.length()+sphere.radius);
     }
     const fit=this.orbitFocus||{target:right.clone().multiplyScalar((left+rightEdge)/2).addScaledVector(up,(bottom+top)/2),halfHeight:1.2*Math.max((rightEdge-left)/(2*aspect),(top-bottom)/2)};
+    this.reserveOrbitHeader(fit,up,top-bottom);
     this.returnMapFit(fit);
     target.copy(fit.target);
     const displayHeight=fit.halfHeight/this.zoom;
@@ -766,8 +809,8 @@ export class RocketScene{
   }
   styleWorkshop(){
     this.scene.background=null;
-    L.shade(this.rocket,this.shadowUniforms);
-    L.shade(this.assemblyPreview,this.shadowUniforms);L.shade(this.dragGhost,this.shadowUniforms);
+    shadeBody(this.rocket,this.shadowUniforms);
+    shadeBody(this.assemblyPreview,this.shadowUniforms);shadeBody(this.dragGhost,this.shadowUniforms);
     this.renderer.toneMappingExposure=L.exposure(0,1);
   }
   drawFactory(){
@@ -855,9 +898,7 @@ export class RocketScene{
     const limb=space?1:THREE.MathUtils.smoothstep(altitude,81000,155000);
     this.halo.material.uniforms.uOpacity.value=limb;
     this.halo.visible=this.earth.visible&&limb>0;
-    const highClouds=space?1:THREE.MathUtils.smoothstep(altitude,11500,31000);
-    this.clouds.visible=this.earth.visible&&highClouds>0;
-    this.clouds.material.uniforms.uOpacity.value=highClouds;Object.values(this.lines).forEach(l=>l.visible=space);
+    Object.values(this.lines).forEach(l=>l.visible=space);
     fadeEnvironment(this.studio,factory||!f?1:localOpacity);fadeEnvironment(this.landscape,localOpacity);
     // The globe is the only ground surface; geography stays fixed while small nearby props fade with altitude.
     this.earth.renderOrder=-2;this.earth.material.depthWrite=false;
@@ -959,7 +1000,10 @@ export class RocketScene{
     const moonRelative=moonLocal?[1,0,2].map((index,i)=>f.state[i]-skyFrame.moon[index]*1000):null;
     this.lighting=moonLocal?L.solar(moonRelative,moonSun.toArray(),RocketLunar.MOON_RADIUS):
       f?L.solar(f.state,worldSun):{daylight:1,sunlight:1,elevation:1};
-    const daylight=factory||!f?1:this.lighting.daylight;this.sky.material.uniforms.uDaylight.value=daylight;this.sky.material.uniforms.uElevation.value=this.lighting.elevation;this.shadowUniforms.uShadowEnabled.value=Number(Boolean(f&&!factory));this.shadowUniforms.uShadowPlanetRadius.value=space?3:P.R/1000;L.shade(this.studio,this.shadowUniforms);L.shade(this.landscape,this.shadowUniforms);L.shade(this.relief,this.shadowUniforms);L.shade(this.contactGround.rocks,this.shadowUniforms);L.shade(this.rocket,this.shadowUniforms,this.lighting.sunlight);if(this.otherRocket&&this.data.other)L.shade(this.otherRocket,this.shadowUniforms,L.solar(this.data.other.state,worldSun).sunlight);if(this.separation)L.shade(this.separation.body,this.shadowUniforms);if(this.boosterDrop)L.shade(this.boosterDrop.body,this.shadowUniforms);this.oceanDepth.geometry=this.earth.geometry;this.oceanDepth.position.copy(this.earth.position);this.oceanDepth.rotation.copy(this.earth.rotation);this.oceanDepth.scale.copy(this.earth.scale);this.oceanDepth.visible=this.earth.visible;
+    const daylight=factory||!f?1:this.lighting.daylight;this.sky.material.uniforms.uDaylight.value=daylight;this.sky.material.uniforms.uElevation.value=this.lighting.elevation;this.shadowUniforms.uShadowEnabled.value=Number(Boolean(f&&!factory));this.shadowUniforms.uShadowPlanetRadius.value=space?3:P.R/1000;shadeBody(this.studio,this.shadowUniforms);shadeBody(this.landscape,this.shadowUniforms);shadeBody(this.relief,this.shadowUniforms);shadeBody(this.contactGround.rocks,this.shadowUniforms);
+    this.shadeVehicle(this.rocket,f,this.lighting.sunlight);
+    if(this.otherRocket&&this.data.other)this.shadeVehicle(this.otherRocket,this.data.other,L.solar(this.data.other.state,worldSun).sunlight);
+    this.oceanDepth.geometry=this.earth.geometry;this.oceanDepth.position.copy(this.earth.position);this.oceanDepth.rotation.copy(this.earth.rotation);this.oceanDepth.scale.copy(this.earth.scale);this.oceanDepth.visible=this.earth.visible;
     this.sunLight.position.copy(factory||!f?new THREE.Vector3(30,40,40):this.planetSun);
     const atmosphere=1-THREE.MathUtils.smoothstep(altitude,0,65000);
     this.shadowUniforms.uNightSkyFill.value=f&&!factory&&!space?atmosphere:0;
@@ -1134,6 +1178,11 @@ export class RocketScene{
         camera:this.camera,pixels:space?2*moonRadius*this.orbitFrame.pixelsPerUnit:
         moonRadius*this.host.clientHeight/(tanHalfFov*moonDepth),moonAltitude:f.moon.height,refresh:()=>this.draw()});
     }else if(this.moonGlobe)this.moonGlobe.visible=false;
+    // Cross the same layer as skyCover, using the camera height in both views.
+    const eyeRadius=this.camera.position.distanceTo(this.earth.position)/(P.R/1000);
+    const highClouds=space?1:THREE.MathUtils.smoothstep(eyeRadius,1.0018,1.00225);
+    this.clouds.visible=this.earth.visible&&highClouds>0;
+    this.clouds.material.uniforms.uOpacity.value=highClouds;
     if(moonBasis){
       if(!this.moonGround){
         this.moonGround=createLunarGround(this.moonGlobe);
@@ -1144,7 +1193,7 @@ export class RocketScene{
       this.moonGround.visible=true;
       const foot=this.rocket.position;
       this.moonGround.userData.contact.value.set(foot.x,foot.y,foot.z,lunar.impact?0:1-THREE.MathUtils.smoothstep(f.moon.height,0,9));
-      L.shade(this.moonGround,this.shadowUniforms,this.lighting.sunlight);
+      shadeBody(this.moonGround,this.shadowUniforms,this.lighting.sunlight);
       if(!this.lunarEffects){
         this.lunarEffects=createLunarEffects();
         this.scene.add(this.lunarEffects);
@@ -1172,6 +1221,7 @@ export class RocketScene{
     }
     this.lunarEffects?.update(f,moonBasis,moonPosition,this.rocket,this.reducedMotion,this.quality);
     this.drawSky(skyFrame,space,worldRotation);
+    if(moonLocal)this.sunLight.intensity*=eclipse.value;
     const pixelsPerUnit=space?this.orbitFrame.pixelsPerUnit:this.host.clientHeight/(2*tanHalfFov*distance);
     const detailPixels=pixelsPerUnit*(space?this.camera.position.distanceTo(this.earth.position):distance);
     if(space){
@@ -1192,7 +1242,7 @@ export class RocketScene{
     this.updateLaunchLights(padDetails,L.solar([P.R,0,0],worldSun).daylight,exhaustNearPad,agl);
     this.airExhaust=local&&this.data.live?THREE.MathUtils.smoothstep(agl,28,55)*(1-THREE.MathUtils.smoothstep(altitude,15000,32000)):0;
     if(!this.launchEffects&&(emitting||this.airExhaust&&(thrust>0||this.data.other&&M.coreThrust(this.data.other)>0))){
-      this.launchEffects=createLaunchEffects();this.studio.add(this.launchEffects);L.shade(this.launchEffects,this.shadowUniforms);
+      this.launchEffects=createLaunchEffects();this.studio.add(this.launchEffects);shadeBody(this.launchEffects,this.shadowUniforms);
     }
     if(emitting&&!this.launchStarted){this.launchStarted=true;this.effectClock=performance.now();}
     if(this.launchEffects){
@@ -1212,9 +1262,12 @@ export class RocketScene{
       if(body?.status==='impact'&&(!body.lunar||body.lunar.outcome==='earth-impact'))
         this.contactGround.recordCrater(id,body,P.mass(body));
     }
-    this.contactGround.position.copy(this.globalTerrain.position);this.contactGround.rotation.copy(this.globalTerrain.rotation);this.contactGround.scale.copy(this.globalTerrain.scale).multiplyScalar(space?1:P.R/(P.R-5));this.contactGround.update(f,Boolean(f&&!factory&&!space),this.quality);this.contactGround.updateMatrixWorld(true);if(groundDetails)this.landscape.updateGround(this.contactGround,this.relief);this.forest.update(f,this.camera,detailPixels,this.quality,Boolean(f&&!factory&&!space));L.shade(this.forest,this.shadowUniforms);
+    this.contactGround.position.copy(this.globalTerrain.position);this.contactGround.rotation.copy(this.globalTerrain.rotation);this.contactGround.scale.copy(this.globalTerrain.scale).multiplyScalar(space?1:P.R/(P.R-5));this.contactGround.update(f,Boolean(f&&!factory&&!space),this.quality);this.contactGround.updateMatrixWorld(true);if(groundDetails)this.landscape.updateGround(this.contactGround,this.relief);this.forest.update(f,this.camera,detailPixels,this.quality,Boolean(f&&!factory&&!space));shadeBody(this.forest,this.shadowUniforms);
     this.updateSunShadow(agl,Boolean(f&&this.contactGround.visible&&this.quality<2));
-    this.starOcclusion.uPlanetRadius.value=this.earth.visible?this.earth.scale.x:0;this.stars.visible=space||Boolean(f&&(altitude>25000||daylight<.15));this.stars.material.transparent=true;this.stars.material.opacity=space?1:Math.max(THREE.MathUtils.smoothstep(altitude,25000,120000),(1-daylight)*.5);this.stars.material.depthWrite=false;this.stars.position.copy(this.camera.position);this.stars.scale.setScalar(this.camera.far/140);
+    this.starOcclusion.uPlanetRadius.value=this.earth.visible?this.earth.scale.x:0;
+    const starWeight=THREE.MathUtils.lerp(.52*(1-daylight),1,sky);
+    this.stars.visible=Boolean((f||space)&&!factory&&starWeight>.001);
+    this.stars.material.opacity=starWeight;this.stars.material.depthWrite=false;this.stars.position.copy(this.camera.position);this.stars.scale.setScalar(this.camera.far/140);
     this.rocket.visible=(!space||Boolean(f))&&!this.assemblyPreview?.visible;
     if(this.assemblyPreview?.visible){this.assemblyPreview.position.copy(this.rocket.position);this.assemblyPreview.quaternion.copy(this.rocket.quaternion);this.assemblyPreview.scale.copy(this.rocket.scale);}
     for(const flame of this.rocket.userData.boosterFlames){
@@ -1222,7 +1275,7 @@ export class RocketScene{
       if(flame.visible)this.drawBoosterJet(flame,altitude,f.t,f);
     }
     this.drawEngine(this.rocket,f);
-    this.drawEffects(f,space,theta);
+    this.drawEffects(f,space,theta,worldSun);
     this.contactGround.syncCraters();
     if(this.pendingImpact){this.impacts.emit(f.state,f.t,Math.max(.015,displayHeight*this.rocket.scale.y*.8));this.pendingImpact=false;this.effectClock=performance.now();}
     if(this.pendingBurnup){this.impacts.emit(f.state,f.t,this.rocket.scale.y*this.rocket.userData.height*.7,this.rocket);this.pendingBurnup=false;this.effectClock=performance.now();}

@@ -3,6 +3,7 @@ import {createTerrain,geographicGLSL,groundLight,orbitalLighting,terrainSlopeDet
 import {createGlobalTerrain} from './global-terrain.js';
 import {createTerrainDetail} from './terrain-detail.js';
 import {moonLighting} from './lunar-globe.js';
+import {nightShader,nightUniforms,eclipse} from './night-light.js';
 import {woodlandShape} from './forest.js';
 import {createMeadow,paintCloudAtlas} from './meadow.js';
 const P=window.RocketParts,cache=new Map(),canvasMaps=new Map(),lostCanvases=new Set();
@@ -19,6 +20,26 @@ async function artTexture(name,signal,cacheMode){
  const url=URL.createObjectURL(await (await asset(name,signal,cacheMode)).blob());
  try{return await loader.loadAsync(url);}finally{URL.revokeObjectURL(url);}
 }
+async function optionalStars(signal,cacheMode){
+ // A stalled download or image decoder must not hold up the launch pad.
+ const request=new AbortController(),cancel=()=>request.abort();
+ signal.addEventListener('abort',cancel,{once:true});
+ const deadline=setTimeout(cancel,6000);
+ try{
+  const stopped=new Promise((_,reject)=>request.signal.addEventListener('abort',()=>reject(request.signal.reason),{once:true}));
+  const loaded=artTexture('starfield.webp',request.signal,cacheMode).then(texture=>{
+   if(request.signal.aborted)texture.dispose();
+   return texture;
+  });
+  return await Promise.race([loaded,stopped]);
+ }catch(error){
+  if(signal.aborted)throw error;
+  // Keep the painted band and seeded stars without the photographic layer.
+  const empty=new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1);
+  empty.needsUpdate=true;
+  return empty;
+ }finally{clearTimeout(deadline);signal.removeEventListener('abort',cancel);}
+}
 async function compactAsset(name,signal,cacheMode,limit){
  const response=await asset(name,signal,cacheMode);
  const compressed=await RocketSurfaceCodec.readBytes(response.body,limit);
@@ -32,7 +53,7 @@ export async function loadFlightArt(){
  const names=[compact?'earth-2k.webp':'earth-4k.webp','clouds.webp','starfield.webp'];
  try{
   const [textures,site,region,global]=await Promise.all([
-   Promise.all(names.map(name=>artTexture(name,signal,cacheMode))),
+   Promise.all(names.map(name=>name==='starfield.webp'?optionalStars(signal,cacheMode):artTexture(name,signal,cacheMode))),
    compactAsset('geography-v2.gz',signal,cacheMode,32768).then(b=>JSON.parse(new TextDecoder().decode(b))),
    compactAsset('region-mesh-v2.gz',signal,cacheMode,1200000),
    compactAsset('global/coarse.bin.gz',signal,cacheMode,2200000),
@@ -189,25 +210,50 @@ export const skyDisc=`
 float discOffset(vec3 ray, vec4 disc){
  return dot(ray,disc.xyz)>0.0 ? length(cross(ray,disc.xyz)) : 1.0;
 }`;
-export function createSky(){
- const sky=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
-  uniforms:{uMap:{value:starMap},uSpace:{value:0},uOrbitSky:{value:0},uSkyTangent:{value:new THREE.Vector2()},uSkyBasis:{value:new THREE.Matrix3()},uDaylight:{value:1},uCelestial:{value:0},uSunDisc:{value:new THREE.Vector4()},uMoonDisc:{value:new THREE.Vector4()},uMoonLight:{value:new THREE.Vector3()},uObserver:{value:new THREE.Vector3()},uStarFrame:{value:new THREE.Matrix3()}},depthWrite:false,depthTest:false,
-  vertexShader:`uniform mat3 uSkyBasis;uniform vec2 uSkyTangent;varying vec3 vDirection;void main(){vDirection=uSkyBasis*vec3(position.xy*uSkyTangent,-1.0);gl_Position=vec4(position.xy,1.0,1.0);}`,
-  fragmentShader:`uniform sampler2D uMap;
-uniform float uElevation;
+export const skyCover=`
 uniform mat3 uSurfaceRotation;
 uniform sampler2D uWeather;
+uniform vec3 uObserver;
+uniform float uSpace;
 ${geographicGLSL}
-uniform float uSpace,uOrbitSky,uDaylight,uCelestial;
+float cloudCover(vec3 ray,out vec3 cloudUp){
+ cloudUp=vec3(0.,1.,0.);
+ float eyeRadius=length(uObserver);
+ if(eyeRadius>=1.00225||ray.y<=-.08||uOrbitSky>.5)return 0.;
+ float b=dot(ray,uObserver);
+ float t=sqrt(max(0.,b*b+1.00225*1.00225-eyeRadius*eyeRadius))-b;
+ cloudUp=normalize(uObserver+ray*t);
+ vec3 p=transpose(uSurfaceRotation)*cloudUp;
+ float cloud=textureLod(uWeather,geographicUv(geographicDirection(p)),0.).a;
+ return smoothstep(.17,.75,cloud)*smoothstep(.00004,.00038,t)*smoothstep(-.08,.18,ray.y)
+       *(1.-smoothstep(1.0018,1.00225,eyeRadius));
+}
+float starContrast(vec3 ray){
+ if(uCelestial<.5)return 1.;
+ float sun=discOffset(ray,uSunDisc),moon=discOffset(ray,uMoonDisc);
+ float solar=smoothstep(uSunDisc.w,.11,sun);
+ float lunar=1.-(1.-smoothstep(uMoonDisc.w,.135,moon))*(1.-uSpace)*uMoonSource.w;
+ return solar*lunar;
+}
+float starTransmission(vec3 ray){vec3 up;return (1.-cloudCover(ray,up))*starContrast(ray);}
+`;
+export function createSky(){
+ const sky=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
+  uniforms:{...nightUniforms,uEclipse:eclipse,uMap:{value:starMap},uSpace:{value:0},uOrbitSky:{value:0},uSkyTangent:{value:new THREE.Vector2()},uSkyBasis:{value:new THREE.Matrix3()},uDaylight:{value:1},uCelestial:{value:0},uSunDisc:{value:new THREE.Vector4()},uMoonDisc:{value:new THREE.Vector4()},uMoonLight:{value:new THREE.Vector3()},uObserver:{value:new THREE.Vector3()},uStarFrame:nightUniforms.uToStars},depthWrite:false,depthTest:false,
+  vertexShader:`uniform mat3 uSkyBasis;uniform vec2 uSkyTangent;varying vec3 vDirection;void main(){vDirection=uSkyBasis*vec3(position.xy*uSkyTangent,-1.0);gl_Position=vec4(position.xy,1.0,1.0);}`,
+  fragmentShader:`uniform sampler2D uMap,uDust;
+uniform float uElevation;
+uniform float uOrbitSky,uDaylight,uCelestial;
 uniform vec4 uSunDisc,uMoonDisc;
-uniform vec3 uMoonLight,uObserver;
+uniform vec3 uMoonLight;
 uniform mat3 uStarFrame;
 varying vec3 vDirection;
+${nightShader}
 ${skyDisc}
+${skyCover}
 ${moonLighting}
 void main(){
- vec3 ray=normalize(vDirection),star=uStarFrame*ray;
- vec2 uv=vec2(fract(atan(star.z,-star.x)/6.283185307+1.0),1.0-acos(clamp(star.y,-1.0,1.0))/3.141592654);
+ vec3 ray=normalize(vDirection);
  // The star field, twilight ribbon and painted cirrus are all world aligned.
  float twilight=(1.-smoothstep(.01,.27,abs(uElevation)))*(1.-uSpace);
  float zenith=smoothstep(.0,.8,ray.y);
@@ -221,26 +267,46 @@ void main(){
  vec3 stratosphere=mix(vec3(.11,.42,.75),vec3(.004,.014,.074),smoothstep(-.15,.34,ray.y));
  day=mix(day,stratosphere,thin);
  day=mix(day,vec3(.97,.36,.15),twilight*(1.-zenith)*.67);
- vec3 night=texture2D(uMap,uv).rgb;
- float latitude=abs(dot(star,vec3(0.0,.94,-.34)));
- float galaxy=(1.0-smoothstep(.025,.23,latitude))*(.55+.28*sin(uv.x*18.85)+.17*sin(uv.x*69.11+uv.y*26.0));
- night=vec3(.003,.006,.022)+night*vec3(.81,.88,1.11)+vec3(.036,.035,.079)*galaxy;
+ vec3 stars=vec3(0.);
+ if(uDaylight<1.||uSpace>.001){
+ vec3 star=uStarFrame*ray;
+ vec2 uv=vec2(atan(star.z,-star.x)/6.283185307+1.0,1.0-acos(clamp(star.y,-1.0,1.0))/3.141592654);
+ // Wrap the gradients as well as the texture across the longitude seam.
+ vec2 dx=dFdx(uv),dy=dFdy(uv);
+ dx.x-=floor(dx.x+.5);dy.x-=floor(dy.x+.5);
+ float lat=dot(star,galacticPole),x=star.x,z=dot(star,vec3(0.,.341743,.939793));
+ float knot=sin(13.*x+4.*z+sin(23.*z))*.5+.5;
+ float ridge=lat+.018*sin(z*8.+x*5.)+.008*sin(26.*x+lat*34.);
+ float dust=1.-smoothstep(.005,.048,abs(ridge+.014*sin(14.*z+3.*x)));
+ float veil=1.-smoothstep(.01,.16+.08*knot,abs(lat));
+ float core=smoothstep(.2,.98,x);
+ float band=veil*(.47+.26*x+.21*knot)*(1.-dust*(.38+.34*knot));
+ vec3 atlas=textureGrad(uMap,uv,dx,dy).rgb;
+ // Use the existing filtered grain, sampled in sky space so that the
+ // fine structure stays put while rolling or crossing the UV seam.
+ vec2 brush=vec2(z-.74*x,lat+.12*z*x)*vec2(2.7,4.9);
+ vec2 bx=dFdx(brush),by=dFdy(brush);
+ if(band>.001){
+   vec4 wisps=textureGrad(uDust,brush,bx,by)-.5;
+   float filament=textureGrad(uDust,brush.yx*2.3+wisps.rg*.28,bx.yx*2.3,by.yx*2.3).r-.5;
+   band*=clamp(1.+wisps.b*1.4+filament*.97+wisps.a*.30,.38,1.75);
+ }
+ vec3 stardust=mix(vec3(.014,.017,.028),vec3(.029,.024,.030),core)*band;
+ stars=atlas*vec3(.68,.76,.94)+stardust;
+ }
+ vec3 up;
+ float cover=cloudCover(ray,up);
+ vec3 night=vec3(.004,.007,.020)+stars*starContrast(ray);
  vec3 groundNight=vec3(.009,.018,.054)+night*.58+vec3(.31,.094,.066)*twilight*(1.-zenith);
- // See the underside of the same high cloud field used by the orbital shell.
- float eyeRadius=length(uObserver);
- if(eyeRadius<1.0018&&ray.y>-.08&&uOrbitSky<.5){
-   float b=dot(ray,uObserver);
-   float t=sqrt(max(0.,b*b+1.0018*1.0018-eyeRadius*eyeRadius))-b;
-   vec3 p=transpose(uSurfaceRotation)*normalize(uObserver+ray*t);
-   float cloud=textureLod(uWeather,geographicUv(geographicDirection(p)),0.).a;
-   float cover=smoothstep(.17,.75,cloud)*smoothstep(.00004,.00038,t)*smoothstep(-.08,.18,ray.y);
-   cover*=1.-smoothstep(1.00153,1.0018,eyeRadius);
+ if(cover>0.){
+   vec4 source=lunarRay(up*1.00225);
+   vec3 haze=vec3(.021,.036,.076)*(1.+starFill(up))+.033*moonDiffuse(source,up);
    day=mix(day,vec3(.63,.81,.90),.26*cover);
-   groundNight+=vec3(.013,.022,.035)*cover;
+   groundNight=mix(groundNight,haze,cover);
  }
  vec3 color=mix(mix(groundNight,day,uDaylight),night,uSpace);
- float paint=(1.-uSpace)*uDaylight;
- day=mix(day,night,uSpace);
+ // The original day palette is display-referred. Never composite untonemapped stars over it.
+ float paint=(1.-smoothstep(.0,.45,uSpace))*uDaylight;
  if(uCelestial>.5){
   float sun=discOffset(ray,uSunDisc),moon=discOffset(ray,uMoonDisc);
   paint*=smoothstep(.01,.032,sun)*smoothstep(uMoonDisc.w,uMoonDisc.w+.003,moon);
@@ -267,6 +333,7 @@ void main(){
 #include <colorspace_fragment>}`
  }));
  sky.material.uniforms.uElevation={value:1};
+ sky.material.uniforms.uDust=surfaceUniforms.uSurfaceMap;
  sky.material.uniforms.uSurfaceRotation=surfaceUniforms.uSurfaceRotation;
  sky.material.uniforms.uWeather={value:weatherTexture};
  sky.frustumCulled=false;
@@ -323,7 +390,10 @@ void main(){
   painted=mix(painted,vec3(1.55,1.49,1.30),smoothstep(.64,.73,cover));
   cloud=mix(cloud,painted,detail);
   tex.a=cover;
-  color=cloud*terrainIrradiance(n,n,uSun);
+  vec4 source=lunarRay(n*1.0018);
+  color=cloud*surfaceLight(n,n,uSun,source);
+  // The soft side of a cloud can be lit just below the local horizontal.
+  color+=cloud*moonTint*(.0035*source.w*(1.-light)*(1.-smoothstep(.0,.25,dot(n,source.xyz))));
   alpha=(.36*tex.a+.51*smoothstep(.15,.74,tex.a))*uOpacity;
  }else if(uOrbitalBlend>=1.0){
   color=shadeOrbitalSurface(n,point,vWorld,uSun);
@@ -719,13 +789,15 @@ function createWeather(){
  const styles=new THREE.InstancedBufferAttribute(new Float32Array(90*4),4);
  geometry.setAttribute('profile',styles);
  const material=new THREE.ShaderMaterial({
-   uniforms:{uBanks:{value:atlas},uLight:{value:1},uFade:{value:1}},
+   uniforms:{...nightUniforms,uBanks:{value:atlas},uLight:{value:1},uFade:{value:1}},
    side:THREE.DoubleSide,forceSinglePass:true,transparent:true,depthWrite:false,toneMapped:false,
    vertexShader:`
      #include <common>
      #include <logdepthbuf_pars_vertex>
      attribute vec4 profile;
      uniform float uFade;
+     ${nightShader}
+     varying vec3 vNight;
      varying vec2 vUv;
      varying vec3 vWeather;
      void main(){
@@ -734,6 +806,7 @@ function createWeather(){
        float d=max(.001,length(offset));
        vec3 toward=offset/d,up=normalize(mat3(modelMatrix)*instanceMatrix[3].xyz);
        float slope=dot(toward,up),crown=smoothstep(.42,.86,abs(slope));
+       vec4 moon=lunarRay(up*max(1.,length(instanceMatrix[3].xyz)/6371000.));
        float alpha=smoothstep(.7,4.,d)*(1.-smoothstep(47.,85.,d))*uFade;
        bool top=position.z>.5;
        alpha*=top?crown:1.-crown;
@@ -747,6 +820,8 @@ function createWeather(){
        vec3 axis=east*cos(profile.z)+cross(east,up)*sin(profile.z);
        vec3 horizontal=top?axis:right;
        vec3 vertical=top?cross(axis,up):cross(toward,right);
+       vec3 bankNormal=normalize(up+horizontal*(position.x-.5)+vertical*(position.y-.5));
+       vNight=vec3(.02,.035,.09)*(1.+starFill(up))+.045*moonDiffuse(moon,bankNormal)+moonTint*.003*moon.w;
        vec3 point=center+horizontal*((position.x-.5)*instanceMatrix[0].x*.001)
            +vertical*((position.y-(top?.5:.59))*(top?instanceMatrix[2].z:instanceMatrix[1].y)*.001);
        gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
@@ -757,6 +832,7 @@ function createWeather(){
      #include <logdepthbuf_pars_fragment>
      uniform sampler2D uBanks;
      uniform float uLight;
+     varying vec3 vNight;
      varying vec2 vUv;
      varying vec3 vWeather;
      void main(){
@@ -766,7 +842,7 @@ function createWeather(){
        if(a<.006)discard;
        vec3 cloud=paint.rgb*mix(vec3(.69,.85,1.),vec3(1.12,1.08,1.06),smoothstep(-.65,.4,vWeather.z));
        cloud=mix(cloud,vec3(.62,.83,.93),vWeather.y*.65);
-       cloud*=mix(vec3(.02,.035,.09),vec3(1.),uLight);
+       cloud*=mix(vNight,vec3(1.),uLight);
        gl_FragColor=vec4(cloud,a*(1.-.52*vWeather.y));
        #include <tonemapping_fragment>
        #include <colorspace_fragment>

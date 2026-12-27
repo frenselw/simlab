@@ -48,5 +48,46 @@
     return {sun,moon,moonLight,sunRadius:695700/Math.hypot(...toSun),moonRadius:MOON_RADIUS_KM/Math.hypot(...toMoon),phase:(1-dot(moon,moonLight))/2};
   }
 
-  return Object.freeze({DEFAULT_START,departure,validate,at,observe});
+  const clamp=x=>Math.max(-1,Math.min(1,x));
+  function phaseFlux(degrees){
+    const a=Math.min(180,Math.abs(degrees)),t=Math.max(0,(a-150)/30);
+    // V-band phase law (Krisciunas & Schaefer 1991, eq. 9), tapered at new Moon.
+    return 10**(-.4*(.026*a+4e-9*a**4))*(1-t*t*(3-2*t));
+  }
+
+  // Fraction of the Sun visible from one point on the Moon. All angles in radians.
+  function visibleSun(d,s,e){
+    if(d>=e+s)return 1;
+    if(d<=Math.abs(e-s))return Math.max(0,1-(e/s)**2);
+    const x=(d*d+s*s-e*e)/(2*d);
+    const lens=s*s*Math.acos(clamp(x/s))+e*e*Math.acos(clamp((d-x)/e))-d*Math.sqrt(Math.max(0,s*s-x*x));
+    return Math.max(0,Math.min(1,1-lens/(Math.PI*s*s)));
+  }
+
+  // Integrate the penumbra over the projected lunar disc, not only its centre.
+  function eclipseLight(angle,sunRadius,earthRadius,moonRadius,rings=4){
+    if(angle>=earthRadius+sunRadius+moonRadius)return 1;
+    if(angle+moonRadius<=earthRadius-sunRadius)return 0;
+    let sum=0;
+    for(let i=0;i<rings;i++){
+      const r=moonRadius*Math.sqrt((i+.5)/rings);
+      for(let j=0;j<2*rings;j++){
+        const phi=(j+.5*(i%2))*Math.PI/rings;
+        sum+=visibleSun(Math.hypot(angle+r*Math.cos(phi),r*Math.sin(phi)),sunRadius,earthRadius);
+      }
+    }
+    return sum/(2*rings*rings);
+  }
+
+  function moonlight(frame){
+    if(!frame)return {phase:0,visibility:1,flux:0};
+    const d=Math.hypot(...frame.moon),toSun=delta(frame.sun,frame.moon),s=Math.hypot(...toSun);
+    if(!(d>6371&&s>695700))return {phase:0,visibility:1,flux:0};
+    const angle=Math.acos(clamp(-dot(frame.moon,toSun)/(d*s)));
+    const visibility=eclipseLight(angle,Math.asin(695700/s),Math.asin(6371/d),MOON_RADIUS_KM/d);
+    const phase=phaseFlux(angle/DEG);
+    return {phase,visibility,flux:phase*visibility};
+  }
+
+  return Object.freeze({moonlight,phaseFlux,eclipseLight,visibleSun,DEFAULT_START,departure,validate,at,observe});
 });

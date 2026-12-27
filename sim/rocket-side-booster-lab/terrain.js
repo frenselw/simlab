@@ -1,3 +1,4 @@
+import {nightShader,nightUniforms} from './night-light.js';
 import * as THREE from './vendor/three-0.185.1/three.module.min.js';
 
 const R=6371000,radial=new THREE.Vector3(),east=new THREE.Vector3(),north=new THREE.Vector3(),sample=new THREE.Vector3();
@@ -182,7 +183,7 @@ float siteShadow(vec2 p,vec3 localSun){
  return 1.0-.29*shadow*smoothstep(.02,.22,localSun.y);
 }
 `;
-export const surfaceUniforms={uWorldSurface:worldSurfaceTexture,uDetailEnabled:{value:0},uDetailAtlas:{value:null},uDetailLookup:{value:null},uRegionalSurface:regionalSurfaceTexture,uRegionalSurfaceReady:{value:0},uSurfaceMap:{value:surfaceTexture},uSurfaceTime:{value:0},uSurfaceDetail:{value:1},uSurfaceRotation:{value:new THREE.Matrix3()},uSurfaceStrength:{value:1},uOrbitalMap:{value:null},uOrbitalBlend:{value:0},uAerialDensity:{value:0}};
+export const surfaceUniforms={...nightUniforms,uWorldSurface:worldSurfaceTexture,uDetailEnabled:{value:0},uDetailAtlas:{value:null},uDetailLookup:{value:null},uRegionalSurface:regionalSurfaceTexture,uRegionalSurfaceReady:{value:0},uSurfaceMap:{value:surfaceTexture},uSurfaceTime:{value:0},uSurfaceDetail:{value:1},uSurfaceRotation:{value:new THREE.Matrix3()},uSurfaceStrength:{value:1},uOrbitalMap:{value:null},uOrbitalBlend:{value:0},uAerialDensity:{value:0}};
 surfaceUniforms.uGroveShade={value:null};
 surfaceUniforms.uLowMist={value:0};
 surfaceUniforms.uWaveLayers={value:waveLayers};
@@ -198,7 +199,7 @@ vec3 geographicDirection(vec3 p){
 }
 vec2 geographicUv(vec3 geo){return vec2(atan(geo.z,geo.x)/6.283185307+.5,asin(clamp(geo.y,-1.0,1.0))/3.141592654+.5);}
 `;
-export const groundLight=`
+export const groundLight=nightShader+`
 uniform float uLowMist;
 uniform vec4 uWaveLayers[5];
 uniform vec2 uShoreWeights;
@@ -209,6 +210,10 @@ uniform sampler2D uGroveShade;
 uniform float uSlopeDetail,uSurfaceTime,uSurfaceDetail,uSurfaceStrength,uAerialDensity;
 uniform sampler2D uSurfaceMap,uRegionalSurface,uWorldSurface,uDetailAtlas,uDetailLookup;
 uniform float uDetailEnabled,uRegionalSurfaceReady;uniform mat3 uSurfaceRotation;
+vec3 surfaceLight(vec3 normal,vec3 radial,vec3 sun,vec4 moon);
+vec3 terrainIrradiance(vec3 normal,vec3 radial,vec3 sun){
+ return surfaceLight(normal,radial,sun,lunarRay(radial));
+}
 float groundSunVisibility=1.0,siteShadowWeight=1.0;
 ${launchSiteShader}
 ${geographicGLSL}
@@ -231,11 +236,13 @@ vec4 detailedNormal(vec2 uv){
  float opacity=mix(mix(corner,y,blend.x),mix(x,entry.g,blend.x),blend.y);
  return vec4(normalize((texture2D(uDetailAtlas,atlas).rgb*255.0-128.0)/127.0),opacity);
 }
-vec3 terrainIrradiance(vec3 normal,vec3 radial,vec3 sun){
+vec3 surfaceLight(vec3 normal,vec3 radial,vec3 sun,vec4 moon){
  normal=normalize(mix(radial,normal,uSlopeDetail));
  float elevation=dot(radial,sun),day=smoothstep(-.12,.18,elevation);
  float sky=clamp(dot(normal,radial),0.0,1.0);
- vec3 nightAmbient=vec3(.0015,.0025,.005)+vec3(.010,.017,.028)*uAerialDensity;
+ vec3 nightAmbient=mix(vec3(.004,.008,.016),vec3(.0115,.0195,.033),uAerialDensity);
+ nightAmbient*=1.+starFill(normal);
+ nightAmbient+=moonDiffuse(moon,normal)*.019;
  vec3 ambient=mix(nightAmbient,vec3(.20,.27,.35),day)*mix(.56,1.0,sky*sky);
  float lowSun=1.0-smoothstep(-.04,.35,elevation);
  vec3 sunColor=vec3(1.0,.96-.16*lowSun,.86-.27*lowSun);
@@ -360,7 +367,8 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
   base=siteRoadColor(base,sitePoint,max(.035,.55*footprint));
   base*=mix(1.0,siteShadow(sitePoint,transpose(uSurfaceRotation)*sun),siteShadowWeight*(1.0-smoothstep(5.0,10.0,footprint)));
  }
- vec3 color=base*terrainIrradiance(normal,radial,sun);
+ vec4 moon=lunarRay(radial);
+ vec3 color=base*surfaceLight(normal,radial,sun,moon);
  #ifdef LAUNCH_LIGHTING
    vec3 launchLight=base*localIllumination(world,normal,1.0);
  #else
@@ -368,7 +376,7 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
  #endif
  vec3 toEye=cameraPosition-world;
  if(uSurfaceStrength>0.0&&water>.5){
-  vec3 eye=normalize(toEye);
+  vec3 eye=isOrthographic?vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z):normalize(toEye);
   float elevation=dot(radial,sun),day=smoothstep(-.12,.18,elevation);
   float nearWater=1.-smoothstep(48.,420.,footprint);
   float coast=0.;
@@ -390,7 +398,7 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
   vec3 lagoon=mix(vec3(.008,.36,.37),vec3(.086,.59,.51),pool);
   vec3 pigment=mix(deep,lagoon,coast);
   vec3 tint=mix(base,pigment,nearWater);
-  vec3 waterColor=tint*terrainIrradiance(radial,radial,sun);
+  vec3 waterColor=tint*surfaceLight(radial,radial,sun,moon);
   float facing=clamp(dot(radial,eye),0.,1.);
   float fresnel=pow(1.-facing,4.);
   vec3 sky=mix(vec3(.49,.79,.91),vec3(.033,.28,.63),smoothstep(.03,.66,facing));
@@ -453,6 +461,13 @@ vec3 shadeSurface(vec3 base,vec3 normal,vec3 radial,vec3 point,vec3 world,vec3 s
   float path=pow(alignment,38.);
   float glint=(.043*path+sparkle*(.012+.82*path))*smoothstep(-.03,.09,elevation)*groundSunVisibility;
   waterColor+=vec3(1.,.94,.75)*glint;
+  if(moon.w>0. && day<1. && facing>0.){
+    vec3 bisector=eye+moon.xyz;
+    float spec=clamp(dot(radial,bisector)*inversesqrt(max(1e-6,dot(bisector,bisector))),0.,1.);
+    float footprintLight=mix(.010,.012,nearWater)+.083*min(1.,sparkle);
+    float gate=smoothstep(.0,.1,dot(radial,moon.xyz))*smoothstep(.0,.08,facing);
+    waterColor+=vec3(.50,.78,1.)*moon.w*(1.-day)*gate*footprintLight*pow(spec,mix(95.,48.,nearWater));
+  }
   waterColor=mix(waterColor,vec3(.58,.94,.92),breakers*day*.53);
   // Paint the wake in the water itself so the capsule occludes its far
   // edge. The bow washes out first, leaving a broken collar of foam.

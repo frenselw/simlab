@@ -1,13 +1,15 @@
 import * as T from './vendor/three-0.185.1/three.module.min.js';
 
+import {eclipse} from './night-light.js';
 export const moonLighting=`
+  uniform float uEclipse;
   const float moonGray=.22;
   vec3 shadeMoon(float reflectance,float sunlight){
     float plane=.34*smoothstep(.0,.08,sunlight)+.40*smoothstep(.20,.27,sunlight)+.39*smoothstep(.54,.64,sunlight);
     vec3 tint=mix(vec3(.59,.64,.91),vec3(1.08,1.00,.88),smoothstep(.015,.29,sunlight));
     // A cool night-side fill keeps the silhouette readable against space.
     vec3 fill=mix(vec3(.083,.105,.165),vec3(.008,.010,.019),smoothstep(-.08,.16,sunlight));
-    return max(.065,reflectance)*(fill+tint*mix(1.15*pow(max(0.,sunlight),.72),plane,.58));
+    return max(.065,reflectance)*(fill+uEclipse*tint*mix(1.15*pow(max(0.,sunlight),.72),plane,.58));
   }
 `;
 
@@ -373,7 +375,7 @@ export function createLunarGround(globe){
   ground.material.userData.noRimLight=true;
   ground.material.customProgramCacheKey=()=>'lunar-regolith-v4';
   ground.material.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,{albedo,uRegolith,detailBlend,uFixedSun,uFoot:foot,uLocalBlend:localBlend});
+    Object.assign(shader.uniforms,{uEclipse:eclipse,albedo,uRegolith,detailBlend,uFixedSun,uFoot:foot,uLocalBlend:localBlend});
     const vary='varying vec2 vChart,vMetres;varying vec3 vUp;\n';
     shader.vertexShader=vary+'attribute vec2 chart;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
@@ -481,7 +483,7 @@ export function createLunarGlobe(){
   const terrainCut={value:new T.Vector4(0,0,0,2)};
   const uFixedSun={value:new T.Vector3()},inverse=new T.Quaternion();
   const material=new T.ShaderMaterial({
-    uniforms:{light,albedo,detailBlend,terrainCut,reliefBlend,uFixedSun,uRegolith:{value:regolithMap()}},
+    uniforms:{uEclipse:eclipse,light,albedo,detailBlend,terrainCut,reliefBlend,uFixedSun,uRegolith:{value:regolithMap()}},
     vertexShader:`
       uniform float reliefBlend;
       attribute vec4 terrain;

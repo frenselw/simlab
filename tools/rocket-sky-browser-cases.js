@@ -13,14 +13,19 @@ async function run({base,label,P,T,H,cdp,call,viewport,open,wait,shot,click,poin
     assert.equal(await call('return d.getElementById("cameraFollowLabel").textContent;'),'近景');
     assert(await call('return d.querySelector("[data-camera-view=factory]").hidden;'));
     await click('#cameraFollow');
+    // Choosing follow closes the flight deck menu. Reopen before measuring hit targets.
+    if(!await call('return d.getElementById("viewChoices").classList.contains("open");'))await click('#viewButton');
     const geometry=await call(`const buttons=[...d.querySelectorAll('[data-camera-view]:enabled:not([hidden])')].map(b=>b.getBoundingClientRect().toJSON());
-      return {buttons,stage:d.getElementById('stage').getBoundingClientRect().toJSON()};`);
+      const stage=d.getElementById('viewChoices').getBoundingClientRect().toJSON();
+      return {buttons,stage,viewport:{width:innerWidth,height:innerHeight}};`);
     assert.equal(geometry.buttons.length,3);
-    for(const b of geometry.buttons)assert(b.width>=44&&b.height>=44&&b.left>=geometry.stage.left&&b.right<=geometry.stage.right);
+    assert(geometry.stage.left>=0&&geometry.stage.right<=geometry.viewport.width&&geometry.stage.bottom<=geometry.viewport.height);
+    for(const b of geometry.buttons)assert(b.width>=44&&b.height>=44&&b.left>=geometry.stage.left&&b.right<=geometry.stage.right,JSON.stringify(geometry));
     assert.equal(await call('return d.getElementById("cameraFollowLabel").textContent;'),'近景');
     await click('#cameraFollow');
-    const menu=await call('return d.getElementById("cameraLockMenu").getBoundingClientRect().toJSON();');
-    assert(menu.width>0&&menu.top>=geometry.stage.top&&menu.bottom<=geometry.stage.bottom&&menu.left>=geometry.stage.left&&menu.right<=geometry.stage.right);
+    const {menu,panel}=await call(`return {menu:d.getElementById('cameraLockMenu').getBoundingClientRect().toJSON(),
+      panel:d.getElementById('viewChoices').getBoundingClientRect().toJSON()};`);
+    assert(menu.width>0&&menu.top>=panel.top&&menu.bottom<=panel.bottom&&menu.left>=panel.left&&menu.right<=panel.right&&panel.bottom<=height,JSON.stringify({menu,panel}));
     if(width===390)await shot(label+'-camera-lock-menu-mobile');
     await click('#cameraFollow');
     if(width===390||width===1280){
@@ -37,6 +42,8 @@ async function run({base,label,P,T,H,cdp,call,viewport,open,wait,shot,click,poin
             if(s.cameraLock==='sun')body=camera.position.clone().add(camera.position.clone().set(disc.x,disc.y,disc.z));
             return {craft:[craft.x,craft.y],body:body.clone().project(camera).toArray().slice(0,2)};
           };
+          // Start each zoom check outside the craft/body separation safety stop.
+          s.setZoom(.5);s.draw();
           const before=project();
           c.state.flight.t+=3600;c.emit();
           const distance=s.camera.position.distanceTo(s.rocket.position);
@@ -186,4 +193,92 @@ async function run({base,label,P,T,H,cdp,call,viewport,open,wait,shot,click,poin
   report.flows.push({label,case:'sky-fallback'});
 }
 
-module.exports={run};
+async function night({base,label,T,cdp,call,viewport,open,wait,shot,report}){
+  await viewport(390,844);
+  await open(base,T.reachOrbit());
+  await wait(()=>call('return !!app.getScene().data.skyData;'),'night ephemeris');
+  const capture=await call(`const s=app.getScene(),c=app.controller,f=c.state.flight;
+    f.t=0;f.state=[6721000,0,0,0,7400,0];c.emit();app.view('follow');
+    s.data.skyStart=Date.parse('2026-02-02T08:00:00Z');
+    s.animateEffects=()=>false;s.followManual=true;s.pitch=1.18;s.yaw=.3;s.draw();
+    const u=s.sky.material.uniforms,m=u.uMoonSource.value,g=s.renderer.getContext();
+    const w=g.drawingBufferWidth,h=g.drawingBufferHeight;
+    window.nightRead=()=>{
+      s.renderer.render(s.scene,s.camera);
+      const pixels=new Uint8Array(w*h*4);
+      g.readPixels(0,0,w,h,g.RGBA,g.UNSIGNED_BYTE,pixels);
+      let sum=0,n=0;
+      for(let y=Math.floor(h*.14);y<h*.85;y++)for(let x=0;x<w;x++){
+        if(x>w*.17&&x<w*.83)continue;
+        const i=(y*w+x)*4;
+        sum+=.2126*pixels[i]+.7152*pixels[i+1]+.0722*pixels[i+2];n++;
+      }
+      return sum/n;
+    };
+    const snapshot=JSON.stringify(app.getState()),flux=m.w,matrix=u.uStarFrame.value.toArray();
+    m.w=0;u.uStarlight.value=0;const ambient=nightRead();
+    u.uStarlight.value=1;const stars=nightRead();
+    m.w=flux;const moon=nightRead();
+    return {ambient,stars,moon,flux,source:m.toArray(),matrix,snapshot,starCount:s.diagnostics().starCount,
+      atlasWidth:u.uMap.value.image.width};`);
+  const {matrix,snapshot,...values}=capture;
+  assert.equal(capture.starCount,1050);
+  const change=Math.abs(capture.stars-capture.ambient);
+  assert(capture.atlasWidth>1&&capture.flux>.8&&change>.001&&change<=2,JSON.stringify(values));
+  assert(capture.moon-capture.stars>=3&&capture.moon-capture.stars<=20,JSON.stringify(values));
+  await shot(label+'-night-bay');
+  const turn=await call(`const s=app.getScene(),u=s.sky.material.uniforms;
+    s.yaw+=1.7;s.pitch=.13;s.draw();
+    const turned={source:u.uMoonSource.value.toArray(),matrix:u.uStarFrame.value.toArray(),snapshot:JSON.stringify(app.getState())};
+    s.data.skyStart=Date.parse('2026-03-03T11:33:00Z');s.draw();
+    turned.eclipse=[u.uEclipse.value,u.uMoonSource.value.w];
+    s.data.skyStart=Date.parse('2026-08-28T04:13:00Z');s.draw();
+    turned.partial=u.uEclipse.value;
+    s.data.skyStart=Date.parse('2026-02-02T08:00:00Z');
+    s.draw();return turned;`);
+  assert.deepEqual(turn.source,capture.source);
+  assert.deepEqual(turn.matrix,matrix);assert.equal(turn.snapshot,snapshot);
+  assert.deepEqual(turn.eclipse,[0,0]);assert(turn.partial>0&&turn.partial<1);
+  const transition=await call(`const s=app.getScene(),f=app.controller.state.flight;
+    const steps=[11490,11510,12990,13010,24990,25010,30990,31010,79900,80100],clouds=[];
+    const weights=steps.map(h=>{f.state[0]=6371000+h;s.draw();clouds.push(s.clouds.material.uniforms.uOpacity.value);return s.stars.material.opacity;});
+    return {weights,clouds,linked:s.starOcclusion.uWeather===s.sky.material.uniforms.uWeather,
+      shaders:s.renderer.info.programs.every(p=>p.diagnostics?.runnable!==false)};`);
+  assert(transition.linked&&transition.shaders);
+  assert(transition.weights.at(-1)-transition.weights[0]>.25);
+  assert(transition.clouds[2]>.1&&transition.clouds[2]<.9&&Math.abs(transition.clouds[3]-transition.clouds[2])<.02,JSON.stringify(transition));
+  for(let i=0;i<transition.weights.length;i+=2)assert(Math.abs(transition.weights[i]-transition.weights[i+1])<.005);
+  const orbit=await call(`const s=app.getScene(),f=app.controller.state.flight;
+    f.state=[22371000,0,0,0,7400,0];app.controller.emit();app.view('orbit',true);s.draw();
+    const rect=s.host.getBoundingClientRect(),pill=d.getElementById('stageViews').getBoundingClientRect();
+    const center=s.rocket.localToWorld(s.rocket.userData.partBounds.getCenter(s.camera.position.clone())).project(s.camera);
+    const y=rect.top+(1-center.y)*rect.height/2;
+    let mat;s.rocket.traverse(o=>{if(!mat&&o.material?.isMeshPhongMaterial)mat=o.material;});
+    const shader={uniforms:{},vertexShader:'#include <project_vertex>',fragmentShader:'#include <opaque_fragment>'};
+    mat.onBeforeCompile(shader,s.renderer);
+    const point=shader.uniforms.uLightReceiver,near=point.value.length();s.zoom=16;s.draw();
+    const far=point.value.length();s.zoom=1;s.draw();
+    return {near,far,y,pill:pill.bottom,shown:pill.height>0};`);
+  assert(orbit.shown&&orbit.y>orbit.pill+8&&Math.abs(orbit.near-22371000/6371000)<1e-6&&orbit.near===orbit.far,JSON.stringify(orbit));
+  await shot(label+'-night-stage-orbit');
+  report.flows.push({case:'night',label,...values,...transition,orbit,partial:turn.partial});
+  for(const mode of ['404','decode','stall']){
+    const mock=await cdp.send('Page.addScriptToEvaluateOnNewDocument',{source:`const fetchArt=window.fetch;
+      window.fetch=(url,opts)=>String(url).endsWith('/starfield.webp')?('${mode}'==='stall'?new Promise(()=>{}):Promise.resolve(new Response('no stars',{status:${mode==='404'?404:200}}))):fetchArt(url,opts);`});
+    try{
+      await open(base,T.launched());
+      assert(await call(`const s=app.getScene();app.view('orbit',true);s.draw();
+        if(!s.flightReady||!s.sky.material.uniforms.uMap.value.isDataTexture||!s.stars.visible||s.lost)return false;
+        const g=s.renderer.getContext(),w=g.drawingBufferWidth,h=g.drawingBufferHeight;
+        function frame(visible){
+          s.stars.visible=visible;s.renderer.render(s.scene,s.camera);
+          const p=new Uint8Array(w*h*4);g.readPixels(0,0,w,h,g.RGBA,g.UNSIGNED_BYTE,p);return p;
+        }
+        const off=frame(false),on=frame(true);
+        return on.some((v,i)=>v>off[i]+5);`),mode);
+    }finally{await cdp.send('Page.removeScriptToEvaluateOnNewDocument',{identifier:mock.identifier});}
+  }
+  report.flows.push({case:'night-fallback',label});
+}
+
+module.exports={run,night};
