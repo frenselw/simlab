@@ -36,12 +36,26 @@ function paint(c,w,h,ref,frame,history,p,view,top,blend){
   const earth=plane(...frame.earth),ship=plane(...frame.ship),moon=plane(...frame.moon);
   const lo=[Math.min(0,earth[0],ship[0]),Math.min(0,earth[1],ship[1])],hi=[Math.max(0,earth[0],ship[0]),Math.max(0,earth[1],ship[1])];
   const data=p.curve?.data;
+  for(const q of history){
+    const v=plane(q.x,q.y,q.z);
+    for(let j=0;j<2;j++){lo[j]=Math.min(lo[j],v[j]);hi[j]=Math.max(hi[j],v[j]);}
+  }
   if(data)for(let i=p.index;i<data.length;i+=7){
     const v=plane(data[i+1],data[i+2],data[i+3]);
     for(let j=0;j<2;j++){lo[j]=Math.min(lo[j],v[j]);hi[j]=Math.max(hi[j],v[j]);}
   }
   const auto=Math.max(10,Math.min((w-2*margin)/(hi[0]-lo[0]),(bottom-top-2*margin)/(hi[1]-lo[1])));
   const fit={a:(lo[0]+hi[0])/2,b:(lo[1]+hi[1])/2+(bottom+top-h)/(2*auto),k:auto};
+  // A new forecast may span months. Ease to the wider frame without moving
+  // a player's manually positioned view or restarting a paused redraw loop.
+  view.settling=false;
+  if(!view.camera&&view.projection&&!view.reduced){
+    const old=view.projection;
+    if(Math.max(Math.abs(old.a-fit.a)*auto,Math.abs(old.b-fit.b)*auto,Math.abs(old.k-auto))>.5){
+      for(const key of ['a','b','k'])fit[key]+=.65*(old[key]-fit[key]);
+      view.settling=true;
+    }
+  }
   const camera=view.camera||fit;
   const scale=fit.k+(camera.k-fit.k)*blend;
   const x=w/2-(fit.a+(camera.a-fit.a)*blend)*scale;
@@ -135,7 +149,7 @@ function paint(c,w,h,ref,frame,history,p,view,top,blend){
 export function installSolar(d,api){
   const {controller}=api,canvas=d.solarCanvas,label=d.cameraSurface.getAttribute('aria-label');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  const original=()=>({zoom:1});
+  const original=()=>({zoom:1,reduced:reduced.matches});
   let view=original(),active=false,dirty=false,queue,reference,reset,blocked=false;
   let scale=1,last=-Infinity,time,version,draws=0,cost=[],motion=0,lit,guided,maneuver,fuel;
   function allowed(f){
@@ -215,7 +229,7 @@ export function installSolar(d,api){
     d.resetView.hidden=!view.camera;d.resetView.dataset.returning=String(!!reset);
     // Keep the fractional frame remainder on displays that do not divide
     // evenly into 30 Hz. Never catch up a backlog after a pause.
-    draws++;dirty=false;last=Math.max(last+1000/30,now+1000/60);time=f.t;version=p.revision;
+    draws++;dirty=view.settling;last=Math.max(last+1000/30,now+1000/60);time=f.t;version=p.revision;
     cost.push(performance.now()-start);if(cost.length>1800)cost.shift();
   }
   new ResizeObserver(()=>{dirty=true}).observe(d.stage);
