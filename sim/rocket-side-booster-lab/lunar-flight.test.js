@@ -365,7 +365,12 @@ const orbitalSurface=direct.moon.surface;
 assert(Math.abs(C.norm(orbitalSurface.velocity)-Math.hypot(orbitalSurface.vertical,orbitalSurface.horizontal))<1e-8);
 const referenceOrbit=launchLander(21600).controller.state.flight;
 assert.equal(direct.t,referenceOrbit.t);
-assert.deepEqual(direct.eci,referenceOrbit.eci);
+// The shortcut is a saved state. Re-integrating the transfer on another
+// platform can vary by micrometres as floating point roundoff accumulates.
+assert.equal(direct.eci.length,6);
+const handoffDelta=direct.eci.map((value,i)=>value-referenceOrbit.eci[i]);
+assert(C.norm(handoffDelta.slice(0,3))<1e-4,'Shortcut position must agree within 0.1 mm');
+assert(C.norm(handoffDelta.slice(3))<1e-7,'Shortcut velocity must agree within 0.1 µm/s');
 assert.deepEqual(direct.controls,referenceOrbit.controls);
 assert.equal(direct.lunar.handoff,'ready');
 assert.equal(direct.lunar.events.length,0);

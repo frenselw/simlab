@@ -94,14 +94,21 @@ async function main() {
           await evaluate('document.getElementById("launchButton").click()');
           await H.waitForCondition(() => evaluate(api + '.getState().phase === "pad" && ' + api + '.diagnostics().scene.renderCount > 0'), 'Assembled rocket on launchpad');
           await evaluate('document.getElementById("igniteButton").click()');
-          await H.waitForCondition(() => evaluate('!document.getElementById("flightEvents").hidden && document.getElementById("latestEvent").textContent.includes("火箭離地")'), 'Rocket liftoff event');
+          // The 1.5 s ignition hold advances at most 50 ms per rendered frame.
+          // Allow software WebGL to draw those frames, then use the live flight deck.
+          await H.waitForCondition(() => evaluate('!document.getElementById("flightEvents").hidden && document.getElementById("latestEvent").textContent.includes("火箭離地")'), 'Rocket liftoff event', 90000);
           await evaluate('__rocketApp.controller.pause()');
+          // Drain the last in-flight WebGL frames before measuring touch targets.
+          await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))');
+          await H.clickControl(cdp, '#dataButton', 'window', touch);
+          assert(await evaluate('document.getElementById("instruments").open && document.getElementById("latestEvent").getClientRects().length > 0'));
           assert.equal(await evaluate('document.getElementById("previousEvent").hidden'), touch);
           if (touch) {
             await H.clickControl(cdp, '#flightEventsToggle', 'window', touch);
             assert(await evaluate('!document.getElementById("previousEvent").hidden'));
           }
           assert(await evaluate('document.getElementById("previousEvent").textContent.includes("點火")'));
+          await H.clickControl(cdp, '#sheetClose', 'window', touch);
           assert(await evaluate('document.getElementById("renderFault").hidden'), 'Rocket renderer error');
         } else {
           await evaluate('if (typeof ' + api + '.setPlayback === "function") ' + api + '.setPlayback({paused:true})');

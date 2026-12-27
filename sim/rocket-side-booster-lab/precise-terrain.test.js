@@ -72,6 +72,8 @@ test('terrain worker aborts GeoTIFF metadata ranges and reads the next patch',as
   }};
   const range=(data,start,total)=>new Response(data,{status:206,headers:{'Content-Range':`bytes ${start}-${start+data.byteLength-1}/${total}`}});
   const metadata=[];
+  let bothPending;
+  const ready=new Promise(resolve=>{bothPending=resolve;});
   const fetchData=async(url,{headers,signal})=>{
     const pathname=new URL(url).pathname;
     if(pathname.endsWith('.bin'))return new Response(inventory);
@@ -84,6 +86,7 @@ test('terrain worker aborts GeoTIFF metadata ranges and reads the next patch',as
     return new Promise((resolve,reject)=>{
       metadata.push({signal,reject});
       signal?.addEventListener('abort',()=>reject(signal.reason),{once:true});
+      if(metadata.length===2)bothPending();
     });
   };
   t.mock.method(globalThis,'fetch',fetchData);
@@ -94,12 +97,18 @@ test('terrain worker aborts GeoTIFF metadata ranges and reads the next patch',as
   });
   const endpoint='https://example.test/rocket-terrain/';
   const pending=self.onmessage({data:{endpoint,id:1,west:.25,south:.25,size:.03125}});
+  let timer;
   try{
-    for(let i=0;metadata.length<2&&i<20;i++)await new Promise(setImmediate);
+    // Wait for the two range requests themselves, not a CPU-dependent
+    // number of event loop turns before the GeoTIFF timers have fired.
+    const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Missing GeoTIFF metadata requests')),5000);});
+    await Promise.race([ready,deadline]);
     assert.equal(metadata.length,2);
     await self.onmessage({data:{cancel:1}});
     assert(metadata.every(({signal})=>signal?.aborted));
   }finally{
+    clearTimeout(timer);
+    if(metadata.length<2)await self.onmessage({data:{cancel:1}});
     for(const {reject} of metadata)reject(Error('Fixture cleanup'));
     await pending;
   }
