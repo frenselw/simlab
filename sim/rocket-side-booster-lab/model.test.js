@@ -111,3 +111,38 @@ console.log('rocket launch pad: low positive acceleration lifts off consistently
     assert(size(20)<size(100)&&size(100)<size(500));
   }
 }
+
+{
+  const R=require('./recovery');
+  const set=(s,key,value)=>M.change(s,{type:'control',key,value});
+  let local=T.singlePad(),f=local.flight;
+  local.phase='coast';
+  Object.assign(f,{state:O.circular(350000),status:'flying',t:100});
+  const quarter=O.elements(f.state).period/4;
+  let fixed=set(local,'reference','inertial');
+  assert.equal(fixed.flight.attitude,f.attitude);
+  M.advance(local,quarter);
+  M.advance(fixed,quarter);
+  assert.deepEqual(local.flight.state,fixed.flight.state);
+  assert(Math.abs(R.angleDelta(local.flight.attitude,Math.PI/2))<.006);
+  assert.equal(fixed.flight.attitude,0);
+  assert(Math.abs(R.localAngle(fixed.flight)-270)<.01);
+  fixed=set(fixed,'angle',359);
+  const target=fixed.flight.controls.fixedAngle;
+  assert.equal(fixed.flight.controls.mode,'inertial');
+  M.advance(fixed,.2);
+  assert(fixed.flight.angularVelocity>0);
+  const switched=set(fixed,'reference','local');
+  assert.equal(switched.flight.attitude,fixed.flight.attitude);
+  assert.equal(switched.flight.angularVelocity,fixed.flight.angularVelocity);
+  assert(Math.abs(R.angleDelta(M.targetAttitude(switched.flight),fixed.flight.attitude))<1e-9);
+  M.advance(fixed,quarter);
+  assert(Math.abs(R.angleDelta(fixed.flight.attitude,target))<.002);
+  let stages=T.launched();
+  M.advance(stages,12);
+  stages=M.change(set(stages,'reference','inertial'),{type:'separate'});
+  stages=M.change(stages,{type:'select-body',value:'lower'});
+  stages=set(stages,'reference','local');
+  assert.equal(stages.flight.controls.mode,'inertial');
+  assert.equal(stages.flight.lowerStage.controls.mode,'tilt');
+}

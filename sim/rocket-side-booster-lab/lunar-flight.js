@@ -458,6 +458,7 @@
       return unit(add(C.spin(l.pole,q.slice(0,3)),q.slice(3),-1));
     }
     if(l.guided&&f.capsule.detached&&l.next<l.sequence.length)return burnAxis(q,'prograde');
+    if(mode==='inertial')return f.controls.fixedAxis;
     if(mode==='tilt')return localAxis(q.slice(0,3),l.pole,f.controls.angle,l.bearing);
     if(DIRECTIONS.includes(mode))return burnAxis(q,mode);
     return f.axis;
@@ -471,6 +472,7 @@
     forward=add(forward,up,-dot(up,forward));
     if(norm(forward)<1e-6)forward=cross(up,Math.abs(up[0])<.8?[1,0,0]:[0,1,0]);
     f.lunar.heading=unit(forward);
+    f.lunar.manualUp=up;
     f.lunar.manualPitch=(Math.atan2(dot(f.axis,f.lunar.heading),dot(f.axis,up))/DEG+360)%360;
   }
   function manualBrake(f){
@@ -484,11 +486,26 @@
   }
   function lunarManualAxis(f,table,q){
     const relative=moonRelative(table,f,f.t,q),mode=f.controls.mode;
+    if(mode==='inertial')return f.controls.fixedAxis;
     if(mode==='tilt'){
       const up=unit(relative.slice(0,3)),horizontal=f.lunar.heading;
       return unit(add(scale(up,Math.cos(f.controls.angle*DEG)),horizontal,Math.sin(f.controls.angle*DEG)));
     }
     return DIRECTIONS.includes(mode)?burnAxis(relative,mode):f.axis;
+  }
+  // Project a fixed inertial target into the same local plane used for steering.
+  function localPitch(f,axis=f.axis){
+    const l=f.lunar,moon=l.handoff==='manual';
+    const up=moon?l.manualUp:unit(f.eci.slice(0,3));
+    const forward=moon?l.heading:localAxis(up,l.pole,90,l.bearing);
+    return (Math.atan2(dot(axis,forward),dot(axis,up))/DEG+360)%360;
+  }
+  function setReference(f,inertial){
+    const c=f.controls;
+    c.angle=localPitch(f);
+    c.mode=inertial?'inertial':'tilt';
+    if(inertial)c.fixedAxis=f.axis.slice();
+    else delete c.fixedAxis;
   }
   const moonElevation=point=>C.moonTerrain(...C.moonMap(point));
   function hoverAltitude(origin,site){
@@ -622,7 +639,7 @@
     // Hysteresis keeps small tracking corrections from repeatedly changing the time cap.
     const angleLimit=Math.cos((l.turnCapped ? .25 : 1)*DEG);
     const rateLimit=(l.turnCapped ? .15 : .6)*DEG;
-    const tilt=f.controls.mode==='tilt';
+    const tilt=f.controls.mode==='tilt'||f.controls.mode==='inertial';
     const target=tilt&&(l.handoff==='manual'?lunarManualAxis(f,table,f.eci):manualAxis(f,f.eci));
     l.turnCapped=(tilt&&dot(f.axis,target)<angleLimit)||
       ((!tilt||l.turnCapped)&&norm(f.turnVelocity??[0,0,0])>rateLimit);
@@ -1043,7 +1060,10 @@
       }
       if(l.handoff==='ready'&&(type==='moon-takeover'||type==='moon-auto-land')){
         l.handoff=type==='moon-takeover'?'manual':'auto';
-        if(l.handoff==='manual')updateManualHeading(f,moonMotion(table,f,f.t,f.eci));
+        if(l.handoff==='manual'){
+          updateManualHeading(f,moonMotion(table,f,f.t,f.eci));
+          setReference(f,false);
+        }
         l.guided=false;
         l.capturePhase=null;
         if(l.handoff==='auto'){
@@ -1074,7 +1094,16 @@
       report?.('cutoff',f.t,f);
     }else if(type==='control'&&!guidanceLocked(f)&&!l.maneuver){
       if(action.key==='throttle'&&Number.isFinite(value)&&value>=0&&value<=1)f.controls.throttle=value;
-      else if(action.key==='angle'&&Number.isFinite(value)&&value>=0&&value<360)Object.assign(f.controls,{mode:'tilt',angle:value});
+      else if(action.key==='reference'&&['local','inertial'].includes(value))setReference(f,value==='inertial');
+      else if(action.key==='angle'&&Number.isFinite(value)&&value>=0&&value<360){
+        const fixed=f.controls.mode==='inertial'||action.reference==='inertial';
+        Object.assign(f.controls,{mode:'tilt',angle:value});
+        if(fixed){
+          f.controls.fixedAxis=l.handoff==='manual'?lunarManualAxis(f,table,f.eci):
+            localAxis(f.eci.slice(0,3),l.pole,value,l.bearing);
+          f.controls.mode='inertial';
+        }
+      }
       else if(action.key==='bearing'&&Number.isFinite(value)&&value>=0&&value<360)l.bearing=value;
       else if(action.key==='mode'&&DIRECTIONS.includes(value))f.controls.mode=value;
       else return false;
@@ -1230,5 +1259,5 @@
     return [up,right,depth];
   });}
   const flightUtc=f=>C.utc(epoch(f)+f.t);
-  return Object.freeze({LAUNCH,FAST_WARP,engineSpec,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,boosterSample,trajectory,forecast,localForecast,moonForecast});
+  return Object.freeze({LAUNCH,FAST_WARP,engineSpec,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,localPitch,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,boosterSample,trajectory,forecast,localForecast,moonForecast});
 });

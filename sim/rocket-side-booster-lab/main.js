@@ -386,7 +386,7 @@ function render(){
     const warpText=separation.active?'分離 · 1×':f?.lunar?lunarStatus:
       controller.running?'實際 '+fmt(actualWarp,1)+'×':chuteHold?'開傘待命 · 1×':limit===1?'發射 · 1×':limit===20?'上限 20×':'最高 '+limit+'×';
     if(d.warpStatus.textContent!==warpText)d.warpStatus.textContent=warpText;
-    if(f&&editable){d.timeValue.textContent=fmt(f.t)+' s';const stageLabel=f===s.flight?.lowerStage?'一級':f.capsule?.detached?(f.lunar?.landingMission?'登月艙':'太空艙'):s.flight?.upperStage?remainingStageName(s.flight):f.craft.stages.length===1?'主級':f.active?'上級':'下級';d.playButton.textContent=controller.running?'暫停':'繼續';const flightState=controller.ignitionHold>0&&f.status==='pad'?(controller.running?'點火 · 準備離台':'點火程序已暫停'):phase==='pad'?'待發射 · 點火後開始':phase==='ended'?'試飛已結束':controller.running?'飛行中'+(P.burning(f)?' · 固體燃燒中':!f.controls.lit?' · 主引擎關閉，滑行中':''):'已暫停';d.flightState.textContent=stageLabel+' · '+flightState;d.flightState.title=d.flightState.textContent;d.throttleValue.textContent=fmt(f.controls.throttle*100,0)+'%';d.throttleSlider.value=Math.round(f.controls.throttle*100);d.throttleSlider.style.setProperty('--level',d.throttleSlider.value+'%');if(dialGesture&&(!flightControlAllowed('angle')||dialGesture.target!==controlTarget()))cancelDial();paintDial(dialGesture?.angle??currentAngle(),Boolean(dialGesture));d.boosterStatus.textContent=f.boosters?({ready:'固體就緒；首次點火會同時點燃助推器。',burning:'固體燃燒中，可提早全部分離；分離後繼續燃燒。',spent:'固體已燃盡，可全部分離；附著乾重 '+(f.craft.boosters*P.BOOSTER.dry)+' kg。',jettisoned:'全部側助推器已分離。'})[f.boosters.status]:'';const useMoon=f.lunar?.landingMission&&f.moon.height<20000000;
+    if(f&&editable){syncReference(f);d.timeValue.textContent=fmt(f.t)+' s';const stageLabel=f===s.flight?.lowerStage?'一級':f.capsule?.detached?(f.lunar?.landingMission?'登月艙':'太空艙'):s.flight?.upperStage?remainingStageName(s.flight):f.craft.stages.length===1?'主級':f.active?'上級':'下級';d.playButton.textContent=controller.running?'暫停':'繼續';const flightState=controller.ignitionHold>0&&f.status==='pad'?(controller.running?'點火 · 準備離台':'點火程序已暫停'):phase==='pad'?'待發射 · 點火後開始':phase==='ended'?'試飛已結束':controller.running?'飛行中'+(P.burning(f)?' · 固體燃燒中':!f.controls.lit?' · 主引擎關閉，滑行中':''):'已暫停';d.flightState.textContent=stageLabel+' · '+flightState;d.flightState.title=d.flightState.textContent;d.throttleValue.textContent=fmt(f.controls.throttle*100,0)+'%';d.throttleSlider.value=Math.round(f.controls.throttle*100);d.throttleSlider.style.setProperty('--level',d.throttleSlider.value+'%');if(dialGesture&&(!flightControlAllowed('angle')||dialGesture.target!==controlTarget()))cancelDial();paintDial(dialGesture?.angle??currentAngle(),Boolean(dialGesture));d.boosterStatus.textContent=f.boosters?({ready:'固體就緒；首次點火會同時點燃助推器。',burning:'固體燃燒中，可提早全部分離；分離後繼續燃燒。',spent:'固體已燃盡，可全部分離；附著乾重 '+(f.craft.boosters*P.BOOSTER.dry)+' kg。',jettisoned:'全部側助推器已分離。'})[f.boosters.status]:'';const useMoon=f.lunar?.landingMission&&f.moon.height<20000000;
       const restLabel=f.status==='pad'?'待發射':f.status==='landed'?'已着陸':
         f.status==='impact'?(f.lunar?.outcome==='moon-hard-landing'?'硬着陸':'已撞擊'):'';
       const resting=Boolean(restLabel);
@@ -738,7 +738,18 @@ const deck=installFlightDeck(d,{
   }
 });
 function togglePlay(){clearToast();if(controller.running)controller.pause();else if(!renderLost)controller.play();}
-function controls(key,value){command({type:'control',key,value});}
+function controls(key,value){
+  const action={type:'control',key,value};
+  if(key==='angle'&&selectedFlight()?.controls.mode==='hold')action.reference='inertial';
+  command(action);
+}
+d.attitudeToggle.onclick=()=>{
+  if(!flightControlAllowed('angle'))return;
+  cancelDial();
+  const f=selectedFlight(),fixed=!inertial(f);
+  if(command({type:'control',key:'reference',value:fixed?'inertial':'local'}))
+    toast(fixed?'慣性指向 · 相對星空固定':f.lunar?.handoff==='manual'?'對月 · 保持相對月面角度':'對地 · 保持相對地面角度');
+};
 d.padPreview.addEventListener('click',()=>{
   if(!launchAllowed())return;
   skyStart=Sky.DEFAULT_START;
@@ -774,7 +785,25 @@ d.separateButton.addEventListener('click',()=>{
 d.playButton.addEventListener('click',togglePlay);
 function flightControlAllowed(key){const f=RocketRecovery.selected(controller.state?.flight);return Boolean(!watching&&f&&controller.editable&&EDIT_PHASE()!=='ended'&&!renderLost&&!RocketRecovery.terminal(f)&&
   (!f.lunar||!RocketLunar.guidanceLocked(f)&&!f.lunar.maneuver&&!f.lunar.entry)&&(key!=='angle'||!f.capsule?.detached||f.capsule.chute.phase==='stowed'));}
-function currentAngle(){const f=RocketRecovery.selected(controller.state?.flight);if(f?.lunar?.handoff==='manual'&&f.controls.mode!=='tilt')return f.controls.mode==='radial-out'?0:f.lunar.manualPitch;if(f?.lunar&&(RocketLunar.guidanceLocked(f)||f.controls.mode!=='tilt'))return f.pitch;return f?(f.controls.mode==='tilt'&&(!f.capsule?.detached||f.capsule.chute.phase==='stowed')?f.controls.angle:RocketRecovery.localAngle(f)):0;}
+function inertial(f){return f?.controls.mode==='inertial'||f?.controls.mode==='hold';}
+function syncReference(f){
+  const fixed=inertial(f),moon=f.lunar?.handoff==='manual';
+  const ref=fixed?'inertial':moon?'moon':'earth';
+  const name=moon?'對月':'對地';
+  const title=fixed?'慣性指向，按一下切換至'+name:name+'指向，按一下切換至慣性';
+  if(d.attitudeToggle.title===title)return;
+  d.attitudeToggle.dataset.reference=ref;
+  d.referenceName.textContent=fixed?'慣性':name;
+  d.attitudeToggle.setAttribute('aria-pressed',String(fixed));
+  d.attitudeToggle.title=title;
+  d.attitudeToggle.setAttribute('aria-label',title);
+}
+function currentAngle(){
+  const f=selectedFlight();
+  if(f?.controls.mode==='inertial')return f.lunar?RocketLunar.localPitch(f,f.controls.fixedAxis):
+    RocketRecovery.localAngle(f,f.controls.fixedAngle);
+  if(f?.lunar&&f.controls.mode==='hold'&&!RocketLunar.guidanceLocked(f))return RocketLunar.localPitch(f);
+  if(f?.lunar?.handoff==='manual'&&f.controls.mode!=='tilt')return f.controls.mode==='radial-out'?0:f.lunar.manualPitch;if(f?.lunar&&(RocketLunar.guidanceLocked(f)||f.controls.mode!=='tilt'))return f.pitch;return f?(f.controls.mode==='tilt'&&(!f.capsule?.detached||f.capsule.chute.phase==='stowed')?f.controls.angle:RocketRecovery.localAngle(f)):0;}
 // One CSS pixel per degree. Keep ticks on both sides of the 359° / 0° seam.
 const wrapPitch=angle=>((Math.round(angle)%360)+360)%360;
 for(let angle=-405;angle<=405;angle+=45){
@@ -846,7 +875,7 @@ document.addEventListener('pointerdown',e=>{if(dialGesture&&e.pointerId!==dialGe
 d.pitchDial.addEventListener('keydown',e=>{if(e.key==='Escape'&&dialGesture){e.preventDefault();cancelDial();return;}if(!flightControlAllowed('angle'))return;const delta={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:10,PageDown:-10}[e.key];if(delta===undefined&&!['Home','End'].includes(e.key))return;e.preventDefault();cancelDial();controls('angle',e.key==='Home'?0:e.key==='End'?359:(Math.round(currentAngle())+delta+360)%360);});
 // A 10% drag on the compact range can be shorter than native touch slop.
 let sliderPointer=null;
-const controlTarget=()=>[controller.state.flight?.controlled,selectedFlight()?.active,selectedFlight()?.capsule?.detached].join("/");
+const controlTarget=()=>[controller.state.flight?.controlled,selectedFlight()?.active,selectedFlight()?.capsule?.detached,inertial(selectedFlight())].join("/");
 function dragThrottle(e){
   if(!flightControlAllowed('throttle'))return;
   const r=d.throttleSlider.getBoundingClientRect();

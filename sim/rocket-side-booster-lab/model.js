@@ -166,7 +166,28 @@
       case 'capsule':if(n.phase==='workshop'&&P.canFit(n.craft,n.craft.stages.length-1,'capsule'))delete n.craft.capsule;break;
       case 'launch':if(n.phase==='workshop'&&P.complete(n.craft)){n.flight=flight(n.craft);n.phase='pad';}break;
       case 'workshop':n.phase='workshop';n.flight=null;break;
-      case 'control':if(f&&!R.terminal(target)&&['pad','ascent','coast'].includes(n.phase)){if(action.key==='throttle'&&Number.isFinite(action.value)&&action.value>=0&&action.value<=1)target.controls.throttle=action.value;if(action.key==='angle'&&Number.isFinite(action.value)&&action.value>=0&&action.value<360){target.controls.angle=action.value;target.controls.mode='tilt';}if(action.key==='mode'&&['tilt','prograde','retrograde'].includes(action.value))target.controls.mode=action.value;}break;
+      case 'control':{
+        if(!f||R.terminal(target)||!['pad','ascent','coast'].includes(n.phase))break;
+        const {key,value}=action,c=target.controls;
+        if(key==='throttle'&&Number.isFinite(value)&&value>=0&&value<=1)c.throttle=value;
+        if(target.capsule?.detached&&target.capsule.chute.phase!=='stowed')break;
+        if(key==='reference'&&['local','inertial'].includes(value)){
+          // Capture the actual nose direction, even halfway through a turn.
+          c.angle=R.localAngle(target);
+          c.mode=value==='inertial'?'inertial':'tilt';
+          if(c.mode==='inertial')c.fixedAngle=target.attitude;
+          else delete c.fixedAngle;
+        }
+        if(key==='angle'&&Number.isFinite(value)&&value>=0&&value<360){
+          c.angle=value;
+          if(c.mode==='inertial'||action.reference==='inertial'){
+            c.mode='inertial';
+            c.fixedAngle=O.wrap(Math.atan2(target.state[1],target.state[0])+value*Math.PI/180);
+          }else c.mode='tilt';
+        }
+        if(key==='mode'&&['tilt','prograde','retrograde'].includes(value))c.mode=value;
+        break;
+      }
       case 'ignite':if(f?.capsule?.detached){if(!R.terminal(target)&&((target.capsule&&target.capsule.chute.phase==='stowed'&&target.capsule.fuel>0)||(!target.capsule&&target.fuel[0]>0)))target.controls.lit=true;}else ignite(n);break;
       case 'stop':if(target)target.controls.lit=false;if(!f?.capsule?.detached&&f)stop(n);break;
       case 'separate':if(!P.attached(f||{})&&f?.craft.stages.length===2&&!f.separated&&!['impact','escaped'].includes(f.status)){if(f.status==='flying')detachLower(f);stop(n);f.active=1;f.separated=true;f.fuel[0]=0;n.phase=f.status==='pad'?'pad':'coast';}break;

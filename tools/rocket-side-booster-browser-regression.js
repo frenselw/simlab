@@ -650,7 +650,65 @@ async function stageCamera(base,label){
     d.getElementById('igniteButton').getAttribute('aria-label').startsWith('主級');`));
   report.flows.push({label,case:'stage-camera',obstruction,independentControl:true,trustedTouch:true});
 }
+async function attitudeReference(base,label){
+  const state=T.launched();
+  state.phase='coast';
+  Object.assign(state.flight,{status:'flying',t:118,state:O.circular(350000)});
+  state.flight.controls.lit=false;
+  await viewport(390,844);
+  await open(base,state);
+  const read=()=>call(`const s=app.controller.state.flight,b=RocketRecovery.selected(s),
+    button=d.getElementById('attitudeToggle');
+    return {name:button.dataset.reference,mode:b.controls.mode,angle:d.getElementById('pitchValue').textContent,
+      height:d.getElementById('controlPanel').getBoundingClientRect().height};`);
+  const initial=await read();
+  assert.equal(initial.name,'earth');
+  await click('#attitudeToggle',true);
+  const fixed=await read();
+  assert.equal(fixed.name,'inertial');
+  assert.equal(fixed.height,initial.height);
+  await call(`const c=app.controller;c.play();c.tick(RocketOrbit.elements(c.state.flight.state).period/4,2000);c.pause();c.emit();`);
+  assert.equal((await read()).angle,'270°');
+  await click('[data-pitch="1"]',true);
+  assert.equal((await read()).angle,'271°');
+  await pitch(280);
+  assert.equal((await read()).angle,'280°');
+  await click('#angleButton',true);
+  await call("d.getElementById('exactAngle').value='359'");
+  await click('#exactForm [type="submit"]',true);
+  assert.equal((await read()).angle,'359°');
+  assert.equal((await read()).mode,'inertial');
+  await shot(label+'-inertial');
+  for(const width of [320,360,390]){
+    await viewport(width,800);
+    assert(await call(`const rect=id=>d.getElementById(id).getBoundingClientRect(),a=rect('attitudeToggle'),b=rect('angleButton');
+      return a.width>=44&&a.height>=44&&b.width>=44&&b.height>=44&&a.right<=b.left&&rect('pitchDial').width>=44;`));
+  }
+  await click('#attitudeToggle',true);
+  await click('#separateButton',true);
+  await click('[data-watch="lower"]',true);
+  await click('#attitudeToggle',true);
+  assert.equal((await read()).name,'inertial');
+  await click('[data-watch="main"]',true);
+  assert.equal((await read()).name,'earth');
+  await click('[data-watch="lower"]',true);
+  assert.equal((await read()).name,'inertial');
+  await open(base);
+  await click('#lunarOrbitStart',true);
+  await H.waitForCondition(()=>call("return app.controller.state.flight?.lunar.handoff==='ready'"),'direct lunar orbit',60000);
+  await click('#lunarTakeover',true);
+  assert.equal((await read()).name,'moon');
+  await shot(label+'-nadir');
+  await click('#attitudeToggle',true);
+  assert.equal((await read()).name,'inertial');
+  await click('[data-pitch="-1"]',true);
+  assert.equal((await read()).mode,'inertial');
+  await click('#attitudeToggle',true);
+  assert.equal((await read()).name,'moon');
+  report.flows.push({label,case:'attitude-reference',initial,fixed,independent:true,lunar:true});
+}
 async function launchCamera(base,label){
+  await attitudeReference(base,label);
   await stageCamera(base,label);
   await atmosphereAndCraters(base,label);
   const short=M.change(T.singlePad(),{type:'ignite'});
@@ -2732,7 +2790,6 @@ async function lunarLanding(base,label){
       c.state=structuredClone(window.shortcutOrbit);
       c.events=[];
       c.pause();
-      c.command({type:'moon-takeover'});
       const f=c.state.flight,moon=c.lunarTable.body(f.lunar.epoch+f.t,0);
       const lon=3.038304,lat=.2368043;
       const up=C.fromColumns(C.moonFrame(moon),[Math.cos(lat)*Math.cos(lon),Math.sin(lat),Math.cos(lat)*Math.sin(lon)]);
@@ -2741,6 +2798,7 @@ async function lunarLanding(base,label){
       const spin=C.scale(C.cross(moon.slice(0,3),moon.slice(3)),1/C.norm(moon.slice(0,3))**2);
       f.eci=[...C.add(moon.slice(0,3),position),...C.add(moon.slice(3),C.add(C.cross(spin,position),up,-down))];
       f.axis=C.unit(C.add(up,right,tilt));f.bodyRight=C.unit(C.add(right,up,-tilt));
+      c.command({type:'moon-takeover'});
       app.view('follow',true);
       return f;
     };

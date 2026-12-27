@@ -430,7 +430,7 @@ export function installFlightDeck(d,api){
     d.app.classList.toggle('can-resume',manual&&!d.actionsDock.hidden);
     d.separateButton.hidden=f.controlled==='lower'||f.status==='pad'||ended||!!l?.landingMission||!!locked||!!f.capsule?.detached;
     d.chuteArm.hidden||=!f.capsule?.detached||ended||f.controlled!=='main';
-    d.angleButton.disabled=d.exactButton.disabled=!flightControlAllowed('angle');
+    d.attitudeToggle.disabled=d.angleButton.disabled=d.exactButton.disabled=!flightControlAllowed('angle');
     d.secondaryCommand.hidden=d.separateButton.hidden&&d.chuteArm.hidden;
     if(ended&&d.returnWorkshop.parentElement!==d.flightControls)d.flightControls.append(d.returnWorkshop);
     else if(!ended&&d.returnWorkshop.parentElement!==options)d.designStatus.before(d.returnWorkshop);
