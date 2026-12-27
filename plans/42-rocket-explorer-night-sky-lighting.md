@@ -1,6 +1,6 @@
 # 小小航天家｜星空、銀河與地球夜面照明
 
-**2026-12-27 · 已實作，真機驗收待辦**　適用於 `sim/rocket-side-booster-lab/`，改動前基準為 `main` 的 `d630ced3`。第 1–8 節保留審核後的設計與目標。實測結果見第 9 節。
+**2026-12-27 · 已實作，真機驗收待辦**　適用於 `sim/rocket-side-booster-lab/`，改動前基準為 `main` 的 `d630ced3`。第 1–8 節保留審核後的設計與目標。初版實測見第 9 節，審核後的修正和驗證見第 10 節。
 
 接續[工作台](42-rocket-explorer-workbench.md)、[日地月模型](42-rocket-explorer-sun-earth-moon.md)、[全球地形與夜面](42-rocket-explorer-global-terrain-and-night.md)及[整體美術](42-rocket-explorer-world-art-plan.md)。沿用[共用設計](00-shared-platform-and-style.md)與[製作規範](../docs/simulation-scorm-production-guide.md)。本活動屬獨立探索工具，評核風險、評分表、提交、嘗試復原、權威答案快照及 SCORM 均不適用。
 
@@ -149,4 +149,14 @@
 
 降落傘段改為每個模擬取樣點只要求一次暫停重繪，保留飛行和網絡檢查。源碼 `local-transfer` 單獨重跑通過。三次冷啟動的地形與星圖等指定資源共 4,545,694 bytes，全部回應主體共 6,114,091 bytes，就緒後飛行和切換鏡頭的新增回應主體為 0 bytes。見 `night-transfer.json`。
 
-本輪針對夜景與飛行流程驗證，未跑完全部 33 組瀏覽器案例，未建立提交或提交後選測預覽。中階 Android、iPhone 的 GPU 時間、持續幀率及十分鐘熱測未有實機數據。仍需玩家試用最亮星點與導航標記重疊、逆光時最後 100 m 手動着陸等場景。沒有實作新的玩家設定、飛行規則或存檔。
+初版針對夜景與飛行流程驗證，未跑完全部 33 組瀏覽器案例。中階 Android、iPhone 的 GPU 時間、持續幀率及十分鐘熱測未有實機數據。仍需玩家試用最亮星點與導航標記重疊、逆光時最後 100 m 手動着陸等場景。沒有實作新的玩家設定、飛行規則或存檔。
+
+## 10　實作審核與修正
+
+四位審核者分別檢查數值、渲染、玩家體驗與測試。飛船及分離件改用各自真實地心座標計算受光，避免軌道圖放大圖示改變月球可見度。星點寫入片段深度 1 接受前景遮擋，保持關閉深度寫入。無飛行狀態的軌道預覽也可顯示星點。一般任務與地月任務使用的恆星角與歲差處理略有差異，已用實際起飛時刻及 `earthFrame` 驗證相差小於 0.4°。
+
+軌道圖預設取景預留級別切換區，地影內的機體增加微弱輪廓。雲頂透明度與雲底遮擋按同一鏡頭高度區間漸變，月光依雲層交點和雲塊朝向計算。星圖缺失、解碼失敗或載入超過 6 秒，均保留程序星點和銀河。
+
+- `output/playwright/rocket-side-booster-lab/night-audit.json` 記錄 390×844 的源碼及解壓獨立包 `night` 測試。兩版均通過，含三種星圖失敗時的像素檢查。海灣取樣的星光變化約 −0.03 級，近滿月增量約 16.34 級。12.99 至 13.01 km 雲頂權重由 0.548 至 0.559。
+- `source-night-stage-orbit.png` 及 `standalone-night-stage-orbit.png` 的飛船中心在切換區下方約 31 px。1 倍及 16 倍的受光位置距地心均為 3.51138 個地球半徑。
+- 19 個探索版與星曆測試檔及獨立包登記測試通過。`npm run check:tests` 通過，共 310 項。提交後以 `npm run test:affected -- --base=d630ced3570233c1287f2f969f7e56e3542e72f9 --head=c2935357c8061f38b4cbe909875c2a5d0dee5edd --plan` 預覽，選取 266 個 Node 測試、`tools/rocket-side-booster-browser-regression.js` 及 `tools/rocket-site-browser-regression.js`，套件為 `rocket-side-booster-lab`。此清單為選測範圍，實際本機執行範圍如上。
