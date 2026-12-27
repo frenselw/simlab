@@ -38,7 +38,7 @@ async function main(){
   cdp.on('Runtime.consoleAPICalled',e=>{if(e.type==='error')errors.push(e.args.map(a=>a.value||a.description).join(' '));});
   cdp.on('Log.entryAdded',e=>{if(e.entry.level==='error'&&!e.entry.url?.endsWith('favicon.ico'))errors.push(e.entry.text+' '+e.entry.url);});
   const check=async (code,label)=>H.waitForCondition(()=>ev(code),label,25000);
-  for(const [width,height] of movie||descent||distant||clouds||ocean?[[390,844]]:[[390,844],[1280,800],[320,568],[844,390],[768,1024]]){
+  for(const [width,height] of movie||descent||distant||clouds||ocean?[[390,844]]:[[390,844],[1280,800],[320,568],[320,500],[844,390],[768,1024]]){
     console.log('Sites',width,height);
     const touch=width<960;
     await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:descent||distant||clouds||ocean?2:1,mobile:touch});
@@ -370,7 +370,7 @@ async function main(){
           assert.equal(before.hint,before.phase);
           assert(before.body.startsWith('登月艙')&&Number(before.vertical)<0);
           assert.equal(await run('return document.getElementById("periapsisValue").textContent'),'月面以下');
-          for(const [w,h] of [[320,568],[844,390],[width,height]]){
+          for(const [w,h] of [[320,568],[320,500],[844,390],[width,height]]){
             await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:2,mobile:true});
             await ev('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
             assert.deepEqual(await hud(),before,'Paused lunar HUD changed on resize');

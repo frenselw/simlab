@@ -177,6 +177,7 @@
       orbit:elements(body.eci),sky:f.sky,moon:moonOrbit(table,f,f.t,body.eci)};
   }
   function boosterSample(f,body,mount){
+    if(body.status==='impact'&&Number.isFinite(body.t))f={...f,t:body.t};
     // Follow the same outward tilt as advanceDrops. Keep each mounting
     // bracket on the side that used to face the launch vehicle.
     const axis=M.boosterDirection(body,f.t),pivot=cross(body.axis,body.out);
@@ -184,6 +185,32 @@
     const turnVelocity=scale(pivot,(.525-M.boosterTilt(f.t-body.start))/1.5);
     return {...stagePose(f,body.eci,axis,bodyRight),axis,bodyRight,turnVelocity,
       eci:body.eci,lunar:f.lunar,start:body.start,fuel:body.fuel,status:body.status||'flying'};
+  }
+  // Display samples have their own epochs. Do not enlarge mission snapshots.
+  const tracks=new WeakMap();
+  const solarTrail=f=>tracks.get(f)?.points;
+  function sampleSolar(f,sun,sample){
+    if(!f.capsule.detached)return;
+    let track=tracks.get(f);
+    if(!track){track={points:[],stride:1};tracks.set(f,track);}
+    const burning=f.controls.lit||!!f.lunar.braking,radial=Math.sign(sample.rate);
+    const solarRate=Math.sign((f.eci[0]-sun[0])*(f.eci[3]-sun[3])+
+      (f.eci[1]-sun[1])*(f.eci[4]-sun[4])+(f.eci[2]-sun[2])*(f.eci[5]-sun[5]));
+    const event=track.burning!==burning||track.radial!==radial&&sample.height<NEAR||
+      sample.height>=NEAR&&solarRate!==track.solarRate;
+    track.solarRate=solarRate;
+    track.burning=burning;track.radial=radial;
+    const last=track.points.at(-1);
+    const cadence=burning?5:sample.height<NEAR?60:1800;
+    if(!event&&last&&f.t-last.t<cadence*track.stride)return;
+    if(track.points.length>=4096){
+      let k=0;
+      track.points=track.points.filter((p,i)=>!i||p.event||i>=3968||++k%2===0);
+      if(track.points.length>=4096)track.points.splice(0,1024);
+      track.stride=Math.min(256,track.stride*2);
+    }
+    const [x,y,z]=add(f.eci,sun,-1);
+    track.points.push({t:f.t,x,y,z,event});
   }
   function sync(f,table){
     const frame=C.earthFrame(epoch(f)+f.t);
@@ -205,9 +232,9 @@
       body.rightSurface=surfaceVector(frame,body.bodyRight);
       body.orbit=elements(body.eci);
     }
-    const moonState=table.body(epoch(f)+f.t,0);
+    const moonState=table.body(epoch(f)+f.t,0),sunState=table.body(epoch(f)+f.t,1);
     f.sky=Object.fromEntries(['moon','sun'].map((name,i)=>{
-      const [up,east,north]=surfaceVector(frame,i?table.body(epoch(f)+f.t,i).slice(0,3):moonState.slice(0,3));
+      const [up,east,north]=surfaceVector(frame,(i?sunState:moonState).slice(0,3));
       return [name,[east/1000,up/1000,north/1000]];
     }));
     const [up,east,north]=surfaceVector(frame,unit(cross(moonState.slice(0,3),moonState.slice(3,6))));
@@ -215,6 +242,7 @@
     f.sky.mapBasis=f.lunar.mapAxes.map(axis=>S.fromGeocentric(...C.toColumns(frame,axis)));
     const sample=lunarDistance(table,f,f.t,f.eci);
     f.moon={height:sample.height,speed:sample.speed};
+    sampleSolar(f,sunState,sample);
     if(sample.height<NEAR){
       const relative=add(f.eci,moonState,-1);
       f.moon.relative=relative.slice(0,3);
@@ -980,7 +1008,9 @@
     }
     if(reason)finish(s,reason,report);
     else{
+      const lit=f.controls.lit;
       processEvents(s,table,report);
+      if(lit!==f.controls.lit&&f.capsule.detached)sampleSolar(f,table.body(epoch(f)+f.t,1),after);
       if(s.phase!=='ended'){
         if(t+h>=end-1e-8)finish(s,'ephemeris-end',report);
         else if(f.status!=='pad')s.phase=f.controls.lit||P.burning(f)?'ascent':'coast';
@@ -1259,5 +1289,5 @@
     return [up,right,depth];
   });}
   const flightUtc=f=>C.utc(epoch(f)+f.t);
-  return Object.freeze({LAUNCH,FAST_WARP,engineSpec,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,localPitch,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,boosterSample,trajectory,forecast,localForecast,moonForecast});
+  return Object.freeze({epoch,solarTrail,LAUNCH,FAST_WARP,engineSpec,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,localPitch,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,boosterSample,trajectory,forecast,localForecast,moonForecast});
 });

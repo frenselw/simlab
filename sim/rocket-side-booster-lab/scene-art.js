@@ -79,7 +79,8 @@ async function loadGlobalDetail(signal){
  cache.set('global-normal-atlas',atlas);cache.set('global-normal-lookup',lookup);
  return detail;
 }
-export function textureBudget(){return surfaceTextureBytes+[...cache.values()].reduce((bytes,t)=>bytes+t.image.width*t.image.height*(t.format===THREE.RGFormat?2:4)*(t.generateMipmaps?4/3:1),0);}
+// Sky and ground have independent samplers of the same 128×128 grain.
+export function textureBudget(){return 2*surfaceTextureBytes+[...cache.values()].reduce((bytes,t)=>bytes+t.image.width*t.image.height*(t.format===THREE.RGFormat?2:4)*(t.generateMipmaps?4/3:1),0);}
 
 export function material(color,extra={}){const {roughness=.65,metalness=.12,...options}=extra;return new THREE.MeshPhongMaterial({color,shininess:Math.max(2,(1-roughness)*60),specular:new THREE.Color('#ffffff').multiplyScalar(.06+metalness*.25),...options});}
 export function dispose(group){const geometries=new Set(),materials=new Set();group.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.geometry)geometries.add(o.geometry);if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material])materials.add(m);});for(const g of geometries)g.dispose();for(const m of materials)m.dispose();}
@@ -239,11 +240,12 @@ float starTransmission(vec3 ray){vec3 up;return (1.-cloudCover(ray,up))*starCont
 `;
 export function createSky(){
  const sky=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
-  uniforms:{...nightUniforms,uEclipse:eclipse,uMap:{value:starMap},uSpace:{value:0},uOrbitSky:{value:0},uSkyTangent:{value:new THREE.Vector2()},uSkyBasis:{value:new THREE.Matrix3()},uDaylight:{value:1},uCelestial:{value:0},uSunDisc:{value:new THREE.Vector4()},uMoonDisc:{value:new THREE.Vector4()},uMoonLight:{value:new THREE.Vector3()},uObserver:{value:new THREE.Vector3()},uStarFrame:nightUniforms.uToStars},depthWrite:false,depthTest:false,
+  uniforms:{...nightUniforms,uEclipse:eclipse,uMap:{value:starMap},uSpace:{value:0},uOrbitSky:{value:0},uSkyTangent:{value:new THREE.Vector2()},uSkyBasis:{value:new THREE.Matrix3()},uDaylight:{value:1},uCelestial:{value:0},uSolarArt:{value:0},uSunDisc:{value:new THREE.Vector4()},uMoonDisc:{value:new THREE.Vector4()},uMoonLight:{value:new THREE.Vector3()},uObserver:{value:new THREE.Vector3()},uStarFrame:nightUniforms.uToStars},depthWrite:false,depthTest:false,
   vertexShader:`uniform mat3 uSkyBasis;uniform vec2 uSkyTangent;varying vec3 vDirection;void main(){vDirection=uSkyBasis*vec3(position.xy*uSkyTangent,-1.0);gl_Position=vec4(position.xy,1.0,1.0);}`,
   fragmentShader:`uniform sampler2D uMap,uDust;
 uniform float uElevation;
 uniform float uOrbitSky,uDaylight,uCelestial;
+uniform float uSolarArt;
 uniform vec4 uSunDisc,uMoonDisc;
 uniform vec3 uMoonLight;
 uniform mat3 uStarFrame;
@@ -321,9 +323,19 @@ void main(){
     lunar=mix(lunar,color+lunar*.85,uDaylight*(1.0-uSpace));
     color=mix(color,lunar,1.0-smoothstep(uMoonDisc.w-moonEdge,uMoonDisc.w+moonEdge,moon));
    }
-   if(sun<.025){
-    color+=vec3(.42,.30,.15)*(1.0-smoothstep(uSunDisc.w,.025,sun));
-    color=mix(color,vec3(4.0,3.4,2.6),1.0-smoothstep(uSunDisc.w-sunEdge,uSunDisc.w+sunEdge,sun));
+   float glow=max(.025,2.5*uSunDisc.w);
+   if(sun<glow){
+    vec3 behind=color;
+    color+=vec3(.42,.30,.15)*(1.0-smoothstep(uSunDisc.w,glow,sun));
+    float r=sun/max(.00001,uSunDisc.w),edge=max(.000001,sunEdge);
+    float diameter=uSunDisc.w/edge;
+    vec3 disk=vec3(4.0,3.4,2.6);
+    if(uSolarArt>.5&&r<1.2){
+     float grain=smoothstep(13.,19.,diameter)*sin(8500.*ray.x)*sin(6100.*ray.y);
+     disk=mix(disk,vec3(3.,2.1,1.12)*(1.-.43*r*r+.07*grain),smoothstep(1.7,2.3,diameter));
+    }
+    color=mix(color,disk,1.0-smoothstep(uSunDisc.w-edge,uSunDisc.w+edge,sun));
+    if(uMoonDisc.w>0.)color=mix(behind,color,smoothstep(uMoonDisc.w-moonEdge,uMoonDisc.w+moonEdge,moon));
    }
   }
  }
@@ -333,7 +345,15 @@ void main(){
 #include <colorspace_fragment>}`
  }));
  sky.material.uniforms.uElevation={value:1};
- sky.material.uniforms.uDust=surfaceUniforms.uSurfaceMap;
+ // Share the immutable seed pixels, not the mutable terrain sampler. Updating
+ // the local surface must never repaint the Milky Way in an orbital view.
+ const grain=surfaceUniforms.uSurfaceMap.value;
+ const dust=new THREE.DataTexture(grain.image.data,grain.image.width,grain.image.height);
+ dust.wrapS=dust.wrapT=THREE.RepeatWrapping;
+ dust.magFilter=THREE.LinearFilter;dust.minFilter=THREE.LinearMipmapLinearFilter;
+ dust.generateMipmaps=true;dust.needsUpdate=true;
+ sky.material.uniforms.uDust={value:dust};
+ sky.material.addEventListener('dispose',()=>dust.dispose());
  sky.material.uniforms.uSurfaceRotation=surfaceUniforms.uSurfaceRotation;
  sky.material.uniforms.uWeather={value:weatherTexture};
  sky.frustumCulled=false;

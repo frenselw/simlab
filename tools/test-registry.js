@@ -35,6 +35,8 @@ const registeredTests = [
   'sim/rocket-side-booster-lab/audio.test.js',
   'sim/rocket-side-booster-lab/lighting.test.js',
   'sim/rocket-side-booster-lab/sky.test.js',
+  'sim/rocket-side-booster-lab/solar-state.test.js',
+  'sim/rocket-side-booster-lab/solar-forecast.test.js',
   {file:'tools/rocket-art/lunar-ephemeris.test.js',kind:'node',scope:'rocket-side-booster-lab'},
   'sim/rocket-side-booster-lab/terrain-detail.test.js',
   'sim/rocket-side-booster-lab/precise-terrain.test.js',
@@ -320,6 +322,7 @@ const extraBrowserTests=extraBrowserEntries.map(e=>e.file);
 
 const helpers = [
   {file:"tools/rocket-lunar-landing-browser-cases.js",scope:"rocket-side-booster-lab",consumers:["tools/rocket-side-booster-browser-regression.js","tools/rocket-site-browser-regression.js"]},
+  {file:"tools/rocket-solar-browser-cases.js",scope:"rocket-side-booster-lab",consumers:["tools/rocket-side-booster-browser-regression.js"]},
   {file:"tools/rocket-sky-browser-cases.js",scope:"rocket-side-booster-lab",consumers:["tools/rocket-side-booster-browser-regression.js"]},
   {file:"tools/rocket-world-browser-cases.js",scope:"rocket-side-booster-lab",consumers:["tools/rocket-side-booster-browser-regression.js"]},
   {"file":"tools/circuit-ac-audit-browser-cases.js","scope":"circuit-family","consumers":["tools/circuit-ac-browser-regression.js"]},

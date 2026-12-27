@@ -443,7 +443,11 @@ export class RocketScene{
         piece.flame.visible=piece.coast.fuel>0&&piece.coast.status==='flying';
         if(piece.flame.visible)this.drawBoosterJet(piece.flame,Math.hypot(piece.coast.state[0],piece.coast.state[1],piece.coast.state[2])-P.R,piece.coast.t,piece.coast);
         piece.body.visible=piece.coast.status==='flying';
-        if(piece.coast.status==='impact'&&!piece.impact){piece.impact=true;this.contactGround.recordCrater("booster-"+drop.pieces.indexOf(piece),piece.coast,P.BOOSTER.dry+piece.coast.fuel);this.impacts.emit(piece.coast.state,piece.coast.t,Math.max(.006,scale*6.6));}
+        if(piece.coast.status==='impact'&&!piece.impact){
+          piece.impact=true;
+          this.contactGround.recordCrater("booster-"+drop.pieces.indexOf(piece),piece.coast,P.BOOSTER.dry+piece.coast.fuel);
+          if(!piece.source||f.t-piece.coast.t<3.2)this.impacts.emit(piece.coast.state,piece.coast.t,Math.max(.006,scale*6.6));
+        }
       }
     }
 
@@ -854,9 +858,11 @@ export class RocketScene{
     this.sunLight.position.copy(target).addScaledVector(sun,.24);
   }
   renderFrame(space,f){
+    if(this.solarCovered)return;
     try{this.drawRecovery(space,f);this.renderer.render(this.scene,this.camera);this.renderCount++;}catch(_){this.lost=true;this.onFault('render');}
   }
   draw(){
+    if(this.solarCovered){this.cameraDirty=false;return;}
     if(!this.data||!this.rocket||this.lost)return;this.cameraDirty=false;if(!this.flightReady){this.drawFactory();return;}const {flight:f,workshop}=this.data,space=isOrbitView(this.view),factory=workshop&&this.view==='factory',height=Math.max(.1,this.rocket.userData.height,f?.capsule?.detached&&this.lastChutePhase!=='stowed'?THREE.MathUtils.lerp(this.rocket.userData.height,16,THREE.MathUtils.smoothstep(this.chuteFrameAge??1.2,0,this.reducedMotion?.25:1.2)):0);
     this.data.watching?.update(this.data.mission);
     this.camera=space?this.orbitCamera:this.perspectiveCamera;
@@ -1220,6 +1226,7 @@ export class RocketScene{
       }
     }
     this.lunarEffects?.update(f,moonBasis,moonPosition,this.rocket,this.reducedMotion,this.quality);
+    this.sky.material.uniforms.uSolarArt.value=lunar&&!this.reducedMotion?1:0;
     this.drawSky(skyFrame,space,worldRotation);
     if(moonLocal)this.sunLight.intensity*=eclipse.value;
     const pixelsPerUnit=space?this.orbitFrame.pixelsPerUnit:this.host.clientHeight/(2*tanHalfFov*distance);

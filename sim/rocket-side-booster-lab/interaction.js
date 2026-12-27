@@ -12,6 +12,7 @@
       if(blocked||pinch||nativeGesture||touches.size>1)return;if(active){cancel();return;}if(e.isPrimary===false)return;draggedCard=null;if(e.button!==0||!api.allowed(kind)||kind==='part'&&e.pointerType==='touch'&&!e.target.closest('[data-part-handle]'))return;
       let source=null;if(kind==='installed'){const r=d.stage.getBoundingClientRect();source=api.pickPart(e.clientX-r.left,e.clientY-r.top,e.pointerType==='touch');if(source)part=source.part;else{kind='camera';if(!api.allowed(kind))return;}}
       const stage=d.stage.getBoundingClientRect(),now=performance.now(),touch=e.pointerType==='touch',blank=kind==='camera'&&!api.pickPart(e.clientX-stage.left,e.clientY-stage.top,false);
+      if(!touch&&kind==='camera'&&d.stage.classList.contains('solar-open'))d.cameraSurface.focus({preventScroll:true});
       const doubleClick=kind==='camera'&&!touch&&lastTap&&!lastTap.touch&&now-lastTap.time<=320&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<=24;
       const doublePan=doubleClick&&blank&&api.canPan?.(),doubleFollow=doubleClick&&api.canTwist();
       if(doublePan)setPanMode(!panMode);
@@ -101,6 +102,7 @@
     d.stage.addEventListener('click',e=>{if(suppressClick&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();}},true);
     d.partsGrid.addEventListener('click',e=>{if(suppressClick&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();}},true);
     d.stage.addEventListener('wheel',e=>{
+      if(d.stage.classList.contains('solar-open')&&document.activeElement!==d.cameraSurface)return;
       if(!central(e)||!api.allowed('camera'))return;e.preventDefault();lastTap=null;
       if(active||touches.size||nativeGesture)return;
       const origin={x:e.clientX,y:e.clientY},mode=e.deltaMode,dx=e.deltaX,dy=e.deltaY;

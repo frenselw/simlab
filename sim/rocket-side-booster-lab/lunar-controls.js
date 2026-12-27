@@ -47,6 +47,7 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
         const bytes=await RocketSurfaceCodec.readBytes(response.body,75000);
         const raw=await RocketSurfaceCodec.gunzip(bytes,RocketCelestial.PACKED_BYTES,true);
         controller.lunarTable=RocketCelestial.ephemeris(raw.buffer);
+        controller.lunarBytes=raw;
       }
       if(!current())return;
       if(!command({type}))throw Error('Lunar entry unavailable');

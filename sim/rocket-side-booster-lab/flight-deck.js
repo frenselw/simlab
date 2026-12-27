@@ -13,6 +13,7 @@ export function installFlightDeck(d,api){
   const sheet=d.instruments,scroll=sheet.querySelector('.sheet-content');
   const data=d.instrumentBody,options=d.flightOptions;
   data.append(d.flightReadouts,d.flightReadoutBar,d.flightEvents,d.lunarLandingControls,d.lunarPanel,d.flightPanel,d.skyReadout);
+  d.flightReadoutBar.after(d.solarDetails);
   d.playButton.before(d.toggleFlightControls);
   options.append(d.returnWorkshop,d.designStatus);
   const settings=[d.graphicsSettings,d.learningNotes];
@@ -194,9 +195,11 @@ export function installFlightDeck(d,api){
   const overlay=d.missionOverlay;
   const plane=document.querySelector('[data-camera-view=plane]');
   const globe=document.querySelector('[data-camera-view=orbit]');
-  let diagram='';
+
+  let diagram='',previousDiagram='';
   const set=(e,t)=>{if(e.textContent!==t)e.textContent=t};
   function closeDiagram(){
+    api.solar.close();
     diagram='';overlay.hidden=true;
     d.stage.classList.remove('diagram-open');
     d.diagramView.setAttribute('aria-pressed','false');
@@ -212,7 +215,23 @@ export function installFlightDeck(d,api){
   }
   d.watchReturn.onclick=api.returnControl;
   d.autoView.onclick=()=>{if(api.watching())api.returnControl();closeDiagram();api.restore();updateViews()};
+  d.solarView.onclick=()=>{
+    cancelRepeat();
+    if(api.solar.active){
+      api.solar.close();
+      if(previousDiagram&&available(controller.state.flight)===previousDiagram){
+        diagram=previousDiagram;paint(controller.state.flight);
+      }
+    }else if(api.solar.allowed(controller.state.flight)){
+      previousDiagram=diagram;closeDiagram();api.solar.open();
+      if(!api.solar.active&&previousDiagram){
+        diagram=previousDiagram;paint(controller.state.flight);
+      }
+    }
+    updateViews();
+  };
   d.diagramView.onclick=()=>{
+    api.solar.close();
     if(diagram){closeDiagram();updateViews();return}
     const f=controller.state.flight;
     diagram=available(f);
@@ -222,21 +241,28 @@ export function installFlightDeck(d,api){
   function updateViews(){
     const f=controller.state?.flight;
     d.autoView.hidden=!f;
+    d.solarView.hidden=!api.solar.allowed(f);
+    if(api.solar.active&&d.solarView.hidden){
+      api.solar.close();
+      if(api.solar.low)api.approach();
+    }
+    set(d.solarView,api.solar.active?'返回原視角':'日心圖');
+    d.solarView.setAttribute('aria-pressed',String(api.solar.active));
     const kind=available(f);
     d.diagramView.hidden=!kind;
     if(diagram&&diagram!==kind)closeDiagram();
     d.diagramView.setAttribute('aria-pressed',String(!!diagram));
-    d.autoView.setAttribute('aria-pressed',String(api.auto()&&!diagram));
+    d.autoView.setAttribute('aria-pressed',String(api.auto()&&!diagram&&!api.solar.active));
     set(d.autoView,'自動鏡頭');
     d.autoView.title='按飛行階段自動選擇鏡頭';
     const moonMap=api.scene()?.moonMap;
     set(globe,moonMap?'月球':f?.lunar?'地月圖':'全景');
     set(plane,moonMap?'環月圖':'軌道');
     for(const b of document.querySelectorAll('[data-camera-view]')){
-      const pressed=String(!diagram&&api.view()===b.dataset.cameraView);
+      const pressed=String(!api.solar.active&&!diagram&&api.view()===b.dataset.cameraView);
       if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);
     }
-    const name=diagram?d.diagramView.textContent:api.view()==='plane'?plane.textContent:api.view()==='orbit'?globe.textContent:d.cameraFollowLabel.textContent;
+    const name=api.solar.active?'日心圖':diagram?d.diagramView.textContent:api.view()==='plane'?plane.textContent:api.view()==='orbit'?globe.textContent:d.cameraFollowLabel.textContent;
     set(d.viewName,diagram?'高度圖':name);
     d.viewButton.setAttribute('aria-label','鏡頭 · '+name);
     plane.setAttribute('aria-label',plane.textContent);
@@ -455,5 +481,5 @@ export function installFlightDeck(d,api){
     updateViews();
     if(diagram)paint(f);
   }
-  return {sync,fuel,reset,closeDiagram,updateViews,showViews};
+  return {sync,fuel,reset,cancelRepeat,closeDiagram,updateViews,showViews};
 }

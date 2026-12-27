@@ -124,6 +124,6 @@
     const a=fn(t,q),b=fn(t+h/2,add(q,a,h/2)),c=fn(t+h/2,add(q,b,h/2)),d=fn(t+h,add(q,c,h));
     return q.map((v,i)=>v+h/6*(a[i]+2*b[i]+2*c[i]+d[i]));
   }
-  return Object.freeze({DAY,MAX_TIME,MOON_RADIUS,PACKED_BYTES,DEG,norm,dot,cross,scale,add,unit,fromColumns,toColumns,
+  return Object.freeze({DAY,SUN,MAX_TIME,MOON_RADIUS,PACKED_BYTES,DEG,norm,dot,cross,scale,add,unit,fromColumns,toColumns,
     utc,earthFrame,spin,moonFrame,moonMap,moonTerrain,MOON_RELIEF_LIMIT,ephemeris,gravity,rk4});
 });

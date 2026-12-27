@@ -1,3 +1,4 @@
+
 import {installFlightDeck} from './flight-deck.js';
 import {installLunarControls} from './lunar-controls.js';
 const P=window.RocketParts,M=window.RocketModel,O=window.RocketOrbit,Sky=window.RocketSky;
@@ -228,6 +229,7 @@ function updateForecast(frameInterval){
   return false;
 }
 function resetView(){
+  if(solar.active){interaction?.cancel();solar.home();return;}
   if(!scene||renderLost)return;
   interaction?.cancel();
   if(scene.cameraLock)releaseReturnCamera();
@@ -239,6 +241,7 @@ function resetView(){
 }
 d.resetView.addEventListener('click',resetView);
 function updateNavigationMarkers(){
+  if(solar.active)return;
   const drift=controller.state?.flight?.moon?.surface?.driftSurface;
   const arrow=drift&&d.hudHorizontal.dataset.grade&&!renderLost?scene?.driftArrow(drift):'';
   if(d.hudHorizontalLabel.dataset.arrow!==arrow)d.hudHorizontalLabel.dataset.arrow=arrow||'';
@@ -590,6 +593,7 @@ function renderScene(){
     f&&f===s.flight?.lowerStage?s.flight:displayMission()?(f===s.flight?s.flight.upperStage:s.flight):null;
   d.stage.classList.toggle('is-flight',Boolean(f));d.stage.classList.toggle('is-space',space||Boolean(f&&(f.orbit||O.elements(f.state)).height>70000));d.flightReadouts.hidden=d.telemetry.hidden=!f;d.directionLegend.hidden=!f;d.orbitLegend.hidden=!f||!space||renderLost;d.cameraSurface.hidden=renderLost||!s;d.renderFault.hidden=!renderMessage;d.renderFault.textContent=renderMessage;
   document.querySelectorAll('[data-camera-view]').forEach(b=>{const key=b.dataset.cameraView;b.hidden=key==='factory'&&!workshop;b.disabled=renderLost||(key==='factory'?!workshop:key==='follow'?!f:!scene?.flightReady);b.setAttribute('aria-pressed',String(view===key));});d.scaleNote.textContent=space?'飛船圖示非同比例':workshop?'3D 裝配間':'跟隨鏡頭 · 同比例近景';
+  if(f?.lunar&&!loadingMap)prepareSolar();
   renderCameraLock(f);deck?.updateViews();
   d.skyReadout.hidden=!f||!skyData&&!f.lunar;
   if(!d.skyReadout.hidden){const value=new Date(f.lunar?RocketLunar.flightUtc(f):skyStart+s.flight.t*1000).toISOString().slice(0,19).replace('T',' ')+' UTC';if(d.skyUtc.textContent!==value)d.skyUtc.textContent=value;}
@@ -624,6 +628,7 @@ function renderScene(){
   const flushTrail=lunarTrail&&!controller.running&&lunarTrail.length!==lastLunarTrailSize;
   const forecast=watching?null:currentForecast(f);
   if(scene){
+    if(!solar.active){
     const redrawTrack=flushTrail||Boolean(scene.actualLocalMoon)!==localMoon||performance.now()-lastPaths>900;
     if(!watching&&!redrawTrack&&forecast?.localMoon&&scene.forecast!==forecast){
       scene.setPrediction(RocketLunar.trajectory(f,forecast.points),forecast);
@@ -636,6 +641,7 @@ function renderScene(){
       scene.setPaths(f?.lunar?RocketLunar.trajectory(f,lunarTrail):trail,prediction,
         !f?.lunar&&other?.status==='flying'?O.path(other.state):[],f?.lunar,forecast,localMoon);
       lastPaths=performance.now();lastLunarTrailSize=lunarTrail?.length??0;
+    }
     }
     syncStageViews(s.flight);
     const orbitHeader=space&&!d.stageViews.hidden?d.stageViews.offsetTop+d.stageViews.offsetHeight:0;
@@ -711,7 +717,37 @@ function positionTargets(workshop){
   const grip=assembling&&!renderLost?scene.gripRect():null;d.rocketGrip.hidden=!grip;if(grip){for(const key of ['left','top','width','height'])d.rocketGrip.style[key]=grip[key]+'px';}
 }
 
+const approach=()=>{setControlsCollapsed(false);setView('follow',true);updateNavigationMarkers()};
+let solar={active:false,allowed:()=>false,close(){},diagnostics:()=>({active:false})};
+let loadingMap=false;
+function prepareSolar(){
+  if(loadingMap)return;
+  loadingMap=true;
+  import('./solar-map.js').then(({installSolar})=>{
+    solar=installSolar(d,solarApi);
+    deck.updateViews();
+  }).catch(()=>toast('日心圖暫時未能載入，其他鏡頭仍可使用。'));
+}
+const solarApi={
+  controller,approach,
+  unavailable:()=>renderLost||!scene||!!watching||!!separationCamera,
+  cancel(){interaction?.cancel();cancelDial();deck.cancelRepeat();closeCameraLockMenu()},
+  cover(value){
+    if(scene){
+      scene.solarCovered=value;
+      if(value)scene.coveredAt=controller.state.flight.t;
+      else if(Number.isFinite(scene.coveredAt)){
+        scene.impacts.advance(Math.max(0,(controller.state.flight?.t??0)-scene.coveredAt));
+        scene.coveredAt=null;
+      }
+    }
+    d.hudHorizontalLabel.dataset.arrow='';
+    if(!value)forecastJob=null;
+  },
+  restore(){lastPaths=-Infinity;renderScene();updateNavigationMarkers()}
+};
 const deck=installFlightDeck(d,{
+  get solar(){return solar},approach,
   controller,forecast:currentForecast,command,controls,flightControlAllowed,selectedFlight,currentAngle,fmt,
   dismissMenus(){closeSound();closeBodyMenu();closeWarpMenu()},
   closeLocks:closeCameraLockMenu,expand:()=>setControlsCollapsed(false),
@@ -971,7 +1007,7 @@ d.toggleFlightControls.addEventListener('click',()=>{interaction?.cancel();setCo
 document.querySelectorAll('[data-camera-view]').forEach(b=>b.addEventListener('click',event=>{
   interaction?.cancel();
   const next=b.dataset.cameraView;
-  const wasDiagram=!d.missionOverlay.hidden;deck.closeDiagram();
+  const wasDiagram=solar.active||!d.missionOverlay.hidden;deck.closeDiagram();
   if(!wasDiagram&&next==='follow'&&view==='follow'&&followLockReady){
     if(!d.cameraLockMenu.hidden){closeCameraLockMenu();return;}
     closeBodyMenu();closeWarpMenu();closeSound();
@@ -994,24 +1030,25 @@ fetch(new URL('./assets/sky-ephemeris.json',import.meta.url)).then(response=>{
   d.skyAvailability.textContent='天文資料暫不可用。飛行仍可使用固定光照。';
 });
 try{const {RocketScene}=await import('./scene.js');scene=new RocketScene(d.sceneHost,fault=>{interaction?.cancel();renderLost=fault!=='restored';renderMessage=renderLost?'3D 圖像暫時中斷，飛行已暫停。恢復後請按繼續。':'';controller.pause();render();});scene.setView(view);}catch(_){renderLost=true;renderMessage='3D 圖像或本地材質未能載入。請重新整理頁面再試。';}
-interaction=RocketInteraction.install(d,{allowed:kind=>!renderLost&&Boolean(scene)&&(kind==='camera'?Boolean(controller.state):controller.editable&&(['part','installed'].includes(kind)&&controller.state.phase==='workshop')),select:(part,source)=>{if(scene.hangar.rig.active){scene.hangar.rig.interrupt();}selectedInstalled=null;assemblyWarning();selectedPart=part;assemblyDrag={part,source};if(view!=='factory')setView('factory');assemblyHint('已選'+stageName(part)+'。');render();},label:stageName,pickPart:(x,y,touch)=>scene?.pickPart(x,y,touch),slots:(part,source)=>scene?.slotPoints(part,source)||[],attach,transfer,selectedInstalled:chooseInstalled,removalHint,missed:source=>{
+interaction=RocketInteraction.install(d,{allowed:kind=>!renderLost&&Boolean(scene)&&(kind==='camera'?Boolean(controller.state):controller.editable&&(['part','installed'].includes(kind)&&controller.state.phase==='workshop')),select:(part,source)=>{if(scene.hangar.rig.active){scene.hangar.rig.interrupt();}selectedInstalled=null;assemblyWarning();selectedPart=part;assemblyDrag={part,source};if(view!=='factory')setView('factory');assemblyHint('已選'+stageName(part)+'。');render();},label:stageName,pickPart:(x,y,touch)=>solar.active?null:scene?.pickPart(x,y,touch),slots:(part,source)=>scene?.slotPoints(part,source)||[],attach,transfer,selectedInstalled:chooseInstalled,removalHint,missed:source=>{
     const warning=removalHint(source);
     if(warning){assemblyWarning(warning);assemblyHint(warning);return;}
     assemblyHint('無法安裝：請對準相容接點；已有引擎或四箱已滿時須先取出零件。');assemblyWarning('無法安裝：位置不合適或已滿，零件已放回原位。');},
   drag:(part,x,y,snap,source,returning)=>{
     const reason=snap===null?removalHint(source):'';
     assemblyDrag=part?{part,source,snap}:null;const invalid=part&&snap===null&&!returning&&x>=0&&y>=0&&x<=d.stage.clientWidth&&y<=d.stage.clientHeight;assemblyWarning(invalid?reason||'無法安裝：請對準相容且未滿的接點。':'',true);const target=part&&snap!==null?scene.slotPoints(part,source)[snap]:null,craft=target?M.change(controller.state,source?{type:'transfer',from:source.stage,to:target.stage,part,ordinal:source.ordinal,at:target.at}:partAction(part,target.stage,target.at)).craft:null;scene?.dragPart(part,x,y,snap,source,craft);if(part)assemblyHint(reason||(returning?'可放回元件箱。':snap!==null?'可安裝。':'尚未對準接點。'));positionTargets(controller.state?.phase==='workshop');},rotate:(dx,dy,turn)=>{
+  if(solar.active)return solar.pan(dx,dy);
   // Dragging takes over from the automatic fly-by, never from an explicit lock.
   if(autoView&&returnCamera==='moon'&&scene?.cameraLock==='moon'){
     scene.orbitOrientation=scene.camera.quaternion.clone();
     scene.setCameraLock(null);
   }
-  if(scene?.rotate(dx,dy,false,turn))releaseReturnCamera();},zoom:value=>{if(value===undefined)return scene.zoom;releaseReturnCamera();return scene.setZoom(value)},canTwist:()=>view==='follow'&&(!scene?.cameraLock||autoView&&returnCamera==='moon'),canPan:()=>view==='orbit'||view==='plane',transformOrbit:(factor,from,to)=>{const moved=scene?.transformOrbit(factor,from,to);if(moved)releaseReturnCamera();return moved;},resetCamera:resetView,preview:(x,y,label)=>{const r=d.stage.getBoundingClientRect(),width=parseFloat(getComputedStyle(d.touchPreview).width)||144;if(d.touchPreview.hidden||((parseFloat(d.touchPreview.style.left)||0)<x&&x<(parseFloat(d.touchPreview.style.left)||0)+width))d.touchPreview.style.left=(x>r.width/2?12:r.width-width-12)+'px';d.touchPreview.style.right='auto';d.touchPreview.hidden=false;d.previewLabel.textContent=label;scene?.magnify(d.previewCanvas,x,y);},end:()=>{assemblyDrag=null;renderScene();}});
+  if(scene?.rotate(dx,dy,false,turn))releaseReturnCamera();},zoom:value=>{if(solar.active)return solar.zoom(value);if(value===undefined)return scene.zoom;releaseReturnCamera();return scene.setZoom(value)},canTwist:()=>!solar.active&&view==='follow'&&(!scene?.cameraLock||autoView&&returnCamera==='moon'),canPan:()=>solar.active||view==='orbit'||view==='plane',transformOrbit:(factor,from,to)=>{if(solar.active)return solar.transform(factor,from,to);const moved=scene?.transformOrbit(factor,from,to);if(moved)releaseReturnCamera();return moved;},resetCamera:resetView,preview:(x,y,label)=>{const r=d.stage.getBoundingClientRect(),width=parseFloat(getComputedStyle(d.touchPreview).width)||144;if(d.touchPreview.hidden||((parseFloat(d.touchPreview.style.left)||0)<x&&x<(parseFloat(d.touchPreview.style.left)||0)+width))d.touchPreview.style.left=(x>r.width/2?12:r.width-width-12)+'px';d.touchPreview.style.right='auto';d.touchPreview.hidden=false;d.previewLabel.textContent=label;scene?.magnify(d.previewCanvas,x,y);},end:()=>{assemblyDrag=null;renderScene();}});
 // Read the control after scene construction in case the browser restores its value.
 const updateGraphicsQuality=()=>scene?.setHighQuality(d.graphicsQuality.value==='high');
 d.graphicsQuality.addEventListener('change',updateGraphicsQuality);
 if(d.graphicsQuality.value==='high')updateGraphicsQuality();
-window.__rocketApp={controller,getAudio:()=>sound,getState:()=>P.clone(controller.state),getScene:()=>scene,diagnostics:()=>({interaction:interaction.diagnostics,scene:scene?.diagnostics(),frameCount,targetUpdates,actualWarp,view}),getGeometry:(part,source)=>({slots:scene?.slotPoints(part,source),parts:scene?.partPoints(),grip:scene?.gripRect()}),command,view:setView};
+window.__rocketApp={controller,getAudio:()=>sound,getState:()=>P.clone(controller.state),getScene:()=>scene,diagnostics:()=>({solar:solar.diagnostics(),interaction:interaction.diagnostics,scene:scene?.diagnostics(),frameCount,targetUpdates,actualWarp,view}),getGeometry:(part,source)=>({slots:scene?.slotPoints(part,source),parts:scene?.partPoints(),grip:scene?.gripRect()}),command,view:setView};
 function animate(now){const drawn=scene?.renderCount,interval=lastFrame?now-lastFrame:0;const physicsNow=performance.now(),elapsed=controller.running&&physicsTime?(physicsNow-physicsTime)/1000:0;physicsTime=controller.running?physicsNow:0;lastFrame=now;frameCount++;
   // Display scale can change without CSS resize or a resolution event.
   if(scene&&scene.deviceRatio!==devicePixelRatio)scene.resize();
@@ -1019,12 +1056,15 @@ function animate(now){const drawn=scene?.renderCount,interval=lastFrame?now-last
   if(controller.running&&controller.state?.flight&&!renderLost){const f=RocketRecovery.selected(controller.state.flight);const separation=RocketRuntime.separationPlayback(controller.state.flight);const step=separation.active?Math.min(.25,elapsed):RocketRuntime.warpLimit(controller.state.flight,separation)===1?Math.min(.05,elapsed):elapsed;const rate=RocketRuntime.advanceFrame(controller,step,warp);warpSeconds+=elapsed;warpElapsed+=rate*step;if(warpSeconds>=.5){actualWarp=warpElapsed/warpSeconds;warpSeconds=warpElapsed=0;}if(!f.lunar&&f.t-trailTime>=1){trail.push(f.state.slice(0,3));if(trail.length>600)trail.shift();trailTime=f.t;}if(now-lastHud>100||!controller.running){lastHud=now;hudDue=true;}}
   // Advance all effects first. HUD refresh and camera changes share this frame's draw.
   if(!document.hidden&&!renderLost&&scene?.view==='factory'&&scene.hangar.rig.advance(now))scene.cameraDirty=true;
-  scene?.advanceCameraReturn(now);
-  const effectsDirty=scene?.animateEffects(now,false);
-  if(!document.hidden&&!renderLost&&updateForecast(interval))hudDue=true;
+  if(!solar.active)scene?.advanceCameraReturn(now);
+  const effectsDirty=!solar.active&&scene?.animateEffects(now,false);
+  if(!document.hidden&&!renderLost&&(!solar.active||d.instruments.open)&&updateForecast(interval))hudDue=true;
   if(hudDue)render();
-  if(scene&&(scene.cameraDirty||scene.renderCount===drawn&&(controller.running||effectsDirty)))scene.draw();
-  if(controller.running)scene?.observeFrame(interval,now);else scene?.resetFrameSample();
+  if(solar.active){
+    try{solar.tick(now)}catch{solar.close();toast('日心圖暫時未能顯示，已返回原視角。')}
+  }
+  else if(scene&&(scene.cameraDirty||scene.renderCount===drawn&&(controller.running||effectsDirty)))scene.draw();
+  if(!solar.active&&controller.running)scene?.observeFrame(interval,now);else scene?.resetFrameSample();
   if(scene?.renderCount!==markerFrame||renderLost){markerFrame=scene?.renderCount;updateNavigationMarkers();}
   syncSound();if(controller.editable&&scene&&targetFrame!==scene.renderCount)positionTargets(EDIT_PHASE()==='workshop');requestAnimationFrame(animate);
 }
