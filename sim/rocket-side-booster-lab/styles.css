@@ -678,7 +678,7 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app #lunarOrbitStart::before{content:"";position:static;display:block;width:17px;height:17px;background:radial-gradient(circle at 70% 27%,#fffbee 46%,#1c7973 48%);border-radius:50%}
 #app #moreMissions{position:absolute;right:max(8px,env(safe-area-inset-right));top:100%;width:min(350px,95vw);grid-template-columns:1fr 1fr;gap:6px;margin:2px 0;background:#fffdf2;padding:10px;border:1px solid #a0c2b3;border-radius:16px;box-shadow:0 5px 25px #04243152}
 #app #moreMissions{max-height:65dvh;overflow:auto;overscroll-behavior:contain}
-#app #moreMissions :is(#deepMission,#departureMission){background:#175957;color:#fff4d5}
+#app #moreMissions :is(#deepMission,#departureMission,#probeMission){background:#175957;color:#fff4d5}
 #app #serviceKit{grid-column:1/-1;display:grid;grid-template-columns:minmax(100px,1.5fr) minmax(90px,1fr) auto;gap:5px;align-items:center}
 #app #serviceKit select,#app #kitRemove,#deepOptions select{padding:5px;border:1px solid #8bb2a5;border-radius:10px;background:#fffdf6;color:#174d4b;min-width:0;font:inherit;min-height:44px;margin:0}
 #app #serviceKit #kitHint{grid-column:1/-1;padding:1px 4px;color:#305f57;font:13px/1.4 system-ui}

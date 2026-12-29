@@ -8,7 +8,7 @@ const outcomes={flyby:'已完成月球飛掠','lunar-pass':'已掠過月球，�
   'moon-impact':'撞擊月球','earth-impact':'撞擊地球',
   'ephemeris-end':'已到達日月星曆終點',landed:'已安全降落','destroyed':'隔熱防護耗盡'};
 
-export function installLunarControls(d,{controller,launchAllowed,command,setView,fmt}){
+export function installLunarControls(d,{controller,launchAllowed,command,setView,fmt,openProbe}){
   const L=()=>window.RocketLunar;
   let loading=false,failure=null;
   let editSerial=0;
@@ -31,6 +31,10 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
   d.startDeep.onclick=()=>prepare('lunar-orbit-start',d.deepSize.value);
   d.launchDeep.onclick=()=>prepare('lunar-landing-launch',d.deepSize.value);
   let guide;
+  d.probeMission.onclick=()=>{
+    d.practiceMenu.click();
+    prepare('probe');
+  };
   d.departureMission.onclick=()=>{
     d.moreMissions.hidden=true;
     d.practiceMenu.setAttribute('aria-expanded','false');
@@ -43,19 +47,19 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
     const orbit=type==='lunar-orbit-start';
     if(loading||(!loadout&&!launchAllowed()))return;
     if(type==='launch-lunar'&&!L()?.compatible(controller.state.craft))return;
-    const origin=controller.state,serial=editSerial;
+    const origin=controller.state,serial=editSerial,probe=type==='probe',design=probe&&JSON.stringify(origin.craft);
     const current=()=>controller.state===origin&&editSerial===serial;
-    loading=true;
+    loading=true;d.deepMission.disabled=true;
     if(service){d.startDeep.disabled=d.launchDeep.disabled=d.deepSize.disabled=true;d.deepError.hidden=false;d.deepError.textContent='正在準備服務艙及星曆…';}
     failure=null;
-    d.quickStatus.hidden=!groundReturn&&!orbit;
-    d.quickStatus.textContent=orbit?'正在準備環月軌道…':'正在準備自由返回航線…';
+    d.quickStatus.hidden=!groundReturn&&!orbit&&!probe;
+    d.quickStatus.textContent=probe?'正在準備探測器…':orbit?'正在準備環月軌道…':'正在準備自由返回航線…';
     if(lunarLanding)d.lunarLandingHint.textContent='正在準備登月航線…';
     if(orbit)d.lunarOrbitHint.textContent='正在準備環月軌道…';
-    else if(!lunarLanding)(groundReturn?d.lunarTransferHint:d.lunarPreparation).textContent=groundReturn||returning?'正在準備自由返回航線…':'正在準備月球飛掠…';
-    d.departureMission.disabled=d.lunarOrbitStart.disabled=d.lunarLandingLaunch.disabled=d.lunarReturn.disabled=d.lunarReturnShortcut.disabled=d.lunarTransfer.disabled=d.lunarLaunch.disabled=d.lunarLoadout.disabled=true;
+    else if(!lunarLanding&&!probe)(groundReturn?d.lunarTransferHint:d.lunarPreparation).textContent=groundReturn||returning?'正在準備自由返回航線…':'正在準備月球飛掠…';
+    d.probeMission.disabled=d.departureMission.disabled=d.lunarOrbitStart.disabled=d.lunarLandingLaunch.disabled=d.lunarReturn.disabled=d.lunarReturnShortcut.disabled=d.lunarTransfer.disabled=d.lunarLaunch.disabled=d.lunarLoadout.disabled=true;
     try{
-      await loadModules();
+      if(probe)await import('./celestial.js');else await loadModules();
       if(service)await import('./service-art.js');
       if(departure&&!guide){
         const {installDeparture}=await import('./departure-guide.js');
@@ -71,6 +75,11 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
         controller.lunarBytes=raw;
       }
       if(!current())return;
+      if(probe){
+        const {mountProbe}=await import('./probe-ui.js');
+        if(current()&&!d.deepOptions.open&&origin.phase==='workshop'&&JSON.stringify(origin.craft)===design&&launchAllowed())openProbe(mountProbe);
+        return;
+      }
       if(service&&lunarLanding){
         d.deepError.textContent='正在載入發射場，首次顯示可能需時。';
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -86,12 +95,12 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
       }
     }catch(_){if(current())failure=type;}
     finally{
-      loading=false;
+      loading=false;d.deepMission.disabled=false;
       if(service){
         d.startDeep.disabled=d.launchDeep.disabled=d.deepSize.disabled=false;
         d.deepError.textContent='未能載入，請重試。';
       }
-      d.quickStatus.hidden=!failure||!groundReturn&&!orbit;
+      d.quickStatus.hidden=!failure||!groundReturn&&!orbit&&!probe;
       if(!d.quickStatus.hidden)d.quickStatus.textContent='航線未能載入，請重試。';
       controller.emit();
     }
@@ -172,14 +181,14 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
     if(s.phase==='workshop'&&!loading){
       const ready=L()?.compatible(s.craft);
       d.lunarReturn.disabled=d.lunarReturnShortcut.disabled=d.lunarTransfer.disabled=!launchAllowed();
-      d.departureMission.disabled=d.lunarOrbitStart.disabled=d.lunarLandingLaunch.disabled=!launchAllowed();
+      d.probeMission.disabled=d.departureMission.disabled=d.lunarOrbitStart.disabled=d.lunarLandingLaunch.disabled=!launchAllowed();
       d.lunarLandingHint.textContent=failure==='lunar-landing-launch'?'未能準備登月航線。請重試。':landingHint;
       d.lunarOrbitHint.textContent=failure==='lunar-orbit-start'?'未能準備環月軌道。請重試。':orbitHint;
       d.lunarTransferHint.textContent=failure==='lunar-return-launch'?'未能準備自由返回航線。請重試。':transferHint;
       d.lunarLoadout.disabled=false;
       d.lunarLaunch.disabled=!ready||!launchAllowed();
       d.lunarPreparation.textContent=failure==='lunar-return'?'未能準備自由返回航線。請重試。':
-        failure&&!['lunar-return-launch','lunar-orbit-start','lunar-landing-launch'].includes(failure)?'未能準備月球飛掠。請重試。':ready?'示範火箭已就緒。':'可自行組裝，或載入示範火箭。';
+        failure&&!['probe','lunar-return-launch','lunar-orbit-start','lunar-landing-launch'].includes(failure)?'未能準備月球飛掠。請重試。':ready?'示範火箭已就緒。':'可自行組裝，或載入示範火箭。';
     }
     d.lunarPanel.hidden=!l||Boolean(l.landingMission);
     d.lunarMilestone.hidden=!l?.freeReturn&&!l?.landingMission;

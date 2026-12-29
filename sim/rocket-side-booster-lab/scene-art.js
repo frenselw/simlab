@@ -232,7 +232,7 @@ float cloudCover(vec3 ray,out vec3 cloudUp){
 float starContrast(vec3 ray){
  if(uCelestial<.5)return 1.;
  float sun=discOffset(ray,uSunDisc),moon=discOffset(ray,uMoonDisc);
- float solar=smoothstep(uSunDisc.w,.11,sun);
+ float solar=dot(ray,uSunDisc.xyz)>0.0?smoothstep(uSunDisc.w,max(.11,uSunDisc.w+.01),sun):1.;
  float lunar=1.-(1.-smoothstep(uMoonDisc.w,.135,moon))*(1.-uSpace)*uMoonSource.w;
  return solar*lunar;
 }
@@ -324,7 +324,7 @@ void main(){
     color=mix(color,lunar,1.0-smoothstep(uMoonDisc.w-moonEdge,uMoonDisc.w+moonEdge,moon));
    }
    float glow=max(.025,2.5*uSunDisc.w);
-   if(sun<glow){
+   if(dot(ray,uSunDisc.xyz)>0.0&&sun<glow){
     vec3 behind=color;
     color+=vec3(.42,.30,.15)*(1.0-smoothstep(uSunDisc.w,glow,sun));
     float r=sun/max(.00001,uSunDisc.w),edge=max(.000001,sunEdge);

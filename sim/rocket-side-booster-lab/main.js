@@ -28,7 +28,15 @@ for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEve
 
 const launchAllowed=()=>Boolean(scene?.flightReady&&!scene.lost&&!renderLost);
 const controller=new RocketRuntime.Controller(render,launchAllowed);
-const renderLunar=installLunarControls(d,{controller,launchAllowed,command,setView,fmt});
+const renderLunar=installLunarControls(d,{controller,launchAllowed,command,setView,fmt,openProbe});
+function openProbe(mount){
+  interaction?.cancel();closeSound();controller.pause();
+  controller.probe=mount(d,controller,scene,()=>{
+    controller.probe=null;lastFrame=physicsTime=0;
+    scene.resize();render();d.practiceMenu.focus({preventScroll:true});
+  });
+  syncSound();
+}
 let returnCamera=null,separationCamera=null,forecastJob=null,markerFrame=-1,lastLunarTrailSize=0,lastLunarHandoff=null;
 let skyData=null,skyStart=Sky.DEFAULT_START;
 const cameraLockLabels={sun:'太陽',moon:'月球',earth:'地球'};
@@ -369,6 +377,7 @@ function updateBuildGuide(craft,complete,twr){
 }
 
 function render(){
+  if(controller.probe)return;
   if(!controller.running){physicsTime=0;warpSeconds=warpElapsed=0;}else if(!physicsTime)physicsTime=performance.now();
   const s=controller.state,editable=controller.editable,phase=EDIT_PHASE();
   d.notice.hidden=!controller.notice;d.notice.textContent=controller.notice;
@@ -616,6 +625,7 @@ function syncStageViews(f){
 }
 function displayMission(){return Boolean(controller.state?.flight?.upperStage);}
 function renderScene(){
+  if(controller.probe)return;
   const s=controller.state;
   if(watching&&(s.phase==='ended'||!s.flight||!watching.update(s.flight))){
     if(s.flight&&s.phase!=='ended')toast(watching.name+'已結束飛行，鏡頭已返回操控對象。');
@@ -726,7 +736,7 @@ function renderScene(){
 
 }
 function syncSound(){
-  const f=RocketRecovery.selected(controller.state?.flight),live=controller.editable&&!renderLost&&!document.hidden;
+  const f=RocketRecovery.selected(controller.state?.flight),live=!controller.probe&&controller.editable&&!renderLost&&!document.hidden;
   const pieces=f&&scene?.boosterDrop?.pieces.map((p,i)=>{const distance=Math.hypot(...p.coast.state.slice(0,3).map((v,j)=>v-f.state[j]));let pan=0;if(sound.enabled&&live&&controller.running){const x=scene.project(p.body.position).x,center=scene.project(scene.rocket.position).x;pan=Math.max(-.95,Math.min(.95,(x-center)/Math.max(1,d.stage.clientWidth*.3)));}return {id:p.coast.start+':'+i,coast:p.coast,distance,pan};})||[];
   sound.update({flight:f,live,running:controller.running,workshop:controller.state?.phase==='workshop',pieces});
   const status=!sound.enabled||sound.volume===0?'聲音已靜音':!sound.musicEnabled?'太空音樂已關閉':!live||!controller.running?'音樂已暫停':!sound.musicMood?'升至 100 km 後漸入音樂':sound.musicMood==='orbit'?'正在播放：深空軌道':'正在播放：太空漂浮';
@@ -1087,7 +1097,7 @@ fetch(new URL('./assets/sky-ephemeris.json',import.meta.url)).then(response=>{
 },()=>{
   d.skyAvailability.textContent='天文資料暫不可用。飛行仍可使用固定光照。';
 });
-try{const {RocketScene}=await import('./scene.js');scene=new RocketScene(d.sceneHost,fault=>{interaction?.cancel();renderLost=fault!=='restored';renderMessage=renderLost?'3D 圖像暫時中斷，飛行已暫停。恢復後請按繼續。':'';controller.pause();render();});scene.setView(view);}catch(_){renderLost=true;renderMessage='3D 圖像或本地材質未能載入。請重新整理頁面再試。';}
+try{const {RocketScene}=await import('./scene.js');scene=new RocketScene(d.sceneHost,fault=>{interaction?.cancel();renderLost=fault!=='restored';controller.probe?.fault(renderLost);renderMessage=renderLost?'3D 圖像暫時中斷，飛行已暫停。恢復後請按繼續。':'';controller.pause();render();});scene.setView(view);}catch(_){renderLost=true;renderMessage='3D 圖像或本地材質未能載入。請重新整理頁面再試。';}
 interaction=RocketInteraction.install(d,{allowed:kind=>!renderLost&&Boolean(scene)&&(kind==='camera'?Boolean(controller.state):controller.editable&&(['part','installed'].includes(kind)&&controller.state.phase==='workshop')),select:(part,source)=>{if(scene.hangar.rig.active){scene.hangar.rig.interrupt();}selectedInstalled=null;assemblyWarning();selectedPart=part;if(part==='service')import('./service-art.js').catch(()=>{});assemblyDrag={part,source};if(view!=='factory')setView('factory');assemblyHint('已選'+stageName(part)+'。');render();},label:stageName,pickPart:(x,y,touch)=>solar.active?null:scene?.pickPart(x,y,touch),slots:(part,source)=>scene?.slotPoints(part,source)||[],attach,transfer,selectedInstalled:chooseInstalled,removalHint,missed:source=>{
     const warning=removalHint(source);
     if(warning){assemblyWarning(warning);assemblyHint(warning);return;}
@@ -1110,6 +1120,10 @@ if(d.graphicsQuality.value==='high')updateGraphicsQuality();
 window.__rocketApp={controller,getAudio:()=>sound,getState:()=>P.clone(controller.state),getScene:()=>scene,diagnostics:()=>({solar:solar.diagnostics(),interaction:interaction.diagnostics,scene:scene?.diagnostics(),frameCount,targetUpdates,actualWarp,view}),getGeometry:(part,source)=>({slots:scene?.slotPoints(part,source),parts:scene?.partPoints(),grip:scene?.gripRect()}),command,view:setView};
 function animate(now){const drawn=scene?.renderCount,interval=lastFrame?now-lastFrame:0;const physicsNow=performance.now(),elapsed=controller.running&&physicsTime?(physicsNow-physicsTime)/1000:0;physicsTime=controller.running?physicsNow:0;lastFrame=now;frameCount++;
   // Display scale can change without CSS resize or a resolution event.
+  if(controller.probe){
+    controller.probe.tick(now,renderLost);
+    requestAnimationFrame(animate);return;
+  }
   if(scene&&scene.deviceRatio!==devicePixelRatio)scene.resize();
   let hudDue=false;
   if(controller.running&&controller.state?.flight&&!renderLost){const f=RocketRecovery.selected(controller.state.flight);const separation=RocketRuntime.separationPlayback(controller.state.flight);const step=separation.active?Math.min(.25,elapsed):RocketRuntime.warpLimit(controller.state.flight,separation)===1?Math.min(.05,elapsed):elapsed;const rate=RocketRuntime.advanceFrame(controller,step,warp);warpSeconds+=elapsed;warpElapsed+=rate*step;if(warpSeconds>=.5){actualWarp=warpElapsed/warpSeconds;warpSeconds=warpElapsed=0;}if(!f.lunar&&f.t-trailTime>=1){trail.push(f.state.slice(0,3));if(trail.length>600)trail.shift();trailTime=f.t;}if(now-lastHud>100||!controller.running){lastHud=now;hudDue=true;}}

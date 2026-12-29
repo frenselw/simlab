@@ -6,7 +6,7 @@ const M=require('../sim/rocket-side-booster-lab/model');
 const T=require('../sim/rocket-side-booster-lab/test-support');
 const Service=require('./rocket-service-browser-cases');
 const Approach=require('./rocket-solar-approach-browser-cases');
-const departure=process.argv.includes('--departure');
+const probe=process.argv.includes('--probe'),departure=probe||process.argv.includes('--departure');
 const pilot=require('./rocket-lunar-landing-browser-cases');
 const pack=require('./package-rocket-site');
 const root=path.resolve(__dirname,'..'),tmp=path.join(root,'output/tmp');
@@ -589,12 +589,12 @@ async function main(){
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
   const click=async selector=>{
-    if(selector==='#deepMission'||selector==='#departureMission')await click('#practiceMenu');
+    if(selector==='#deepMission'||selector==='#departureMission'||selector==='#probeMission')await click('#practiceMenu');
     const p=await H.controlPoint(cdp,selector);
     await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...p,id:1}]});
     await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   };
-  if(!movie&&!descent&&!distant&&!clouds&&!ocean)for(const name of departure?Approach.cases:process.argv.includes('--service')?Service.cases:[...Service.cases,...Approach.cases]){
+  if(!movie&&!descent&&!distant&&!clouds&&!ocean)for(const name of departure?[probe?'solar-probe':'solar-departure']:process.argv.includes('--service')?Service.cases:[...Service.cases,...Approach.cases]){
     console.log('Site',name);
     await send('Page.navigate',{url:'about:blank'});await H.delay(100);
     const url=remote?new URL('rocket-side-booster-lab/',remote).href:'http://127.0.0.1:'+server.address().port+'/index.html';
@@ -611,7 +611,7 @@ async function main(){
  }finally{
    console.log(report.errors.slice(0,2).map(x=>x.slice(0,650)));
    const mode=ocean?'ocean':clouds?'clouds':distant?'distant':descent?'descent':null;
-   fs.writeFileSync(path.join(dir,departure?(remote?'departure-pages-report.json':'departure-report.json'):remote?'service-pages-report.json':process.argv.includes('--service')?'service-report.json':mode?mode+'-'+descentLabel+'.json':movie?'world-movie-report.json':'world-report.json'),JSON.stringify(report,null,2));
+   fs.writeFileSync(path.join(dir,probe?(remote?'probe-pages-report.json':'probe-report.json'):departure?(remote?'departure-pages-report.json':'departure-report.json'):remote?'service-pages-report.json':process.argv.includes('--service')?'service-report.json':mode?mode+'-'+descentLabel+'.json':movie?'world-movie-report.json':'world-report.json'),JSON.stringify(report,null,2));
    await H.stopChrome(chrome,cdp);cdp?.close();await H.closeServer(server);
    fs.rmSync(H.validateOwnedDirectory(owned,fs.realpathSync(tmp),/^world-profile-[A-Za-z0-9]+$/,'world'),{recursive:true,maxRetries:5});
  }

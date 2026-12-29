@@ -29,6 +29,7 @@ const registeredTests = [
   'sim/rocket-side-booster-lab/lunar-flight.test.js',
   'sim/rocket-side-booster-lab/service.test.js',
   'sim/rocket-side-booster-lab/departure.test.js',
+  'sim/rocket-side-booster-lab/solar-probe.test.js',
   'sim/rocket-side-booster-lab/recovery.test.js',
   'sim/rocket-side-booster-lab/art.test.js',
   'sim/rocket-side-booster-lab/forest.test.js',

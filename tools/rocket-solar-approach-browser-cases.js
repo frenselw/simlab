@@ -1,7 +1,90 @@
 'use strict';
 const assert=require('node:assert/strict');
-const cases=['solar-departure'];
+const cases=['solar-departure','solar-probe'];
+async function flyProbe({call,click,shot,wait,label,resize}){
+  const act=code=>call('{const p=app.controller.probe,f=p?.state;'+code+'}');
+  const picture=s=>shot(label+'-solar-probe-'+s);
+  const ready=async()=>{
+    await click('#probeMission');
+    await wait(()=>act('return !!p&&!!document.querySelector("#pNext")'),'probe ready');
+    await act('return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  };
+  const design=await act('return JSON.stringify(app.controller.state.craft)');
+  assert(await act("return !performance.getEntriesByType('resource').some(r=>/probe-(ui|scene|controls)|solar-(thermal|probe)/.test(r.name))"));
+  await ready();
+  assert(await act('return app.getScene().renderer.info.render.calls<=4'));
+  await picture('ready');
+  await click('#pNext');
+  assert(await act('return f.auto&&f.run&&!f.lit'));
+  await act('p.advance(2000000)');
+  assert(await act('return !f.run&&f.passed>13*86400&&f.shield<1330&&f.fuel===260'));
+  await picture('peri');
+  await click('#pMap');
+  await wait(()=>act('return p.diagnostics().points>1'),'probe worker');
+  await picture('map');
+  await click('#pHud');await picture('data');await click('#pClose');
+  await click('#pMap');
+  assert(await act('return !p.diagnostics().worker'));
+  if(resize){
+    for(let i=0;i<20;i++){
+      await click('#pMap');
+      await wait(()=>act('return p.diagnostics().worker'),'map opened');
+      await click('#pMap');
+      assert(await act('return !p.diagnostics().worker&&document.querySelector("#pPlot").width===1'));
+    }
+  }
+  await click('#pMode');
+  await click('#pNext');
+  await act('p.advance(20)');
+  assert(await act('return !f.run&&f.guide&&Math.abs(f.offset+90)<.001'));
+  await click('#pPlay');await act('p.advance(100)');
+  assert(await act('return !f.run&&f.busHot&&!f.ended'));
+  await click('#pFocus');await click('#pMap');
+  assert(await act('return document.querySelector("#pRescue").getBoundingClientRect().height>=44'));
+  await click('#pMap');await click('#pFocus');
+  await picture('danger');
+  if(resize){
+    for(const [w,h] of [[320,500],[667,320],[844,390],[768,1024],[1280,800],[390,844]]){
+      await resize(w,h);
+      if(w<900)await picture('warning-'+w);
+      const clipped=await act(`return [...document.querySelectorAll('#probe button,#probe select')].filter(e=>{
+        const r=e.getBoundingClientRect();
+        return r.width>0&&(r.left<-.5||r.right>innerWidth+.5||r.height<43.9||r.width<43.9||r.bottom>innerHeight+.5||!e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)));
+      }).map(e=>e.id||e.textContent)`);
+      assert.deepEqual(clipped,[],'probe '+w+' '+clipped);
+    }
+  }
+  await click('#pRescue');await click('#pPlay');await act('p.advance(30)');
+  assert(await act('return f.auto&&!f.ended&&Math.abs(f.offset)<.001'));
+  await click('#pBack');
+  assert(await act('return !p&&JSON.stringify(app.controller.state.craft)==='+JSON.stringify(design)));
+  await ready();await click('#pMode');await click('#pNext');await act('p.advance(20)');
+  await click('#pIgnite');await act('p.advance(200)');
+  assert(await act('return !f.run&&f.lit&&Math.abs(f.dv-1200)<.001'));
+  await picture('burn');
+  await click('#pMode');await click('#pPlay');await act('p.advance(2000000)');
+  assert(await act('return !f.run&&f.passed&&f.warm&&f.shield<1390'));
+  await picture('retro');
+  await click('#pNext');await act('p.advance(2000000)');
+  assert(await act("return f.ended==='觀察期結束'&&!f.run"));
+  await click('#pBack');
+  await ready();await click('#pMode');await click('#pNext');await act('p.advance(20)');
+  await click('#pIgnite');await act('p.advance(200)');
+  await click('#pPlay');await act('p.advance(200)');
+  assert(await act('return !f.fuel&&!f.lit&&!f.run'));
+  await click('#pMode');await click('#pPlay');await act('p.advance(2000000)');
+  assert(await act("return f.stop==='盾溫過高'&&!f.ended"));
+  await click('#pPlay');await act('p.advance(20000)');
+  await click('#pPlay');await act('p.advance(20000)');
+  assert(await act("return f.ended==='盾體失效'&&!f.run&&!f.lit"));
+  await picture('failure');await click('#pBack');
+  assert(await act("return performance.getEntriesByType('resource').filter(r=>r.name.endsWith('lunar-ephemeris.bin.gz')).length===1"));
+  await click('#lunarOrbitStart');
+  await wait(()=>act('return app.controller.state.flight?.lunar?.handoff==="ready"'),'original direct orbit');
+  assert(await act('return app.controller.running&&!app.controller.state.flight.departure'));
+}
 async function run(name,{call,click,shot,wait,label,resize}){
+  if(name==='solar-probe')return flyProbe({call,click,shot,wait,label,resize});
   const act=code=>call('{const c=app.controller,f=c.state.flight,d=f?.departure;'+code+'}');
   const until=(test,title)=>wait(()=>act('return '+test),title);
   const picture=part=>shot(label+'-'+name+'-'+part);

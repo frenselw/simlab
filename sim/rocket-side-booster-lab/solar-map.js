@@ -32,16 +32,23 @@ function sun(c,x,y,r){
   }
   c.restore();
 }
-function paint(c,w,h,ref,frame,history,p,view,top,blend){
+export function paint(c,w,h,ref,frame,history,p,view,top,blend){
+  const probe=frame.flight.kind==='probe';
   const short=h-top<295,margin=short?24:45,bottom=h-(short?40:60);
-  const earth=plane(...frame.earth),ship=plane(...frame.ship),moon=plane(...frame.moon);
+  const earth=probe?[0,0]:plane(...frame.earth),ship=plane(...frame.ship),moon=probe?earth:plane(...frame.moon);
   const lo=[Math.min(0,earth[0],ship[0]),Math.min(0,earth[1],ship[1])],hi=[Math.max(0,earth[0],ship[0]),Math.max(0,earth[1],ship[1])];
   const data=p.curve?.data;
-  for(const q of history){
+  const paths=view.paths,historyPath=paths?.series(history,false),predictionPath=data&&paths?.series(data,true);
+  if(paths){
+    if(!view.camera){
+      paths.fit(historyPath,0,lo,hi);
+      if(data)paths.fit(predictionPath,p.index/7,lo,hi);
+    }
+  }else for(const q of history){
     const v=plane(q.x,q.y,q.z);
     for(let j=0;j<2;j++){lo[j]=Math.min(lo[j],v[j]);hi[j]=Math.max(hi[j],v[j]);}
   }
-  if(data)for(let i=p.index;i<data.length;i+=7){
+  if(data&&!paths)for(let i=p.index;i<data.length;i+=7){
     const v=plane(data[i+1],data[i+2],data[i+3]);
     for(let j=0;j<2;j++){lo[j]=Math.min(lo[j],v[j]);hi[j]=Math.max(hi[j],v[j]);}
   }
@@ -78,13 +85,16 @@ function paint(c,w,h,ref,frame,history,p,view,top,blend){
   path('#8fbac960',1.2);
   for(const q of ref)c.lineTo(...project(q));
   finish();
-  const [sx,sy]=project(ship),[ex,ey]=project(earth),[mx,my]=project(moon);
+  let [sx,sy]=project(ship);
+  const [ex,ey]=project(earth),[mx,my]=project(moon);
   path(gold,2.6);
-  for(const q of history)c.lineTo(...project(plane(q.x,q.y,q.z)));
+  if(paths)paths.draw(c,historyPath,0,x,y,scale,w,h,sx,sy);
+  else for(const q of history)c.lineTo(...project(plane(q.x,q.y,q.z)));
   c.lineTo(sx,sy);finish();
   if(data){
     path(p.stale?'#97dfef88':blue,2.2,[6,5]);c.moveTo(sx,sy);
-    for(let i=p.index;i<data.length;i+=7){
+    if(paths)paths.draw(c,predictionPath,p.index/7,x,y,scale,w,h,sx,sy);
+    else for(let i=p.index;i<data.length;i+=7){
       const dest=project(plane(data[i+1],data[i+2],data[i+3]));
       if(scale>10000){
         // Hermite endpoint velocities become the control points of a cubic.
@@ -96,7 +106,7 @@ function paint(c,w,h,ref,frame,history,p,view,top,blend){
     }
     finish();
   }
-  const r=short?11:clamp(scale*.00465,18,50);
+  const r=probe?clamp(Math.hypot(x-sx,y-sy)*.35,3,short?10:19):short?11:clamp(scale*.00465,18,50);
   if(x>=-r*5&&x<=w+5*r&&y>=-5*r&&y<=h+5*r)sun(c,x,y,r);
   const joined=Math.hypot(ex-mx,ey-my)<38,near=Math.hypot(ex-sx,ey-sy)<64;
   function planet(a,b){
@@ -104,7 +114,7 @@ function paint(c,w,h,ref,frame,history,p,view,top,blend){
     circle(c,a-2,b-2,3.4,'#92d4a3');circle(c,a+2,b+2,2.3,'#98d9a1');
   }
   if(!joined)circle(c,mx,my,4,'#d9d6cb');
-  if(!near)planet(ex,ey);
+  if(!probe&&!near)planet(ex,ey);
   function label(a,b,name,color,dir,off=0,icon=false){
     if(a<0||a>w||b<0||b>h)return;
     c.font='bold '+(short?12:14)+'px system-ui';
@@ -131,10 +141,19 @@ function paint(c,w,h,ref,frame,history,p,view,top,blend){
   if(!short&&Math.hypot(x-sx,y-sy)>80){
     c.font='bold 13px system-ui';c.textAlign='center';c.fillStyle='#ffdb98';c.fillText('太陽',x,y+r+19);
   }
+  if(probe&&Math.hypot(sx-x,sy-y)<r+20&&sx>=0&&sx<=w&&sy>=0&&sy<=h){
+    const tx=sx+(sx<w/2?1:-1)*42;
+    path(ink,1);c.moveTo(sx,sy);c.lineTo(tx,sy);finish();
+    circle(c,sx,sy,2,ink);sx=tx;
+  }
   const dir=sy<(top+bottom)/2?1:-1;
-  label(ex,ey,joined?'地月':'地球',blue,near?-dir:1,near?20:16,near);
+  if(!probe)label(ex,ey,joined?'地月':'地球',blue,near?-dir:1,near?20:16,near);
   if(!joined)label(mx,my,'月球',ink,-dir,18);
-  label(sx,sy,'飛船',ink,dir,short?14:25);
+  label(sx,sy,probe?'探測器':'飛船',ink,dir,short?14:25);
+  if(probe){
+    const axis=plane(...frame.shield),a=Math.atan2(-axis[1],axis[0]);
+    path('#ffd179',3);c.arc(sx,sy,14,a-.8,a+.8);finish();
+  }
   circle(c,sx,sy,13,'#fff9cc25');circle(c,sx,sy,8,'#11263b');
   c.save();c.translate(sx,sy);
   const v=plane(...frame.ship.slice(3));c.rotate(Math.atan2(-v[1],v[0]));
@@ -148,7 +167,7 @@ function paint(c,w,h,ref,frame,history,p,view,top,blend){
   c.fillText(Number(bar.toPrecision(1))+' AU',bx+6+length,h-32);
   const line=(a,col,dash,title)=>{path(col,2,dash);c.moveTo(a,h-14);c.lineTo(a+18,h-14);finish();c.fillStyle=ink;c.fillText(title,a+23,h-14)};
   const tiny=data&&Math.hypot(data.at(-6)-frame.ship[0],data.at(-5)-frame.ship[1],data.at(-4)-frame.ship[2])*scale/AU<15;
-  line(36,gold,[],'實際');line(94,blue,[4,3],tiny&&!p.stop?'關機預測 · 放大飛船查看':'若關機 · '+status(p,frame.flight));
+  line(36,gold,[],'實際');line(94,blue,[4,3],probe?(p.suspended?'推進中 · 暫停預測':frame.flight.ended?'已結束':data?'關機預測 · 不計熱損毀':p.failed?'短程預測暫缺':'預測中…'):tiny&&!p.stop?'關機預測 · 放大飛船查看':'若關機 · '+status(p,frame.flight));
   return scale;
 }
 
