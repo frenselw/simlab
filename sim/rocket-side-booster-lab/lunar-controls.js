@@ -8,7 +8,7 @@ const outcomes={flyby:'已完成月球飛掠','lunar-pass':'已掠過月球，�
   'moon-impact':'撞擊月球','earth-impact':'撞擊地球',
   'ephemeris-end':'已到達日月星曆終點',landed:'已安全降落','destroyed':'隔熱防護耗盡'};
 
-export function installLunarControls(d,{controller,launchAllowed,command,setView,fmt,openProbe}){
+export function installLunarControls(d,{controller,launchAllowed,command,setView,fmt,openProbe,toast}){
   const L=()=>window.RocketLunar;
   let loading=false,failure=null;
   let editSerial=0;
@@ -121,24 +121,38 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
     if(command({type:'moon-resume'}))controller.play();
   });
   d.lunarTakeover.addEventListener('click',()=>{if(command({type:'moon-takeover'}))controller.state.flight.service||controller.state.flight.departure?controller.pause():controller.play();});
-  let checkToken=0;
+  let checking=null;
+  function cancelCheck(){
+    if(!checking)return;
+    checking=null;
+    d.lunarAutoLand.textContent=controller.state.flight?.service?'分離並自動登月':'自動登月';
+  }
+  // No modal while the orbit preview runs. A new pilot action supersedes it.
+  for(const type of ['pointerdown','click','keydown'])d.app.addEventListener(type,e=>{
+    if(checking&&(e.key==='Escape'||!d.lunarAutoLand.contains(e.target)))cancelCheck();
+  },true);
+  window.addEventListener('blur',cancelCheck);
+  document.addEventListener('visibilitychange',cancelCheck);
   d.lunarAutoLand.addEventListener('click',()=>{
+    if(checking){cancelCheck();return;}
+    if(!launchAllowed())return;
     const f=controller.state.flight;
     if(!f?.craft.service){if(command({type:'moon-auto-land'}))controller.play();return;}
-    if(d.checkOrbit.open)return;
-    controller.pause();
-    const token=++checkToken,job=L().preflight(f,controller.lunarTable);
-    d.checkStatus.textContent='檢查分離後的環月軌道…';
-    d.checkOrbit.showModal();
+    if(controller.running)controller.pause();
+    const job=L().preflight(f,controller.lunarTable);
+    checking={job,f,time:f.t,service:f.service,handoff:f.lunar.handoff};
+    d.lunarAutoLand.textContent='取消檢查';
     const run=()=>{
-      if(token!==checkToken||!d.checkOrbit.open||controller.state.flight!==f||controller.running)return;
+      if(checking?.job!==job)return;
+      if(!launchAllowed()||controller.state.flight!==f||controller.running||f.t!==checking.time||
+        f.service!==checking.service||f.lunar.handoff!==checking.handoff||document.hidden)return cancelCheck();
       const deadline=performance.now()+2;
       let result;
       do{result=job.next();}while(!result.done&&performance.now()<deadline);
       if(!result.done){requestAnimationFrame(run);return;}
-      if(result.value){d.checkStatus.textContent=result.value;return;}
-      d.checkOrbit.close();
-      if(command({type:'service-land'}))controller.play();
+      cancelCheck();
+      if(result.value){toast(result.value);return;}
+      command({type:'service-land'});
     };
     requestAnimationFrame(run);
   });
@@ -184,6 +198,7 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
   });
   return function render(forecast){
     const s=controller.state,f=s.flight,l=f?.lunar;
+    if(checking&&(!launchAllowed()||f!==checking.f||controller.running||f.service!==checking.service||l.handoff!==checking.handoff))cancelCheck();
     if(guide)guide(f);
     if(s.phase==='workshop'&&!loading){
       const ready=L()?.compatible(s.craft);
@@ -221,7 +236,7 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
         'moon-landed':'已安全着陸月面','moon-hard-landing':'月面硬着陸','moon-impact':f.service?'服務艙未分離，撞擊月面':'撞擊月球',
         'earth-impact':'撞擊地球','service-return':'抵達地球大氣層，本任務未模擬再入','moon-orbit-failed':'未能確認穩定環月，控制仍鎖定',
         'ephemeris-end':'已到達日月星曆終點'
-      }[l.outcome]||(l.clearanceWarning?'未能確認安全軌道，已暫停，請手動接手':l.handoff==='clearing'?'正在確認安全分離':ready&&f.service?'自動登月會拋下服務艙及 '+fmt(f.service.fuel,0)+' kg 燃料':manual&&f.service&&f.moon.surface?.height<5000?'請先關機並分離服務艙，才能着陸':manual&&f.service?(f.service.fuel?'服務艙推進 · 登月艙備用':'服務艙用盡，請分離後再點火'):ready?'穩定環月中 · 選擇登月方式':manual?'手動操控登月艙':
+      }[l.outcome]||(l.clearanceWarning?'未能確認安全軌道，已暫停，請手動接手':l.handoff==='clearing'?'分離中':manual&&f.service&&f.moon.surface?.height<5000?'請先關機並分離服務艙，才能着陸':manual&&f.service?(f.service.fuel?'服務艙推進 · 登月艙備用':'服務艙用盡，請分離後再點火'):ready?'穩定環月中 · 選擇登月方式':manual?'手動操控登月艙':
         l.handoff==='auto'?landingPhases[l.auto.phase]:
         l.capturePhase==='align'?'自動轉向':l.capturePhase==='burn'?'自動制動入軌':
         l.capturePhase==='settle'?'環月滑行及軌道核對':f.t>=l.transferCutoff?'自由返回航線 · 奔月途中':'自動發射及奔月點火');
@@ -246,7 +261,7 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
       d.lunarTakeover.hidden=!ready||ended;
       d.lunarTakeover.textContent=f.departure&&ready?(f.departure.stage==='window'?'接手登月艙':'立即接手'):f.service?'接手飛行':'接手登月艙';
       d.lunarAutoLand.hidden=ended||!ready&&!(manual&&f.craft.service&&!l.auto&&!f.controls.lit&&!l.braking&&RocketParts.clear(f)&&f.moon.bound&&f.moon.hp>=80000&&f.moon.ha<=120000&&f.capsule.fuel>=250);
-      d.lunarAutoLand.textContent=f.service?'分離並自動登月':'自動登月';
+      d.lunarAutoLand.textContent=checking?'取消檢查':f.service?'分離並自動登月':'自動登月';
       if(f.departure&&ready&&!ended){
         d.lunarLandingStatus.textContent=f.departure.message;
         d.lunarAutoLand.textContent='自動登月';

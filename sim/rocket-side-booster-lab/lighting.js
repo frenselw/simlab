@@ -35,7 +35,12 @@
    let visibility=shaded.get(material);
    if(!visibility){
     visibility={value:bodyVisibility,receiver:{value:receiver}};shaded.set(material,visibility);const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
-    material.onBeforeCompile=shader=>{compile.call(material,shader);Object.assign(shader.uniforms,uniforms,{uBodySunVisibility:visibility,uLightReceiver:visibility.receiver});shader.vertexShader='varying vec3 vShadowWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',`vec4 shadowPoint=vec4(transformed,1.0);
+    material.onBeforeCompile=shader=>{compile.call(material,shader);
+    if(material.userData?.serviceHull){
+      shader.uniforms.uServiceFill=material.userData.serviceHull;
+      shader.fragmentShader='uniform float uServiceFill;\n'+shader.fragmentShader;
+    }
+    Object.assign(shader.uniforms,uniforms,{uBodySunVisibility:visibility,uLightReceiver:visibility.receiver});shader.vertexShader='varying vec3 vShadowWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',`vec4 shadowPoint=vec4(transformed,1.0);
  #ifdef USE_INSTANCING
  shadowPoint=instanceMatrix*shadowPoint;
  #endif
@@ -65,10 +70,10 @@
      outgoingLight+=diffuseColor.rgb*(moon+fill)*(1.-smoothstep(.1,.25,range))*(1.-solarVisibility*max(0.,incidence));
    }
  }`:''}
- ${material.userData?.serviceHull?`if(uShadowEnabled>.5) {
+ ${material.userData?.serviceHull?`if(uShadowEnabled>.5 && uServiceFill>0.) {
     float bounce=.32+.38*max(0.,dot(normal,normalize(vec3(-.5,.7,.5))));
-    outgoingLight+=diffuseColor.rgb*vec3(.44,.57,.68)*bounce*(1.-solarVisibility*max(0.,incidence));
-    outgoingLight+=vec3(.09,.16,.2)*edge*edge;
+    outgoingLight+=uServiceFill*(diffuseColor.rgb*vec3(.44,.57,.68)*bounce*(1.-solarVisibility*max(0.,incidence))
+        +vec3(.09,.16,.2)*edge*edge);
  }`:''}
  outgoingLight+=diffuseColor.rgb*localIllumination(vShadowWorld,worldNormal,${material.userData?.vapour?'0.0':'1.0'});
  #include <opaque_fragment>`);};material.customProgramCacheKey=()=>key+'-planet-shadow'+(material.userData?.serviceHull?'-service':'')+(material.userData?.noRimLight?'-terrain':'');material.needsUpdate=true;

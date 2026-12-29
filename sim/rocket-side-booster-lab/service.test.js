@@ -64,6 +64,7 @@ for(const service of ['standard','deep']){
     do{result=task.next();}while(!result.done);
     assert(result.value);
     assert(!c.command({type:'service-land'}));
+    assert(!c.running);
     advance(c,20);
     c.command({type:'control',key:'throttle',value:1});
     assert(c.command({type:'ignite'}));
@@ -88,7 +89,10 @@ for(const service of ['standard','deep']){
     assert.equal(f.capsule.fuel,260);
     assert.equal(f.service.fuel,spec.fuel);
     assert.equal(check(f),'',service+' '+wait);
+    let draws=0;
+    c.render=()=>{draws++;assert(c.running);};
     assert(c.command({type:'service-land'}));
+    assert.equal(draws,1);
     assert(!c.command({type:'service-land'}));
     assert(!f.service&&f.releasedService);
     if(!wait){

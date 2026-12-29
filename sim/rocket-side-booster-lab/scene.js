@@ -371,6 +371,19 @@ export class RocketScene{
     const rig=this.hangar.rig;
     const initial=key!==this.craftKey&&this.assemblyCommand?rig.capture():null;
     if(key!==this.craftKey||!data.workshop&&rig.active)rig.finish();
+    // Manual and automatic release both keep the same two GPU-resident bodies.
+    // A cold restore or change of watched stage still uses the regular rebuild.
+    if(key!==this.craftKey&&this.rocket?.releaseModule&&!this.serviceDrop&&
+       f===mission&&f?.releasedService&&f.capsule?.detached&&!data.watching&&!this.data?.watching&&
+       data.live&&this.data?.live&&effectCraft===this.effectCraft&&f.t>=this.lastFlightTime){
+      this.serviceDrop=this.rocket.releaseModule();
+      this.serviceDrop.key=f.releasedService.key;
+      this.serviceDrop.deploy(f.releasedService.wing);
+      this.scene.add(this.serviceDrop);
+      this.podBlend=this.reducedMotion?1:0;
+      this.rocket.departingFill.value=1-this.podBlend;
+      this.craftKey=key;
+    }
     if(key!==this.craftKey){
       const animate=data.workshop&&this.data?.workshop&&this.view==='factory'&&!this.reducedMotion&&this.assemblyCommand;
       let outgoing=null;
@@ -1382,7 +1395,11 @@ export class RocketScene{
     }
     if(this.lunarEffects?.advance(delta,this.data.running||Boolean(lunar?.outcome)))settling=true;
     const frame=this.followFrame;
-    if(this.podBlend<1){this.podBlend=Math.min(1,this.podBlend+delta/.75);settling=true;}
+    if(this.podBlend<1){
+      this.podBlend=Math.min(1,this.podBlend+delta/.75);
+      if(this.rocket?.departingFill)this.rocket.departingFill.value=1-THREE.MathUtils.smoothstep(this.podBlend,0,1);
+      settling=true;
+    }
     if(frame?.impactAge<.85){
       frame.impactAge=this.reducedMotion?.85:Math.min(.85,frame.impactAge+delta);
       settling=true;

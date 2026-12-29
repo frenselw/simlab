@@ -28,7 +28,7 @@ for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEve
 
 const launchAllowed=()=>Boolean(scene?.flightReady&&!scene.lost&&!renderLost);
 const controller=new RocketRuntime.Controller(render,launchAllowed);
-const renderLunar=installLunarControls(d,{controller,launchAllowed,command,setView,fmt,openProbe});
+const renderLunar=installLunarControls(d,{controller,launchAllowed,command,setView,fmt,openProbe,toast});
 function openProbe(mount){
   interaction?.cancel();closeSound();controller.pause();
   controller.probe=mount(d,controller,scene,()=>{
@@ -869,20 +869,8 @@ d.separateButton.addEventListener('click',()=>{
   const flight=controller.state.flight,action=separationAction(flight);
   if(!action.enabled)return;
   if(action.type==='service-release'){
-    const live=controller.running;
-    controller.pause();
-    if(d.releaseDialog.open)return;
-    const stamp=flight.t,sm=flight.service;
-    d.releaseSummary.textContent='將拋下服務艙及 '+fmt(flight.service.fuel,1)+' kg 燃料。'+(flight.lunar?'登月艙':'太空艙')+'保留 '+fmt(flight.capsule.fuel,1)+' kg。';
-    d.releaseDialog.returnValue='';
-    d.releaseDialog.addEventListener('close',()=>{
-      if(controller.state.flight!==flight||flight.t!==stamp||sm!==flight.service||watching)return;
-      if(d.releaseDialog.returnValue==='release'&&P.canRelease(flight)){
-        command({type:'service-release'});
-      }
-      if(live)controller.play();
-    },{once:true});
-    d.releaseDialog.showModal();
+    // Release retains the pilot's play/pause state. The controller enforces clearance.
+    command({type:action.type});
     return;
   }
   if(Math.min(warp,RocketRuntime.warpLimit(flight))>1)controller.queueSeparation(action.type);

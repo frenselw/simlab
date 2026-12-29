@@ -109,6 +109,8 @@
             const d=this.state.flight.departure;
             if(d?.pause){delete d.pause;this.running=false;}
             if((d&&action.type==='moon-takeover')||action.type==='departure-cancel')this.running=false;
+            // Start the verified landing before emitting so release draws only once.
+            if(action.type==='service-land')this.running=true;
             if(action.type==='ignite'&&this.state.flight.status==='pad')this.ignitionHold=IGNITION_HOLD;
             this.emit();
           }

@@ -18,6 +18,14 @@ for(let altitude=1000;altitude<=120000;altitude+=1000){
 }
 const material={isMeshLambertMaterial:true,onBeforeCompile:s=>{s.fragmentShader+='\n/* original hook */';},customProgramCacheKey:()=> 'base'},root={traverse:visit=>visit({material})},uniforms={uShadowEnabled:{value:1}};
 L.shade(root,uniforms,0);const shader={uniforms:{},vertexShader:'#include <project_vertex>',fragmentShader:'#include <opaque_fragment>'};material.onBeforeCompile(shader);assert(shader.fragmentShader.includes('original hook')&&shader.fragmentShader.includes('solarVisibility'));assert.equal(shader.uniforms.uBodySunVisibility.value,0);const hook=material.onBeforeCompile;L.shade(root,uniforms,1);assert.equal(material.onBeforeCompile,hook);assert.equal(shader.uniforms.uBodySunVisibility.value,1);assert.equal(material.customProgramCacheKey(),'base-planet-shadow');
+const fill={value:1},serviceMaterial={isMeshPhongMaterial:true,userData:{serviceHull:fill},onBeforeCompile(){},customProgramCacheKey:()=> 'pod'};
+L.shade({traverse:visit=>visit({material:serviceMaterial})},uniforms,1);
+const attached={uniforms:{},vertexShader:'#include <project_vertex>',fragmentShader:'#include <opaque_fragment>'};
+serviceMaterial.onBeforeCompile(attached);
+assert(attached.fragmentShader.includes('uniform float uServiceFill;'));
+assert.equal(attached.uniforms.uServiceFill.value,1);
+fill.value=0;
+assert.equal(attached.uniforms.uServiceFill.value,0);
 console.log('Unified daylight, continuous twilight, Earth-shadow sunlight at 200/400km, validation and no model mutation passed.');
 
 async function checkNightFrame(){
