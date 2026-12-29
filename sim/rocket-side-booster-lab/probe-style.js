@@ -12,8 +12,10 @@ export default `
 #probe nav button{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 6px;background:transparent;border:0;position:static;font-size:14px;color:#164745}
 #probe #pMap,#probe #pFocus{color:#1a675f}
 #probe #pFocus[aria-pressed=true],#probe #pWarp[aria-expanded=true]{background:#caecda}
-#probe #pWarp{min-width:78px;padding:0 3px;font-variant-numeric:tabular-nums}
-#probe #pWarpMenu{position:absolute;bottom:auto;width:min(294px,calc(100% - 12px));max-height:calc(100% - 60px - env(safe-area-inset-top));background:#fffced;overscroll-behavior:contain}
+#probe #pWarp{position:relative;z-index:31;min-width:78px;padding:0 3px;font-variant-numeric:tabular-nums}
+#probe #pShade{position:absolute;inset:0;z-index:30;touch-action:manipulation}
+#probe #pWarpMenu{position:absolute;bottom:auto;width:min(300px,calc(100% - 12px));max-height:calc(100% - 60px - env(safe-area-inset-top) - env(safe-area-inset-bottom));background:#fffced;overscroll-behavior:contain}
+#probe #pCap{position:sticky;top:-10px;background:#fffced;padding:4px 0;margin:0}
 #probe #pWarpMenu button{padding:0;font-size:14px;border-radius:10px}
 #probe #pWarpMenu button[aria-pressed=true]{background:#165755;color:#fffced}
 #probe nav #pPlay:enabled{color:#905215;background:radial-gradient(circle at 15px 50%,#ffedbf 14px,transparent 15px),radial-gradient(circle at calc(100% - 15px) 50%,#ffedbf 14px,transparent 15px),linear-gradient(#ffedbf,#ffedbf) center/calc(100% - 30px) 29px no-repeat}
@@ -38,12 +40,14 @@ export default `
 #probe .field{flex:1;min-height:0;position:relative;overflow:hidden;color:#fff8df}
 #probe canvas{width:100%;height:100%;display:block;pointer-events:none}
 #pSurface{position:absolute;inset:0 32px;touch-action:none}
-#probe #pCenter{position:absolute;bottom:3px;right:7px;background:#103339b8;color:white;font-size:24px;border:0;border-radius:50%}
+#probe #pCenter{position:absolute;bottom:3px;right:max(34px,env(safe-area-inset-right));background:#103339b8;color:white;font-size:24px;border:0;border-radius:50%}
 #probe #pInfo{position:absolute;top:6px;left:14px;right:14px;text-align:center;pointer-events:none;text-shadow:0 1px 3px #061128,0 0 4px #061128;color:#ffdfa5;font-size:13px}
-#probe #pClock{position:absolute;bottom:10px;left:12px;color:#fff7de;font-size:12px;pointer-events:none}
+#probe #pClock{position:absolute;bottom:10px;left:max(12px,env(safe-area-inset-left));color:#fff7de;font-size:12px;pointer-events:none}
 #probe .probe-console{display:contents}
 #probe #pAlert{display:flex;gap:6px;align-items:center;justify-content:center;background:#842f21;color:white;padding:3px 8px;font-size:13px}
 #pAlert strong{flex:1;max-width:490px}
+#probe #pRescue{background:#ffda80;border-color:#f9ba50;color:#4b2d0e;font-size:15px;font-weight:700}
+#probe #pAlert:not([hidden])+footer #pNext{font-size:14px}
 #probe footer{position:relative;isolation:isolate;border-top:2px solid #d4b174;flex-direction:column;padding-block:7px max(7px,env(safe-area-inset-bottom));gap:6px}
 #probe footer>div{width:min(100%,920px);display:flex;align-items:center;gap:6px;justify-content:center}
 #probe #pNext,#probe #pMode{min-width:86px;font-size:16px;border-radius:15px}
@@ -55,6 +59,7 @@ export default `
 #probe .meter{display:flex;align-items:center;gap:3px}
 #probe .meter button{border-radius:24px;padding:0;font-size:14px;background:#e1f3e9}
 #probe #pIgnite{grid-column:2;grid-row:1/3;min-width:68px;font-size:17px;border-radius:22px;min-height:68px}
+#probe #pIgnite[data-turning]{white-space:pre-line;padding-inline:3px;font-size:14px;line-height:1.15}
 #probe .meter b{min-width:47px}
 #probe #pTape,#probe #pThrust{flex:1;min-width:0;width:100%;height:44px;margin:0;touch-action:none;accent-color:#16756c}
 #probe #pTape{color:white;border-radius:12px;background:repeating-linear-gradient(90deg,#add6c5 0 1px,transparent 1px 7px) center top 5px/7px 8px repeat-x,#143f42;padding-top:13px;position:relative}
@@ -67,7 +72,7 @@ export default `
 #probe dialog p{white-space:pre-line;line-height:1.65;margin:8px 0}
 #probe dialog button{margin:4px}
 #probe #pClose{position:sticky;bottom:0;display:block;margin:0 auto}
-@media(min-width:720px),(min-width:600px) and (max-height:490px){
+@media(min-width:720px),(min-width:480px) and (max-height:490px){
  #probe footer #pDock{grid-template-columns:1fr 1fr auto}
  #probe #pIgnite{grid-column:3;grid-row:1;min-height:44px}
 }
@@ -93,14 +98,19 @@ export default `
  #probe #pTape{min-width:44px}
  #probe #pThrust{min-width:44px}
 }
-@media(min-width:600px) and (max-height:490px){
+@media(min-width:480px) and (max-height:490px){
+ #probe #pWarpMenu{grid-template-columns:repeat(5,minmax(0,1fr));width:min(428px,calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)))}
+ #probe #pWarpMenu button{font-size:13px}
  #probe #pHud{grid-template-columns:3fr 4fr}
+ #probe #pHud>span{padding-inline:2px}
+ #probe #pHud .hud-main{padding-left:max(2px,env(safe-area-inset-left))}
+ #probe #pHud .hud-guidance{padding-right:max(2px,env(safe-area-inset-right))}
  #probe #pHud .hud-guidance{border-radius:16px 0 0 0;height:100%;border-bottom:0}
  #probe #pHud .hud-main svg{display:none}
  #probe #pHud .hud-main>span:not(.probe-fuel){grid-template-columns:1fr;text-align:center}
  #probe #pHud b{font-size:13px}
  #probe #pHud small{font-size:12px}
- #probe #pInfo{left:8px;right:61%;text-align:left;text-wrap:balance}
+ #probe #pInfo{left:max(8px,env(safe-area-inset-left));right:61%;text-align:left;text-wrap:balance}
  /* Keep a usable live view while both shield recovery and manual controls are showing. */
  #probe .probe-console:has(#pAlert:not([hidden]) + footer:not([hidden])){
    flex:none;display:grid;grid-template-columns:1fr 1fr;align-items:stretch;background:#fff9e9;
@@ -110,5 +120,12 @@ export default `
  #probe #pAlert:not([hidden]) + footer::before{display:none}
  #probe #pAlert:not([hidden]) + footer>div{padding:3px 6px;justify-self:center}
  #probe #pDock{grid-column:1/-1}
+}
+@media(min-width:480px) and (max-width:620px) and (max-height:490px){
+ #probe #pHud small{font-size:11px}
+ #probe #pHud b{font-size:12px}
+ #probe #pDock .setting b{font-size:15px}
+ #probe #pIgnite{min-width:54px}
+ #probe #pAlert strong,#probe footer #pMsg{font-size:12px}
 }
 `;

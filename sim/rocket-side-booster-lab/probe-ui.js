@@ -1,4 +1,4 @@
-import {DEFAULT_RATE,rates,probe,command,advance,turning,limit,ve,signed} from './solar-probe.js';
+import {DEFAULT_RATE,rates,probe,command,advance,turning,limit,remainingDv,signed} from './solar-probe.js';
 import {AU,DAY} from './solar-state.js';
 import {radius} from './solar-thermal.js';
 import {arcs} from './probe-path.js';
@@ -10,7 +10,7 @@ import styles from './probe-style.js';
 
 const metric=(label,key,unit='')=>`<span><small>${label}</small><b><i id="p${key}"></i> <span>${unit}</span></b></span>`;
 const meter=(tilt,step)=>`<div class="meter">
-  <span class="setting"><small>${tilt?'轉向':'油門'}</small><b id="p${tilt?'Angle':'Power'}"></b></span>
+  <span class="setting"><small>${tilt?'目標':'油門'}</small><b id="p${tilt?'Angle':'Power'}"></b></span>
   <button data-axis="${tilt?'tilt':'power'}" data-step="-1" aria-label="${tilt?'減一度':'油門減百分之一'}">−${step}</button>
   ${tilt?'<button id="pTape" aria-label="拖動調整方向，點按輸入角度">轉向</button>':'<input id="pThrust" type="range" min="0" max="100" aria-label="油門百分比">'}
   <button data-axis="${tilt?'tilt':'power'}" data-step="1" aria-label="${tilt?'加一度':'油門加百分之一'}">+${step}</button>
@@ -19,9 +19,10 @@ const html=`<style>${styles}</style>
 <nav aria-label="飛行操作"><button id="pBack" aria-label="返回工廠"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V8l9-5 9 5v13H3zm4 0V11h10v10M7 15h10"/></svg>工廠</button><button id="pMap"><span id="pViewName">日心圖</span></button><button id="pFocus">專注</button>
 <button id="pPlay">繼續</button>
 <button id="pWarp" aria-controls="pWarpMenu" aria-expanded="false"><span id="pWarpLabel"></span> ▾</button></nav>
+<div id="pShade" hidden aria-hidden="true"></div>
 <div id="pWarpMenu" class="time-warp-menu" role="group" aria-label="選擇時間倍率" hidden>
-  ${rates.map(n=>'<button data-probe-rate="'+n+'">'+n+'×</button>').join('')}
   <p id="pCap"></p>
+  ${rates.map(n=>'<button data-probe-rate="'+n+'">'+n+'×</button>').join('')}
 </div>
 <button id="pHud" aria-label="飛行數據與熱控詳情" aria-haspopup="dialog">
 <span class="hud-main">${metric('距日中心','Range','AU')}${metric('日心速率','Speed','km/s')}
@@ -38,7 +39,7 @@ const html=`<style>${styles}</style>
   <div><span id="pMsg"></span><button id="pMode"></button><button id="pNext" class="gold"></button></div>
   <div id="pDock" hidden>${meter(false,'1%')}${meter(true,'1°')}<button id="pIgnite" class="gold">點火</button></div>
 </footer></div>
-<dialog id="pData"><h2>近太陽探測 · 飛行數據</h2><p id="pStats"></p><button class="green" id="pClose">返回飛行</button></dialog>
+<dialog id="pData"><h2>近太陽探測 · 飛行數據</h2><p id="pStats"></p><button class="green" id="pClose">關閉並保持暫停</button></dialog>
 <dialog id="pExact"><h2>設定方向</h2><label>角度 <input id="pDegrees" inputmode="numeric" type="number" min="0" max="359" step="1"> °</label>
 <p>0° 向日，90° 順日心橫向，270° 逆日心橫向。推力沿盾面法線，鏡頭不影響推力。</p>
 <button class="green" id="pApply">套用</button><button id="pDismiss">取消</button></dialog>`;
@@ -57,6 +58,7 @@ export function mountProbe(d,controller,scene,leave){
   const home=full.parentNode;
   const abort=new AbortController(),signal=abort.signal;
   const initialFuel=f.fuel;
+  u.focus.setAttribute('aria-label','專注模式');
   // Share the flight deck artwork without moving its controls or their listeners.
   u.focus.before(d.flightDeck.querySelector('.flight-crest').cloneNode(true));
   u.map.prepend(d.viewButton.querySelector('svg').cloneNode(true));
@@ -104,55 +106,65 @@ export function mountProbe(d,controller,scene,leave){
     const inbound=Math.abs(f.o.radial)<.5?'':f.o.radial<0?'靠近太陽':'遠離太陽';
     const speed=f.run&&f.warp>1?' · '+(actual>0?'實際 '+Math.round(actual)+'×':'上限 '+Math.min(f.warp,limit(f))+'×'):'';
     const label=hot?'隔熱警報':f.warm?'盾溫偏高':f.auto?'護盾向日':'手動';
-    put(u.info,view.map?(f.run?label+' · '+(f.t/DAY).toFixed(2)+' 日 '+inbound+speed:'內圈 · 金弧為盾面 · 箭頭為速度'):
+    put(u.info,view.map?(f.run?label+' · '+(f.t/DAY).toFixed(2)+' 日 '+inbound+speed:(f.t/DAY).toFixed(2)+' 日 · 金弧為盾面 · 箭頭為速度'):
       (ready?'近太陽探測':label)+'　'+(ready?'已轉移至 0.30 AU':'盾溫 '+temp(f.shield))+'　日面 '+(360*f.light.rho/Math.PI).toFixed(2)+'°');
     put(u.clock,view.map?'':(f.t<DAY?'T+ '+f.t.toFixed(1)+' s':(f.t/DAY).toFixed(2)+' 日')+speed);
     u.alert.hidden=!(hot||problem)||ended;
     if(!u.alert.hidden){
       put(u.danger,problem||((f.damaging?(f.bus>=365?'艙體熱損傷':'盾體熱損傷'):f.busHot?'艙溫過高':'盾溫過高')+' · 偏角 '+offset+
         (!f.light.exposed&&f.shieldHot?' · 航線太近，回盾未必足夠':'')));
-      u.rescue.hidden=!!problem||f.auto&&!f.lit;
-      put(u.rescue,f.lit?'關機並回盾':'回復向日');
+      u.rescue.hidden=!!problem||f.auto&&(!turning(f)||f.run);
+      put(u.rescue,f.auto?'開始回盾':f.lit?'關機並回盾':'準備回盾');
     }
-    u.footer.hidden=focus&&!ended&&!result&&!ready&&!f.stop;
+    u.footer.hidden=focus&&!ended&&!result&&!ready&&!f.stop&&!f.lit;
     u.dock.hidden=f.auto||ended||focus;
     u.mode.hidden=ended||!!problem||hot&&!u.rescue.hidden;
     put(u.mode,ready?'手動準備':f.auto?'手動':f.lit?'關機並回盾':'回復向日');
     let msg='',button='';action='';
     if(ended||result){
-      msg=status+' · '+au(f.o.r)+' AU · 峰值盾 '+temp(f.maxShield)+'／艙 '+temp(f.maxBus);
+      msg=status+' · 最近 '+au(f.minimum)+' AU · 峰值盾 '+temp(f.maxShield)+'／艙 '+temp(f.maxBus);
       button=ended?'返回工廠':'繼續觀察';action=ended?'back':'play';
     }else if(ready){
       msg='自動向日保護，逆向點火可飛得更近。';button='開始飛越';action='play';
     }else if(hot){
       msg=f.run?'監察升溫 · 艙溫 '+temp(f.bus):'已暫停 · 艙溫 '+temp(f.bus);
+      if(f.auto&&turning(f))msg=(f.run?'回盾中':'等候回盾')+' · 偏角 '+offset;
       if(f.run&&f.auto&&!turning(f)&&f.warp===1){button='監察加速';action='watch';}
-      if(!f.run){button=f.auto&&turning(f)?'開始回盾':'繼續觀察';action='play';}
+      if(!f.run&&(!f.auto||!turning(f))){button=f.auto?'繼續觀察':f.lit?'繼續燃燒':'維持偏角繼續';action='play';}
     }else if(f.auto){
       msg=turning(f)?'回盾中 · 偏角 '+offset:(f.warm?'盾溫偏高 · 已對準':'向日保護 · 艙溫 '+temp(f.bus));
       if(!f.run||f.warp<DEFAULT_RATE){
-        button=turning(f)?'開始回盾':f.run||f.warp<DEFAULT_RATE?'加速飛越':'繼續飛越';action=f.warp<DEFAULT_RATE?'fast':'play';
+        const fast=!turning(f)&&f.warp<DEFAULT_RATE;
+        button=turning(f)?'開始回盾':fast?'加速飛越':'繼續飛越';action=fast?'fast':'play';
         if(f.run&&turning(f))button='';
       }
     }else{
       msg=f.uncertain?'橫向不確定':f.lit?(status==='已推進 1.2 km/s'?'1.2 km/s · 仍點火':status||'本次推進 '+(f.dv/1000).toFixed(3)+' km/s'):
         (status||'實際 '+angle(f.offset)+'° · 偏角 '+offset);
       if(f.fuel&&!f.lit&&!f.uncertain&&!f.guide&&!turning(f)){button='逆向 270°';action='retro';}
-      if(f.guide&&!f.lit)msg=f.align?'轉向 270° · '+angle(f.offset)+'°':'已轉妥 · 點火至 1.2 km/s';
+      if(f.guide&&!f.lit)msg=f.align?'轉向 270° · 現時 '+angle(f.offset)+'°':
+        remainingDv(f)<1200?'已轉妥 · 餘油不足以推進 1.2 km/s':'已轉妥 · 點火至 1.2 km/s';
+      if(!f.lit&&!f.throttle)msg='油門 0% · 請先加油門';
       if(f.lit&&f.run&&f.warp<100&&!turning(f)){button='100×';action='burn';}
     }
+    if(focus&&f.lit&&!ended){msg='引擎點火中 · 油門 '+Math.round(f.throttle*100)+'%';button='關機';action='cut';}
     put(u.msg,msg);put(u.next,button);u.next.hidden=!button||!!problem;
+    u.next.className=action==='cut'?'green':hot?'':'gold';
     put(u.power,Math.round(100*f.throttle)+'%');put(u.angle,angle(f.target)+'°');
     if(u.thrust.valueAsNumber!==Math.round(100*f.throttle))u.thrust.value=String(Math.round(100*f.throttle));
     u.tape.style.backgroundPosition=(-f.target*1.4)+'px 5px, center';
-    put(u.tape,'轉向');put(u.ignite,f.lit?'關機':'點火');
-    u.ignite.disabled=!!problem||!f.fuel||f.align;
+    const turningBurn=!f.lit&&!f.align&&turning(f);
+    u.ignite.toggleAttribute('data-turning',turningBurn);
+    put(u.tape,'輸入');put(u.ignite,f.lit?'關機':turningBurn?'轉向中\n點火':'點火');
+    u.ignite.disabled=!!problem||!f.fuel||f.align||!f.lit&&!f.throttle;
     u.mode.className=f.lit&&f.stop?'green':'';
-    u.ignite.className=f.lit?'green':'gold';
+    u.ignite.className=f.lit?'green':hot?'':'gold';
   }
 
   function act(type,value){
+    if(type==='angle'&&Math.abs(signed(value-f.target))<1e-8)return;
     if(problem||!command(f,type,value))return;
+    if(['manual','shield','cut'].includes(type))focus=false;
     if(['shield','manual','cut','pause','retro'].includes(type))release();
     if(!f.run||type==='play'||type==='warp'){prev=0;actual=elapsed=simulated=0;}
     dirty();refresh();
@@ -171,14 +183,14 @@ export function mountProbe(d,controller,scene,leave){
   let openedAt;
   function closeRates(focus=false){
     if(u.warpMenu.hidden)return;
-    u.warpMenu.hidden=true;u.warp.setAttribute('aria-expanded','false');
+    u.shade.hidden=u.warpMenu.hidden=true;u.warp.setAttribute('aria-expanded','false');
     if(focus)u.warp.focus({preventScroll:true});
   }
   u.warp.onclick=e=>{
     if(!u.warpMenu.hidden)return closeRates();
     const box=root.getBoundingClientRect(),anchor=u.warp.getBoundingClientRect();
     openedAt=f.stop;
-    u.warpMenu.hidden=false;u.warp.setAttribute('aria-expanded','true');
+    u.shade.hidden=u.warpMenu.hidden=false;u.warp.setAttribute('aria-expanded','true');
     u.warpMenu.style.right=Math.max(6,Math.min(box.width-u.warpMenu.offsetWidth-6,box.right-anchor.right))+'px';
     u.warpMenu.style.top=(anchor.bottom-box.top+4)+'px';
     refresh();
@@ -191,7 +203,7 @@ export function mountProbe(d,controller,scene,leave){
     if(b){closeRates(true);act('warp',+b.dataset.probeRate);}
   };
   const dismiss=e=>{if(!u.warp.contains(e.target)&&!u.warpMenu.contains(e.target))closeRates();};
-  document.addEventListener('pointerdown',dismiss,{signal});
+  u.shade.onclick=()=>closeRates(true);
   document.addEventListener('focusin',dismiss,{signal});
   root.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&!u.warpMenu.hidden){e.preventDefault();e.stopPropagation();closeRates(true);}
@@ -199,7 +211,7 @@ export function mountProbe(d,controller,scene,leave){
   for(const event of ['resize','blur'])window.addEventListener(event,()=>closeRates(),{signal});
   u.focus.onclick=()=>{focus=!focus;release();refresh();dirty();};
   u.mode.onclick=()=>act(f.auto?'manual':'shield');
-  u.rescue.onclick=()=>act('shield');
+  u.rescue.onclick=()=>act(f.auto?'play':'shield');
   u.next.onclick=()=>{
     if(action==='back')exit();
     else if(action==='watch')act('warp',100);
@@ -207,11 +219,9 @@ export function mountProbe(d,controller,scene,leave){
     else act(action);
   };
   u.ignite.onclick=()=>act(f.lit?'cut':'ignite');
-  u.tape.onclick=e=>{
-    if(e.detail&&Math.abs(e.clientX-(u.tape.startX??e.clientX))>4)return;
+  u.editAngle=()=>{
     pause();u.degrees.value=angle(f.target);u.exact.showModal();u.degrees.select();
   };
-  u.tape.onpointerdown=e=>{u.tape.startX=e.clientX;};
   u.degrees.required=true;
   u.apply.onclick=()=>{if(u.degrees.reportValidity()){act('angle',+u.degrees.value);u.exact.close();}};
   u.degrees.onkeydown=e=>{if(e.key==='Enter')u.apply.click();};
@@ -241,7 +251,7 @@ export function mountProbe(d,controller,scene,leave){
       '艙溫　'+temp(f.bus)+'　峰值 '+temp(f.maxBus),
       '盾偏角　'+Math.abs(f.offset).toFixed(1)+'°　外露 '+(100*f.light.exposed).toFixed(1)+'%',
       '熱損傷　盾 '+Math.min(100,f.sd).toFixed(1)+'%　艙 '+Math.min(100,f.bd*4).toFixed(1)+'%',
-      '餘下 Δv　'+(ve*Math.log1p(f.fuel/220)/1000).toFixed(3)+' km/s',
+      '餘下 Δv　'+(remainingDv(f)/1000).toFixed(3)+' km/s',
       '預測至近日點　'+time,'實飛最近　'+au(f.minimum)+' AU',
       '關機預測只計軌道。熱損傷為教學近似。',
       '從內太陽系起步，觀察期 20 日。',

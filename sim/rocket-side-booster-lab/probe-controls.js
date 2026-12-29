@@ -2,11 +2,11 @@ const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
 export function gestures(ui,f,act,view,dirty,signal){
   const on=(el,type,fn)=>el.addEventListener(type,fn,{signal});
   const pointers=new Map(),surface=ui.surface;
-  let gesture,repeat,drag;
+  let gesture,repeat,drag,tape;
   function release(){
-    clearInterval(repeat);repeat=null;drag=null;pointers.clear();gesture=null;
+    clearInterval(repeat);repeat=null;drag=null;tape=null;pointers.clear();gesture=null;
   }
-  on(window,'blur',release);on(document,'visibilitychange',release);
+  on(window,'blur',release);on(window,'resize',release);on(document,'visibilitychange',release);
   signal.addEventListener('abort',release);
   for(const b of ui.dock.querySelectorAll('[data-step]')){
     const n=Number(b.dataset.step),step=()=>b.dataset.axis==='tilt'?act('angle',Math.round(f.target)+n):
@@ -35,12 +35,22 @@ export function gestures(ui,f,act,view,dirty,signal){
   }
   on(ui.tape,'pointerdown',e=>{
     if(!e.isPrimary||e.button||ui.tape.disabled)return;
-    ui.tape.setPointerCapture(e.pointerId);drag={x:e.clientX,start:f.target};
+    release();
+    ui.tape.setPointerCapture(e.pointerId);
+    tape={x:e.clientX,start:f.target,id:e.pointerId,dragged:false};
   });
   on(ui.tape,'pointermove',e=>{
-    if(drag&&ui.tape.hasPointerCapture(e.pointerId))act('angle',Math.round(drag.start+(drag.x-e.clientX)*.7));
+    if(!tape||tape.id!==e.pointerId||!ui.tape.hasPointerCapture(e.pointerId))return;
+    const dx=tape.x-e.clientX;
+    if(!tape.dragged&&Math.abs(dx)<=5)return;
+    tape.dragged=true;
+    act('angle',Math.round(tape.start+dx*.7));
   });
-  on(ui.tape,'lostpointercapture',()=>{drag=null});
+  on(ui.tape,'click',e=>{
+    if(!e.detail||tape&&!tape.dragged&&Math.abs(tape.x-e.clientX)<=5)ui.editAngle();
+    tape=null;
+  });
+  on(ui.tape,'pointercancel',release);
   on(ui.tape,'keydown',e=>{
     const delta={ArrowLeft:-1,ArrowRight:1,PageDown:-10,PageUp:10}[e.key];
     if(delta){e.preventDefault();act('angle',Math.round(f.target)+delta);}

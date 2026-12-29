@@ -17,7 +17,40 @@ async function flyProbe({call,click,shot,wait,label,resize}){
       'practiceOrbit','deepMission','departureMission','probeMission'].every(id=>menu.contains(document.getElementById(id)))&&
       !document.querySelector('#controlPanel .mission-heading');`));
   await picture('missions');
+  if(resize){
+    for(const [w,h] of [[320,568],[568,320],[667,320],[844,390]]){
+      await resize(w,h);
+      await picture('missions-'+w);
+      const clipped=await act(`const menu=document.getElementById('moreMissions'),panel=menu.getBoundingClientRect();
+        return [...menu.querySelectorAll('section button,summary')].filter(b=>{
+          const r=b.getBoundingClientRect();
+          return r.top<panel.top||r.bottom>panel.bottom+.5||r.height<44||b.scrollWidth>b.clientWidth+1||
+            !b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        }).map(b=>b.id||b.textContent);`);
+      assert.deepEqual(clipped,[],'All missions and flyby settings reachable at '+w);
+    }
+    await resize(390,844);
+  }
   assert(await act("return !performance.getEntriesByType('resource').some(r=>/probe-(ui|scene|controls)|solar-(thermal|probe)/.test(r.name))"));
+  await click('#missionBackdrop');
+  assert(await act('return document.getElementById("moreMissions").hidden&&JSON.stringify(app.controller.state.craft)==='+JSON.stringify(design)));
+  await click('#practiceMenu');
+  // Hold the ephemeris request until after the player has cancelled. A late
+  // response must not launch, reopen the menu or interfere with a retry.
+  await act(`const fetchAsset=window.fetch;
+    window.fetch=(url,options)=>String(url).endsWith('/lunar-ephemeris.bin.gz')?
+      new Promise((resolve,reject)=>{window.heldMission={signal:options?.signal,reject}}):fetchAsset(url,options);
+    window.restoreMissionFetch=()=>{window.fetch=fetchAsset;delete window.heldMission;delete window.restoreMissionFetch};`);
+  try{
+    for(const [task,cancel] of [['#lunarLandingLaunch','#cancelMission'],['#probeMission','#practiceMenu']]){
+      await click(task);
+      await wait(()=>act('return !!window.heldMission'),'pending mission');
+      await click(cancel);
+      assert(await act(`const held=window.heldMission;delete window.heldMission;held.reject(new Error('cancelled test'));
+        return held.signal?.aborted&&!document.getElementById('probeMission').disabled;`));
+      assert(await act('return !p&&!app.controller.state.flight&&document.getElementById("quickStatus").hidden'));
+    }
+  }finally{await act('window.restoreMissionFetch()');}
   await ready();
   assert(await act('return app.getScene().renderer.info.render.calls<=4'));
   await picture('ready');
@@ -39,7 +72,7 @@ async function flyProbe({call,click,shot,wait,label,resize}){
   await click('#pCenter');
   assert(await act("return f.warp===50000&&!document.querySelector('#probe select')"));
   if(resize){
-    for(const [w,h] of [[1467,836],[1100,720],[844,390],[390,844],[320,500]]){
+    for(const [w,h] of [[1467,836],[1100,720],[844,390],[568,320],[390,844],[320,500]]){
       await resize(w,h);
       await picture('layout-'+w);
       const layout=await act(`const rect=id=>document.getElementById(id).getBoundingClientRect();
@@ -50,11 +83,11 @@ async function flyProbe({call,click,shot,wait,label,resize}){
       assert(layout.width<=w&&layout.clipped.length===0&&
         (w>=1100?layout.top===0&&layout.left>=0&&layout.right>=0&&layout.gap<=49:layout.top>=44),JSON.stringify({w,layout}));
     }
-    for(const [w,h] of [[320,500],[667,320]]){
+    for(const [w,h] of [[320,500],[568,320],[667,320]]){
       await resize(w,h);
       await click('#pWarp');
-      assert(await act(`const r=document.getElementById('pWarpMenu').getBoundingClientRect();
-        return r.width>0&&r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight`));
+      assert(await act(`const menu=document.getElementById('pWarpMenu'),r=menu.getBoundingClientRect();
+        return r.width>0&&r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&menu.scrollHeight<=menu.clientHeight+1`));
       await picture('rates-'+w);
       await click('#pWarp');
     }
@@ -88,7 +121,10 @@ async function flyProbe({call,click,shot,wait,label,resize}){
       assert(await act('return !p.diagnostics().worker&&document.querySelector("#pPlot").width===1'));
     }
   }
-  await click('#pMode');
+  await click('#pFocus');await click('#pMode');
+  assert(await act('return !f.auto&&!document.getElementById("pDock").hidden&&document.getElementById("pFocus").getAttribute("aria-pressed")==="false"'));
+  assert(await act("p.act('throttle',0);return document.getElementById('pIgnite').disabled&&!f.lit"));
+  await act("p.act('throttle',1)");
   await click('[data-axis="power"][data-step="-1"]');
   await click('[data-axis="tilt"][data-step="-1"]');
   assert(await act('return f.throttle===.99&&f.target===-1'));
@@ -98,6 +134,10 @@ async function flyProbe({call,click,shot,wait,label,resize}){
   await click('#pNext');
   await act('p.advance(20)');
   assert(await act('return !f.run&&f.guide&&Math.abs(f.offset+90)<.001'));
+  await click('#pTape');
+  await wait(()=>act('return document.getElementById("pExact").open'),'edit target angle');
+  await click('#pDismiss');
+  assert(await act('return f.guide&&f.target===-90&&!f.run'));
   await click('#pPlay');await act('p.advance(100)');
   assert(await act('return !f.run&&f.busHot&&!f.ended'));
   await click('#pFocus');await click('#pMap');
@@ -105,10 +145,10 @@ async function flyProbe({call,click,shot,wait,label,resize}){
   await click('#pMap');await click('#pFocus');
   await picture('danger');
   if(resize){
-    for(const [w,h] of [[320,500],[667,320],[844,390],[768,1024],[1280,800],[390,844]]){
+    for(const [w,h] of [[320,500],[480,320],[568,320],[599,320],[600,320],[667,320],[844,390],[768,1024],[1280,800],[390,844]]){
       await resize(w,h);
       if(w<900)await picture('warning-'+w);
-      if(w>=600&&h<=490)assert(await act("return document.getElementById('pField').clientHeight>=110"),'Landscape view remains visible during a heat alert');
+      assert(await act("return document.getElementById('pField').clientHeight>=110"),'View remains visible during a heat alert at '+w);
       const clipped=await act(`return [...document.querySelectorAll('#probe button,#probe select')].filter(e=>{
         const r=e.getBoundingClientRect();
         return r.width>0&&(r.left<-.5||r.right>innerWidth+.5||r.height<43.9||r.width<43.9||r.bottom>innerHeight+.5||!e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)));
@@ -116,7 +156,9 @@ async function flyProbe({call,click,shot,wait,label,resize}){
       assert.deepEqual(clipped,[],'probe '+w+' '+clipped);
     }
   }
-  await click('#pRescue');await click('#pPlay');await act('p.advance(30)');
+  await click('#pRescue');
+  assert(await act("return f.auto&&!f.run&&f.warp===1&&document.getElementById('pRescue').textContent==='開始回盾'"));
+  await click('#pRescue');await act('p.advance(30)');
   assert(await act('return f.auto&&!f.ended&&Math.abs(f.offset)<.001'));
   await click('#pBack');
   assert(await act('return !p&&JSON.stringify(app.controller.state.craft)==='+JSON.stringify(design)));
@@ -124,7 +166,11 @@ async function flyProbe({call,click,shot,wait,label,resize}){
   await click('#pIgnite');await act('p.advance(200)');
   assert(await act('return !f.run&&f.lit&&Math.abs(f.dv-1200)<.001'));
   await picture('burn');
-  await click('#pMode');await click('#pPlay');await act('p.advance(2000000)');
+  await click('#pFocus');
+  assert(await act("return document.getElementById('pNext').textContent==='關機'&&!document.getElementById('pFooter').hidden"));
+  await click('#pMode');await click('#pNext');
+  assert(await act('return f.auto&&f.run&&!f.lit&&f.warp===1'),'Shield rotation must not enable fast-forward');
+  await act('p.advance(2000000)');
   assert(await act('return !f.run&&f.passed&&f.warm&&f.shield<1390'));
   await picture('retro');
   await click('#pNext');await act('p.advance(2000000)');

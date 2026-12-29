@@ -3,6 +3,7 @@ import {radius,heat,irradiance,visibility} from './solar-thermal.js';
 
 export const ve=300*9.80665,epoch=50*DAY;
 const dry=220,deg=Math.PI/180;
+export const remainingDv=f=>ve*Math.log1p(f.fuel/dry);
 export const signed=x=>((x%360+540)%360)-180;
 
 let serial=0;

@@ -595,6 +595,9 @@ async function main(){
     }
     const p=await H.controlPoint(cdp,selector);
     await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...p,id:1}]});
+    if(selector==='#pTape'){
+      await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...p,x:p.x+3,id:1}]});
+    }
     await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   };
   if(!movie&&!descent&&!distant&&!clouds&&!ocean)for(const name of departure?[probe?'solar-probe':'solar-departure']:process.argv.includes('--service')?Service.cases:[...Service.cases,...Approach.cases]){

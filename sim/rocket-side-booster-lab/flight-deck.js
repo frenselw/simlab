@@ -19,18 +19,19 @@ export function installFlightDeck(d,api){
   const settings=[d.graphicsSettings,d.learningNotes];
   const settingsHome=d.graphicsSettings.parentElement;
   const showMissions=open=>{
+    if(open===!d.moreMissions.hidden)return;
+    d.missionBackdrop.hidden=!open;
     d.moreMissions.hidden=!open;
     d.practiceMenu.setAttribute('aria-expanded',String(open));
-    d.practiceMenu.textContent=open?'收起任務 ▴':'更多任務 ▾';
+    d.practiceMenu.textContent=open?'收起任務 ▴':'選擇任務 ▾';
     if(open)d.moreMissions.scrollTop=0;
+    else if(!controller.state?.flight)api.cancelPreparation();
   };
   d.practiceMenu.onclick=()=>showMissions(d.moreMissions.hidden);
   d.moreMissions.addEventListener('focusout',e=>{
     if(e.relatedTarget&&!d.moreMissions.contains(e.relatedTarget)&&e.relatedTarget!==d.practiceMenu)showMissions(false);
   });
-  document.addEventListener('pointerdown',e=>{
-    if(!d.moreMissions.hidden&&!d.moreMissions.contains(e.target)&&!d.practiceMenu.contains(e.target))showMissions(false);
-  },true);
+  d.missionBackdrop.onclick=()=>{showMissions(false);d.practiceMenu.focus({preventScroll:true});};
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&!d.moreMissions.hidden){showMissions(false);d.practiceMenu.focus()}
   });

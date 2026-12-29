@@ -10,7 +10,19 @@ const outcomes={flyby:'已完成月球飛掠','lunar-pass':'已掠過月球，�
 
 export function installLunarControls(d,{controller,launchAllowed,command,setView,fmt,openProbe,toast,closeMissions}){
   const L=()=>window.RocketLunar;
-  let loading=false,failure=null;
+  let loading=null,failure=null;
+  function cancelPreparation(){
+    if(!loading||loading.committing)return;
+    loading.abort.abort();
+    loading=null;
+    d.deepMission.disabled=d.startDeep.disabled=d.launchDeep.disabled=d.deepSize.disabled=false;
+    d.quickStatus.hidden=d.cancelMission.hidden=true;
+    controller.emit();
+  }
+  d.cancelMission.onclick=()=>{
+    cancelPreparation();
+    d.practiceMenu.focus({preventScroll:true});
+  };
   let editSerial=0;
   const invalidate=event=>{
     if(event.target.closest('#partsGrid,#partTools,#rocketGrip,#clearCraft,.assembly-slot,#cameraSurface'))editSerial++;
@@ -27,7 +39,7 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
     d.practiceMenu.focus({preventScroll:true});
     d.deepError.hidden=true;d.deepOptions.showModal();
   };
-  d.deepOptions.onclose=()=>{editSerial++;};
+  d.deepOptions.onclose=()=>{if(!d.deepOptions.open&&loading?.service)cancelPreparation();};
   let deepVariant='standard';
   d.deepSize.onclick=e=>{
     const button=e.target.closest('[data-module]');
@@ -47,12 +59,13 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
     if(loading||(!loadout&&!launchAllowed()))return;
     if(type==='launch-lunar'&&!L()?.compatible(controller.state.craft))return;
     const origin=controller.state,serial=editSerial,probe=type==='probe',design=probe&&JSON.stringify(origin.craft);
-    const current=()=>controller.state===origin&&editSerial===serial;
-    loading=true;d.deepMission.disabled=true;
+    const request={abort:new AbortController(),service};
+    const current=()=>loading===request&&controller.state===origin&&editSerial===serial;
+    loading=request;d.deepMission.disabled=true;
     if(service){d.startDeep.disabled=d.launchDeep.disabled=d.deepSize.disabled=true;d.deepError.hidden=false;d.deepError.textContent='正在準備服務艙及星曆…';}
     failure=null;
     const quick=!service&&(groundReturn||orbit||probe||lunarLanding);
-    d.quickStatus.hidden=!quick;
+    d.quickStatus.hidden=d.cancelMission.hidden=!quick;
     d.quickStatus.textContent=probe?'正在準備探測器…':orbit?'正在準備環月軌道…':lunarLanding?'正在準備登月航線…':'正在準備自由返回航線…';
     if(lunarLanding)d.lunarLandingHint.textContent='正在準備登月航線…';
     if(orbit)d.lunarOrbitHint.textContent='正在準備環月軌道…';
@@ -67,17 +80,21 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
       }
       if(!current())return;
       if(!loadout&&!controller.lunarTable){
-        const response=await fetch(ephemerisFile);
+        const response=await fetch(ephemerisFile,{signal:request.abort.signal});
         if(!response.ok)throw Error('Geometric ephemeris unavailable');
         const bytes=await RocketSurfaceCodec.readBytes(response.body,75000);
         const raw=await RocketSurfaceCodec.gunzip(bytes,RocketCelestial.PACKED_BYTES,true);
+        if(!current())return;
         controller.lunarTable=RocketCelestial.ephemeris(raw.buffer);
         controller.lunarBytes=raw;
       }
       if(!current())return;
       if(probe){
         const {mountProbe}=await import('./probe-ui.js');
-        if(current()&&!d.deepOptions.open&&origin.phase==='workshop'&&JSON.stringify(origin.craft)===design&&launchAllowed())openProbe(mountProbe);
+        if(current()&&!d.deepOptions.open&&origin.phase==='workshop'&&JSON.stringify(origin.craft)===design&&launchAllowed()){
+          request.committing=true;
+          openProbe(mountProbe);
+        }
         return;
       }
       if(service&&lunarLanding){
@@ -85,7 +102,9 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         if(!current()||!d.deepOptions.open)return;
       }
-      if(!current()||!loadout&&!launchAllowed()||!command({type,service,departure}))throw Error('Lunar entry unavailable');
+      if(!current()||service&&!d.deepOptions.open||!loadout&&!launchAllowed())return;
+      request.committing=true;
+      if(!command({type,service,departure}))throw Error('Lunar entry unavailable');
       if(!loadout){
         d.lunarMessage.textContent='';
         d.lunarTiming.open=false;
@@ -95,7 +114,8 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
       }
     }catch(_){if(current())failure=type;}
     finally{
-      loading=false;d.deepMission.disabled=false;
+      if(loading!==request)return;
+      loading=null;d.deepMission.disabled=false;d.cancelMission.hidden=true;
       if(service){
         d.startDeep.disabled=d.launchDeep.disabled=d.deepSize.disabled=false;
         d.deepError.textContent='未能載入，請重試。';
@@ -165,7 +185,9 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
   d.lunarLaunch.addEventListener('click',()=>prepare('launch-lunar'));
   // A manually assembled matching rocket can open the lunar tools without replacing it.
   d.lunarSetup.addEventListener('toggle',async()=>{
-    if(!d.lunarSetup.open||L()||loading)return;
+    if(!d.lunarSetup.open)return;
+    d.lunarSetup.scrollIntoView({block:'nearest'});
+    if(L()||loading)return;
     try{
       await loadModules();
       controller.emit();
@@ -189,7 +211,7 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
   d.lunarCancel.addEventListener('click',()=>{
     if(command({type:'lunar-cancel'}))d.lunarMessage.textContent='已取消預約。';
   });
-  return function render(forecast){
+  function render(forecast){
     const s=controller.state,f=s.flight,l=f?.lunar;
     if(checking&&(!launchAllowed()||f!==checking.f||controller.running||f.service!==checking.service||l.handoff!==checking.handoff))cancelCheck();
     if(guide)guide(f);
@@ -324,5 +346,6 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
         ' · 接觸速率 '+fmt(landing.speed,1)+' m/s · 剩油 '+fmt(f.capsule.fuel,2)+' kg':
       outcomes[l.outcome]||(l.modified?'已調整示範航線。再入時自動調整隔熱盾及開傘。':l.freeReturn?'航線隨飛行速度和地月引力改變。再入時自動調整隔熱盾及開傘。':
         locked?'示範程序會自動分級、點火及精準關機。':'以發射時間 T+ 預約關機或航線修正。');
-  };
+  }
+  return {render,cancelPreparation};
 }

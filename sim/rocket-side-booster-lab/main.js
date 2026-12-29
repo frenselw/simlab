@@ -28,7 +28,7 @@ for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEve
 
 const launchAllowed=()=>Boolean(scene?.flightReady&&!scene.lost&&!renderLost);
 const controller=new RocketRuntime.Controller(render,launchAllowed);
-const renderLunar=installLunarControls(d,{controller,launchAllowed,command,setView,fmt,openProbe,toast,closeMissions:()=>deck.showMissions(false)});
+const {render:renderLunar,cancelPreparation}=installLunarControls(d,{controller,launchAllowed,command,setView,fmt,openProbe,toast,closeMissions:()=>deck.showMissions(false)});
 function openProbe(mount){
   interaction?.cancel();closeSound();deck.showMissions(false);controller.pause();
   controller.probe=mount(d,controller,scene,()=>{
@@ -804,7 +804,7 @@ const deck=installFlightDeck(d,{
   get solar(){return solar},approach,
   controller,forecast:currentForecast,command,controls,flightControlAllowed,selectedFlight,currentAngle,fmt,
   dismissMenus(){closeSound();closeBodyMenu();closeWarpMenu()},
-  closeLocks:closeCameraLockMenu,expand:()=>setControlsCollapsed(false),
+  closeLocks:closeCameraLockMenu,cancelPreparation,expand:()=>setControlsCollapsed(false),
   view:()=>view,scene:()=>scene,auto:()=>autoView,watching:()=>watching,
   returnControl:()=>watchStage(controller.state.flight.controlled||'main'),
   restore(){
