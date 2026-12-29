@@ -1151,7 +1151,8 @@ function rcsShell(top,bottom,height,rows,portRows,offset,crossJets){
   return {shell,recess,mouths};
 }
 
-export function buildRocket(c,separated,capsuleOnly=false,lunar=false,lander=false){
+export function buildRocket(c,separated,capsuleOnly=false,lunar=false,lander=false,serviceOnly=false){
+  const spec=P.serviceSpec(c.service);
   const group=new THREE.Group(),white=material('#edf1eb',{roughness:.42}),skin=material('#ffffff',{map:surface('payload'),roughness:.5}),shell=material('#ffffff',{map:surface('separator'),roughness:.55,metalness:.25}),dark=material('#4b535c',{map:surface('metal'),metalness:.78,roughness:.36,side:THREE.DoubleSide}),metal=material('#a2b3b9',{map:surface('metal'),metalness:.7,roughness:.38}),mint=material('#318d84',{metalness:.3}),orange=material('#d59257',{metalness:.3}),slots=[],parts=[],ranges=[],capsulePorts=[];let y=0,partParent=group,separatorY=null;
   const mesh=(geometry,mat,x,yy,z,parent=partParent)=>{const m=new THREE.Mesh(geometry,mat);m.position.set(x,yy,z);parent.add(m);return m;};
   const rcsMouths=[],hasCapsule=P.hasCapsule(c),activeTanks=c.stages.flatMap((s,i)=>capsuleOnly||separated&&i===0?[]:P.tanks(s).map((_,j)=>[i,j]));
@@ -1165,7 +1166,7 @@ export function buildRocket(c,separated,capsuleOnly=false,lunar=false,lander=fal
   };
   const microDetails=[],bolts=new THREE.IcosahedronGeometry(1,0),pipe=new THREE.CylinderGeometry(1,1,1,8),band=new THREE.CylinderGeometry(1,1,1,32,1,false,hullAzimuth),tankMats=Object.fromEntries(['small','medium','large'].map(k=>[k,material('#ffffff',{map:surface(k),roughness:.55,metalness:.22})])),batch=(g,m,rows)=>{const mesh=instances(partParent,g,m,rows);if(g===bolts||g.type==='TorusGeometry')microDetails.push(mesh);return mesh;};
   c.stages.forEach((s,i)=>{
-    if(capsuleOnly||separated&&i===0)return;
+    if(serviceOnly||capsuleOnly||separated&&i===0)return;
     const accent=s.engine===0?orange:s.engine===2?material('#6488bd',{metalness:.3}):mint;const startPart=(part,ordinal=0,index=null)=>{partParent=new THREE.Group();partParent.userData.part={stage:i,part,ordinal,index};group.add(partParent);parts.push(partParent);};
     if(i===1&&c.separator&&!separated){startPart('separator');const cover=s.engine===null?.65:s.engine===1?2.32:2.15;separatorY=y+cover/2;mesh(new THREE.CylinderGeometry(1.47,1.47,cover,32,1,false,hullAzimuth),shell,0,separatorY,0);batch(band,orange,[.12,cover-.12].map(dy=>[0,y+dy,0,1.49,.18,1.49]));batch(bolts,metal,Array.from({length:12},(_,j)=>{const a=j*Math.PI/6;return [1.48*Math.sin(a),y+.14,1.48*Math.cos(a),.035,.035,.035];}));y+=.65;}
     const base=y;
@@ -1205,6 +1206,13 @@ export function buildRocket(c,separated,capsuleOnly=false,lunar=false,lander=fal
     for(const child of boosters.children.slice(start))child.userData.booster=i;
     const flame=new THREE.Mesh(exhaustGeometry(),exhaustMaterial('#ff9436'));flame.position.set(x*2.4,0,z*2.4);flame.visible=false;flame.frustumCulled=false;flame.name='booster-flame';group.add(flame);boosterFlames.push(flame);
   }group.add(boosters);parts.push(boosters);}
+  if(spec){
+    const {root,unfold}=window.RocketServiceArt.build(spec,y,!capsuleOnly&&!serviceOnly);
+    root.userData.part={stage:c.stages.length-1,part:'service',ordinal:0,index:null};
+    group.userData.serviceBase=y;
+    group.deploy=unfold;
+    parts.push(root);group.add(root);y+=spec.height;
+  }
   if(P.hasCapsule(c)){partParent=new THREE.Group();partParent.userData.part={stage:c.stages.length-1,part:'capsule',ordinal:0,index:null};group.add(partParent);parts.push(partParent);
   recessedShell(1.25,1.4,2,10,[[1,capsuleOnly?'upper':null],[8,capsuleOnly?'lower':'upper']],c.boosters&&!separated&&!capsuleOnly?4:0,skin,y+1);
   mesh(new THREE.SphereGeometry(1.25,32,20,hullAzimuth,Math.PI*2,0,Math.PI/2),white,0,y+2,0);const faceY=y+1.1;
@@ -1220,8 +1228,8 @@ export function buildRocket(c,separated,capsuleOnly=false,lunar=false,lander=fal
     const nozzle=new THREE.Group();nozzle.position.set(side*1.5,y+.95,0);nozzle.rotation.z=angle;partParent.add(nozzle);const bell=mesh(new THREE.CylinderGeometry(.07,.13,.16,16,1,true),dark,0,0,0,nozzle);bell.name='capsule-return-engine';const rim=mesh(new THREE.TorusGeometry(.13,.012,6,20),metal,0,-.08,0,nozzle);rim.rotation.x=Math.PI/2;rim.name='capsule-engine-exit';capsulePorts.push([side*1.5+.08*Math.sin(angle),y+.95-.08*Math.cos(angle),0,angle]);}
   }
   partParent=group;
-  if(capsuleOnly){const underside=parts.find(p=>p.userData.part.part==='capsule'),shield=mesh(new THREE.CylinderGeometry(1.4,1.3,.25,48),material('#40382f',{roughness:.96,metalness:0,emissive:'#ff6622',emissiveIntensity:0}),0,.05,0,underside);shield.name='capsule-heat-shield';group.userData.heatShield=shield;}
-  if(lander&&capsuleOnly){
+  if(capsuleOnly&&!spec){const underside=parts.find(p=>p.userData.part.part==='capsule'),shield=mesh(new THREE.CylinderGeometry(1.4,1.3,.25,48),material('#40382f',{roughness:.96,metalness:0,emissive:'#ff6622',emissiveIntensity:0}),0,.05,0,underside);shield.name='capsule-heat-shield';group.userData.heatShield=shield;}
+  if(lander&&capsuleOnly&&!spec){
     const cabin=parts.find(p=>p.userData.part.part==='capsule');
     const shoe=new THREE.CylinderGeometry(.35,.39,.13,16);
     const legs=group.userData.lunarLegs=[];
@@ -1269,8 +1277,8 @@ export function buildRocket(c,separated,capsuleOnly=false,lunar=false,lander=fal
   for(const jets of [...rcs,...crossRcs,...translateRcs.flat()]){jets.visible=false;group.add(jets);}
   group.userData.crossRcs=crossRcs;
   group.userData.translateRcs=translateRcs;
-  const flame=new THREE.Group(),clustered=capsuleOnly||c.stages[separated?1:0].engine===0,exits=capsuleOnly?capsulePorts:clustered?[[-.61,-.61],[-.61,.61],[.61,-.61],[.61,.61]]:[[0,0]];flame.position.y=capsuleOnly?0:-.04;flame.userData.ports=capsuleOnly?capsulePorts:null;
-  if(capsuleOnly){
+  const flame=new THREE.Group(),clustered=capsuleOnly?!spec:c.stages[separated?1:0]?.engine===0,exits=capsuleOnly&&!spec?capsulePorts:clustered?[[-.61,-.61],[-.61,.61],[.61,-.61],[.61,.61]]:[[0,0]];flame.position.y=capsuleOnly?0:-.04;flame.userData.ports=capsuleOnly?capsulePorts:null;
+  if(capsuleOnly&&!spec){
     for(const [x,y,z,angle] of capsulePorts){
       const port=new THREE.Mesh(exhaustGeometry(),exhaustMaterial('#6fcdff',1.28));
       port.position.set(x,y,z);port.rotation.z=angle;port.frustumCulled=false;
@@ -1284,7 +1292,8 @@ export function buildRocket(c,separated,capsuleOnly=false,lunar=false,lander=fal
     flame.userData.clustered=clustered;
   }
   for(const part of parts)part.traverse(mesh=>{
+    if(spec&&(capsuleOnly||serviceOnly)&&mesh.isMesh&&mesh.material.isMeshPhongMaterial)mesh.material.userData.serviceHull=true;
     if(mesh.isMesh&&!microDetails.includes(mesh)&&(mesh.material.isMeshPhongMaterial||mesh.material.isMeshLambertMaterial))mesh.castShadow=mesh.receiveShadow=true;
   });
-  flame.visible=false;group.add(flame);group.microDetails=microDetails;group.userData={...group.userData,slots,parts,ranges,separatorY,bodyTop,height:Math.max(y+(P.hasCapsule(c)?4.4:0),c.boosters&&!separated?7.2:0),flame,rcs,boosters,boosterFlames};group.updateMatrixWorld(true);const bounds=new THREE.Box3();for(const part of parts)bounds.union(new THREE.Box3().setFromObject(part));group.userData.partBounds=bounds;return group;
+  flame.visible=false;group.add(flame);group.microDetails=microDetails;group.userData={...group.userData,slots,parts,ranges,separatorY,bodyTop:y,height:Math.max(y+(P.hasCapsule(c)?4.4:0),c.boosters&&!separated?7.2:0),flame,rcs,boosters,boosterFlames};group.updateMatrixWorld(true);const bounds=new THREE.Box3();for(const part of parts)bounds.union(new THREE.Box3().setFromObject(part));group.userData.partBounds=bounds;return group;
 }

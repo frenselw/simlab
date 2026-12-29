@@ -2,7 +2,7 @@
   'use strict';
   const clone=P.clone,PHASES=['workshop','pad','ascent','coast','ended'];
   function fresh(){return {variant:0,phase:'workshop',craft:P.emptyCraft(0),flight:null};}
-  function flight(craft,source='own',q=[P.R,0,0,0,0,0]){return {capsule:R.fresh(),upperStage:null,controlled:'main',boosters:craft.boosters?{status:'ready',fuel:P.BOOSTER.fuel}:null,source,craft:clone(craft),t:0,state:q.slice(),fuel:[P.capacity(craft.stages[0]),craft.stages[1]?P.capacity(craft.stages[1]):null],active:0,separated:false,attitude:0,angularVelocity:0,rcsDirection:0,controls:{mode:'tilt',angle:0,throttle:1,lit:false},status:source==='practice'?'flying':'pad',maxHeight:Math.max(0,O.elements(q).height)};}
+  function flight(craft,source='own',q=[P.R,0,0,0,0,0]){const f={capsule:R.fresh(),upperStage:null,controlled:'main',boosters:craft.boosters?{status:'ready',fuel:P.BOOSTER.fuel}:null,source,craft:clone(craft),t:0,state:q.slice(),fuel:[P.capacity(craft.stages[0]),craft.stages[1]?P.capacity(craft.stages[1]):null],active:0,separated:false,attitude:0,angularVelocity:0,rcsDirection:0,controls:{mode:'tilt',angle:0,throttle:1,lit:false},status:source==='practice'?'flying':'pad',maxHeight:Math.max(0,O.elements(q).height)};if(craft.service)P.install(f,craft.service);return f;}
   // Illustrative visual radius in metres, not a geological prediction.
   function impactRadius(mass,speed,moon=false){
     if(!(mass>0&&speed>0))return 0;
@@ -106,7 +106,7 @@
     if(!(span>0)||!['coast','ascent'].includes(s.phase))return {elapsed:0,steps:0,limited:false};
     const alone=R.terminal(f)&&(!f.upperStage||R.terminal(f.upperStage));
     const result=alone?{elapsed:span,steps:1}:advancePrimary(s,span,budget,report);
-    if(alone)f.t+=span;
+    if(alone){f.t+=span;R.advanceDrop(f,atmosphere);}
     advanceLower(b,f.t,report);
     // Keep the camera on the impact until the pilot selects another live stage.
     if(!R.terminal(b)&&(s.phase==='ended'||alone)){
@@ -136,8 +136,13 @@
       if(['capsule-separate','jettison','separate','chute-arm','auto-dispose'].includes(action.type))return n;
     }
     switch(action.type){
-      case 'capsule-separate':if(R.separate(f,flight))n.phase='coast';break;
-      case 'chute-arm':if(f?.capsule?.detached&&!R.terminal(f))f.capsule.chute.armed=true;break;
+      case 'service':if(n.phase==='workshop'&&P.canFit(n.craft,n.craft.stages.length-1,'service')){
+        if(action.value===null)delete n.craft.service;
+        else if(P.serviceSpec(action.value))n.craft.service=action.value;
+      }break;
+      case 'service-release':if(f?.controlled==='main'&&P.release(f))n.phase='coast';break;
+      case 'capsule-separate':if(f?.controlled==='main'&&R.separate(f,flight))n.phase='coast';break;
+      case 'chute-arm':if(f?.capsule?.detached&&!f.service&&P.clear(f)&&!R.terminal(f))f.capsule.chute.armed=true;break;
       case 'select-body':if((action.value==='main'&&f||action.value==='upper'&&f?.upperStage||action.value==='lower'&&f?.lowerStage&&!R.terminal(f.lowerStage)))f.controlled=action.value;break;
       case 'auto-dispose':if(f?.upperStage&&!R.terminal(f.upperStage))f.upperStage.auto.mode='waiting';break;
       case 'boosters':if(n.phase==='workshop'&&P.canFit(n.craft,0,'boosters'))n.craft.boosters=(n.craft.boosters||0)+2;break;
@@ -152,6 +157,7 @@
         if(n.phase!=='workshop'||!Number.isInteger(action.from)||action.to!==null&&!Number.isInteger(action.to))break;
         if(P.transferBlock(n.craft,action.from,action.part,action.to))break;
         if(action.part==='boosters'){if(action.from===0&&action.to===null)delete n.craft.boosters;break;}
+        if(action.part==='service'){if(action.from===n.craft.stages.length-1&&action.to===null)delete n.craft.service;break;}
         if(action.part==='capsule'){if(action.from===n.craft.stages.length-1&&action.to===null&&action.at===undefined&&(action.ordinal===undefined||action.ordinal===0)&&P.hasCapsule(n.craft))n.craft.capsule=false;break;}
         if(action.part==='separator'){if(action.from===1&&action.to===null&&action.at===undefined&&(action.ordinal===undefined||action.ordinal===0)&&n.craft.separator&&n.craft.stages[1]){n.craft.stages.pop();n.craft.separator=false;}break;}
         const st=n.craft.stages[action.from],part=action.part,engine=['engine-0','engine-1','engine-2'].includes(part),same=action.from===action.to;
@@ -162,7 +168,7 @@
         list.splice(index,1);if(target)target.splice(same&&at>index?at-1:at,0,part);P.setTanks(st,list);if(target&&!same)P.setTanks(n.craft.stages[action.to],target);break;
       }
       case 'separator':if(n.phase==='workshop'&&P.canFit(n.craft,0,'separator')){n.craft.stages.push(P.emptyStage());n.craft.separator=true;}break;
-      case 'stages':if(n.phase==='workshop'&&[1,2].includes(action.count)&&!P.hasCapsule(n.craft)){n.craft.stages=action.count===1?[n.craft.stages[0]]:[n.craft.stages[0],n.craft.stages[1]||P.emptyStage()];n.craft.separator=action.count===2;}break;
+      case 'stages':if(!n.craft.service&&n.phase==='workshop'&&[1,2].includes(action.count)&&!P.hasCapsule(n.craft)){n.craft.stages=action.count===1?[n.craft.stages[0]]:[n.craft.stages[0],n.craft.stages[1]||P.emptyStage()];n.craft.separator=action.count===2;}break;
       case 'capsule':if(n.phase==='workshop'&&P.canFit(n.craft,n.craft.stages.length-1,'capsule'))delete n.craft.capsule;break;
       case 'launch':if(n.phase==='workshop'&&P.complete(n.craft)){n.flight=flight(n.craft);n.phase='pad';}break;
       case 'workshop':n.phase='workshop';n.flight=null;break;
@@ -188,11 +194,12 @@
         if(key==='mode'&&['tilt','prograde','retrograde'].includes(value))c.mode=value;
         break;
       }
-      case 'ignite':if(f?.capsule?.detached){if(!R.terminal(target)&&((target.capsule&&target.capsule.chute.phase==='stowed'&&target.capsule.fuel>0)||(!target.capsule&&target.fuel[0]>0)))target.controls.lit=true;}else ignite(n);break;
+      case 'ignite':if(f?.capsule?.detached){if(!R.terminal(target)&&((target.capsule&&target.capsule.chute.phase==='stowed'&&P.podFuel(target)>0&&P.clear(target))||(!target.capsule&&P.clear(target)&&target.fuel[0]>0)))target.controls.lit=true;}else ignite(n);break;
       case 'stop':if(target)target.controls.lit=false;if(!f?.capsule?.detached&&f)stop(n);break;
       case 'separate':if(!P.attached(f||{})&&f?.craft.stages.length===2&&!f.separated&&!['impact','escaped'].includes(f.status)){if(f.status==='flying')detachLower(f);stop(n);f.active=1;f.separated=true;f.fuel[0]=0;n.phase=f.status==='pad'?'pad':'coast';}break;
 
     }
+    if(n.phase==='workshop'&&n.craft.service&&!P.bodyComplete(n.craft))return clone(s);
     if(n.phase==='workshop'&&n.craft.boosters&&!P.stageComplete(n.craft.stages[0]))return clone(s);
     return n;
   }

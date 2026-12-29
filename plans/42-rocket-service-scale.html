@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>服務艙 · 整箭與展翼比例</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4e9;color:#173e42;font:16px/1.6 system-ui,"Microsoft JhengHei",sans-serif}main{max-width:850px;margin:auto;padding:clamp(12px,3vw,24px)}header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between}small{color:#426965;letter-spacing:.07em}h1{font-size:clamp(21px,4vw,29px);margin:0 0 8px}.tabs,footer{display:flex;gap:5px;align-items:center}button{font:inherit;font-weight:650;min-height:44px;border:1px solid #9ebeb5;border-radius:12px;background:#fffcf6;color:inherit;cursor:pointer;padding:4px 10px}.tabs button{flex:1}button[aria-pressed=true]{color:white;background:#185b5c;border-color:#185b5c}main>svg{display:block;width:100%;height:clamp(330px,57vh,570px);border-radius:16px;background:linear-gradient(#102938,#204959 70%,#38696c);margin-top:12px}footer{padding:8px 0}input{flex:1;width:30%;height:38px;accent-color:#17605c}output{min-width:4.1em;text-align:center;font-variant-numeric:tabular-nums}.labels{display:flex;text-align:center;border-bottom:1px solid #c9d4ca;padding:10px 0}.labels div{flex:1}.labels b{display:block}.labels span{font-size:14px}p{margin:6px 0;font-size:15px}
+</style>
+<main>
+<header><h1>服務艙與整箭比例</h1><small>小小航天家　設計提案</small></header>
+<div class="tabs" role="group" aria-label="比較構型"><button aria-pressed="true">整支火箭</button><button aria-pressed="false">環月展翼</button><button aria-pressed="false">分離前後</button></div>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="同一畫面內各艙段以相同比例繪製">
+<defs>
+<linearGradient id="h"><stop stop-color="#849fa7"/><stop offset=".26" stop-color="#e4ebe3"/><stop offset=".45" stop-color="#fff9df"/><stop offset=".68" stop-color="#d9e0d6"/><stop offset="1" stop-color="#718e99"/></linearGradient>
+<linearGradient id="s"><stop stop-color="#1d5259"/><stop offset=".4" stop-color="#60af9f"/><stop offset="1" stop-color="#143c4a"/></linearGradient>
+<g id="pod"><path d="M-1.4 0L-1.25 2A1.25 1.25 0 0 0 1.25 2L1.4 0Z" fill="url(#h)"/>
+<path d="M0 3.18V4.15" stroke="#dceadf" stroke-width=".067"/><circle cy="4.15" r=".17" fill="#ffc160"/>
+<path d="M-1.4 .14H1.4" stroke="#efb34e" stroke-width=".14"/>
+<path d="M-1.39 .68v.8M1.39 .68v.8" stroke="#8aadb2" stroke-linecap="round" stroke-width=".36"/>
+<g fill="#112d36"><circle cx="-.4" cy="1.1" r=".14"/><circle cx=".4" cy="1.1" r=".14"/></g><path d="M-.22 .84Q0 .4 .22 .84" stroke="#142e35" stroke-width=".075" fill="none"/></g>
+<g id="side"><path d="M-.5 0L-.33 .65H.33L.5 0Z" fill="#0d222f"/><rect x="-.65" y=".6" width="1.3" height="5.6" fill="url(#h)"/><path fill="#eba355" d="M-.65 6.2L0 7.2L.65 6.2Z"/></g>
+<g id="core"><path d="M-1.2 0L-.95 1.35H.95L1.2 0H.1L0 1.15L-.1 0Z" fill="#102433"/><path d="M-1.4 2L-1 1.25H1L1.4 2Z" fill="#8ab3af"/><rect x="-1.4" y="2" width="2.8" height="24.7" fill="url(#h)"/>
+<path d="M-1.4 2H1.4M-1.4 6.1H1.4M-1.4 10.2H1.4M-1.4 14.3H1.4M-1.4 18.4H1.4" stroke="#e69b51" stroke-width=".23"/>
+<rect x="-1.47" y="18.4" width="2.94" height="2.32" fill="#738a8d"/><path d="M-1.4 20.95H1.4M-1.4 24.3H1.4M-1.4 26.6H1.4" stroke="#22857e" stroke-width=".22"/>
+<path d="M-2 2.2h.65M-2 5.9h.65M2 2.2h-.65M2 5.9h-.65" stroke="#abc6c7" stroke-width=".17"/><use href="#side" x="-2.4"/><use href="#side" x="2.4"/></g>
+</defs><g id="art"/></svg>
+<div class="labels" aria-live="polite"></div>
+<footer><label for="zoom">縮放</label><input type="range" id="zoom" min="40" max="250" value="100" step="5"><output for="zoom">1.00×</output><button id="reset">回正</button></footer>
+<p id="hint"></p>
+<small>正面結構示意 · 數字為模型單位。切換畫面會重新取景，同一張圖內比例一致。滑桿以接環附近為中心，放大可局部裁切。此圖沒有連接遊戲或運算軌道。</small>
+</main>
+<script>
+const $=s=>document.querySelector(s),svg=$('svg'),tabs=[...document.querySelectorAll('.tabs button')];
+let mode=0;
+function mod(d,open){
+ const h=d?5.6:3.6,n=d?3:2,w=d?6:4,part=(w-1.75)/n;
+ let body='<path d="M-.87 0L-.5 .84H.5L.87 0Z" fill="#0d2331"/><rect x="-1.35" y=".8" width="2.7" height="'+(h-.8)+'" fill="url(#h)"/>';
+ if(!open)body+='<rect x="-1.4" width="2.8" height=".8" fill="#63838b"/>';
+ for(const y of [.87,h-.14,h-.34])body+='<path d="M-1.38 '+y+'h2.76" stroke="#ffbd5c" stroke-width=".12"/>';
+ for(const y of d?[1.27,1.64]:[1.27])body+='<path d="M-1.35 '+y+'h2.7" stroke="#188479" stroke-width=".22"/>';
+ body+='<path transform="translate(0 '+(h*.55+.15)+')" d="M0 .44L.36 0L0 -.44L-.36 0Z" fill="#267470" stroke="#fff1bc" stroke-width=".06"/>';
+ for(const k of [-1,1]){
+ body+='<g transform="scale('+k+' 1) translate(0 '+(h/2+.22)+')">';
+ if(open){
+ body+='<path d="M1.34 0H1.8" stroke="#daa953" stroke-width=".16"/>';
+ for(let j=0;j<n;j++)body+='<g transform="translate('+(1.75+j*part)+' 0)"><rect y="-.86" width="'+part+'" height="1.72" fill="#21466b" stroke="#dcbe7c" stroke-width=".055"/><path d="M0 0H'+part+'M'+part/2+' -.86V.86" stroke="#5594a6" stroke-width=".035"/></g>';
+ }else body+='<rect x="1.35" y="-.92" width=".2" height="1.84" fill="#16415a" stroke="#7da9ac" stroke-width=".04"/>';
+ body+='</g>'}
+ return body;
+}
+function draw(){
+ const W=svg.clientWidth,H=svg.clientHeight,unit=Math.min(W/[23,26,29][mode],H/[41,13,14][mode]),z=+$('#zoom').value/100;
+ const L=mode?2:3,cy=mode?5:18.35,focus=mode?5:27;
+ const labels=[['原裝','31.10','標準型','34.70','深空型','36.70'],['標準型','翼展 8.0','深空型','翼展 12.0'],['深空型','分離前','獨立登月艙','分離後']][mode];
+ let art='';
+ for(let i=0;i<L;i++){
+ const d=mode===1?i===1:mode===2||i===2,has=mode===0?i>0:mode===1||i===0,h=has?(d?5.6:3.6):0,base=mode?has?0:2.8:26.7;
+ const x=W/(2*L);
+ art+='<svg x="'+W*i/L+'" width="'+W/L+'" height="'+H+'" overflow="hidden">';
+ art+='<g transform="translate('+x+' '+(H/2+unit*(cy+focus*(z-1)))+') scale('+unit*z+' '+(-unit*z)+')">';
+ if(!mode)art+='<path stroke="#82aaa7" stroke-width=".1" d="M-3.4 0h6.8"/><use href="#core"/>';
+ if(has)art+='<g transform="translate(0 '+base+')">'+mod(d,mode!==0)+'</g>';
+ art+='<use href="#pod" y="'+(base+h)+'"/></g></svg>';
+ }
+ $('#art').innerHTML=art;
+ $('.labels').innerHTML=Array.from({length:L},(_,i)=>'<div><b>'+labels[2*i]+'</b><span>'+labels[2*i+1]+'</span></div>').join('');
+ $('output').textContent=z.toFixed(2)+'×';
+ $('#hint').textContent=['下方運載火箭相同。有菱形標記的是服務艙。為方便比較，四枚助推器只畫左右兩枚。','左側標準型，右側深空型。直屏取景要預留翼尖空間。','兩圖的登月艙保持同樣大小。分離後鏡頭會逐漸推近，着陸腳在這張圖中仍然收起。'][mode];
+}
+function reset(){ $('#zoom').value=100;draw() }
+tabs.forEach((b,i)=>b.onclick=()=>{mode=i;tabs.forEach((t,j)=>t.setAttribute('aria-pressed',j===i));reset()});
+$('#zoom').oninput=draw;$('#reset').onclick=reset;window.onresize=draw;draw();
+</script></html>

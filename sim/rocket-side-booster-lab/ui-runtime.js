@@ -17,7 +17,7 @@
       this.render=render;this.canLaunch=canLaunch;this.state=M.fresh();this.running=false;this.notice='';this.events=[];this.ignitionHold=0;
       this.record=(type,t,f)=>{
         const mission=this.state.flight;
-        if(separations.has(type))mission.separationUntil=t+SEPARATION_TAIL;
+        if(separations.has(type)||type==='service-release')mission.separationUntil=t+SEPARATION_TAIL;
         const body=f===mission.lowerStage?'lower':f===mission.upperStage?(mission.craft.stages.length===1?'core':'upper'):f.capsule?.detached?'capsule':f.separated?'upper':'rocket';
         this.events=[{type,t,body},...this.events].sort((a,b)=>b.t-a.t).slice(0,2);
       };
@@ -87,7 +87,7 @@
           const orbit=action.type==='lunar-orbit-start';
           const groundReturn=action.type==='lunar-return-launch';
           const transfer=action.type==='lunar-transfer'||action.type==='lunar-return';
-          this.state.flight=orbit?lunar().openMoonOrbit(this.lunarTable):landing?lunar().openLanding(this.lunarTable):transfer?lunar().transfer(this.lunarTable,action.type==='lunar-return'):
+          this.state.flight=orbit?lunar().openMoonOrbit(this.lunarTable,action.service):landing?lunar().openLanding(this.lunarTable,undefined,action.service):transfer?lunar().transfer(this.lunarTable,action.type==='lunar-return'):
             lunar().open(groundReturn?lunar().preset():this.state.craft,this.lunarTable,groundReturn);
           this.state.phase=transfer||orbit?'coast':'pad';
           this.running=false;
@@ -124,9 +124,10 @@
           if(action.type==='ignite'&&body.controls.lit&&!oldBody.controls.lit)this.record('ignite',f.t,body);
           if(action.type==='jettison'&&f.boosters?.status==='jettisoned'&&before.boosters?.status!=='jettisoned')this.record('jettison',f.t,f);
           if(action.type==='separate'&&f.separated&&!before.separated)this.record('separate',f.t,f);
+          if(action.type==='service-release'&&before.service&&!f.service)this.record('service-release',f.t,f);
           if(action.type==='capsule-separate'&&f.capsule.detached&&!before.capsule.detached)this.record('capsule-separate',f.t,f);
         }
-        if(!['control','stop','separate','jettison','capsule-separate','chute-arm','select-body','auto-dispose'].includes(action.type))this.running=false;
+        if(!['service-release','control','stop','separate','jettison','capsule-separate','chute-arm','select-body','auto-dispose'].includes(action.type))this.running=false;
         this.emit();return true;
       }catch(_){this.notice='這個操作未能完成，請再試一次。';this.emit();return false;}
     }
@@ -135,6 +136,7 @@
       const flight=this.state.flight,before=flight?.status,pending=flight?.pendingSeparation;
       const duration=pending?Math.min(seconds,Math.max(0,pending.at-flight.t)):seconds;
       const result=flight?.lunar?lunar().advance(this.state,duration,budget,this.lunarTable,this.record):M.advance(this.state,duration,budget,this.record);
+      if(this.state.serviceHold){delete this.state.serviceHold;this.pause();}
       if(before==='flying'&&this.state.flight.status==='landed'||this.state.phase==='ended')this.running=false;
       if(pending&&(!this.running||flight.t>=pending.at-1e-8)){
         delete flight.pendingSeparation;
@@ -148,7 +150,7 @@
     pause(){this.running=false;this.emit();}
     play(){if(this.state.flight&&!['ended','workshop'].includes(this.state.phase)){this.running=true;this.emit();}}
   }
-  function warpLimit(flight,playback=separationPlayback(flight)){if(playback.active)return 1;if(flight.lunar)return lunar().warpLimit(flight);
+  function warpLimit(flight,playback=separationPlayback(flight)){if(playback.active||!P.clear(flight))return 1;if(flight.lunar)return lunar().warpLimit(flight);
     if(flight.capsule?.detached&&flight.capsule.chute.armed&&flight.capsule.chute.phase==='stowed'){
       const wait=R.chuteWait(flight,M.atmosphere(O.elements(flight.state).height));
       if(wait&&wait!=='ready')return 1;
@@ -180,7 +182,9 @@
       const held=Math.min(remaining,controller.ignitionHold);
       controller.ignitionHold-=held;remaining-=held;
     }
+    const deadline=controller.state.flight.craft?.service?performance.now()+3:Infinity;
     while(controller.running&&remaining>1e-9&&steps<800){
+      if(steps&&deadline!==Infinity&&performance.now()>=deadline)break;
       const f=controller.state.flight,o=f.orbit||O.elements(f.state),playback=separationPlayback(f);
       const limit=warpLimit(f,playback),rate=Math.min(warp,limit);
       let request=Math.min(remaining*rate,playback.boundary-f.t);

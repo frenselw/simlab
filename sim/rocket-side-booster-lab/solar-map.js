@@ -195,8 +195,8 @@ export function installSolar(d,api){
     if(!active||document.hidden||now<last)return;
     const f=controller.state.flight;
     if(!allowed(f)){close();if(blocked)api.approach();return;}
-    if(f.controls.lit!==lit||f.lunar.guided!==guided||f.lunar.maneuver!==maneuver||fuel!==f.capsule.fuel){
-      dirty=true;lit=f.controls.lit;guided=f.lunar.guided;maneuver=f.lunar.maneuver;fuel=f.capsule.fuel;
+    if(f.controls.lit!==lit||f.lunar.guided!==guided||f.lunar.maneuver!==maneuver||fuel!==(f.service?.fuel??f.capsule.fuel)){
+      dirty=true;lit=f.controls.lit;guided=f.lunar.guided;maneuver=f.lunar.maneuver;fuel=f.service?.fuel??f.capsule.fuel;
     }
     if(!dirty&&!reset&&time===f.t&&version===queue.revision&&!queue.busy)return;
     const start=performance.now();

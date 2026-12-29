@@ -189,9 +189,9 @@ export class RocketScene{
     this.interruptReturn();
     if(view==='factory'&&reset)this.factoryHeight=13;
     if(view==='follow'&&reset)this.followManual=false;
-    this.cameraViews.set(this.view,{yaw:this.yaw,pitch:this.pitch,zoom:this.zoom,orbitFocus:this.orbitFocus,
+    this.cameraViews.set(this.mapKey(this.view),{yaw:this.yaw,pitch:this.pitch,zoom:this.zoom,orbitFocus:this.orbitFocus,
       orbitOrientation:this.orbitOrientation,followManual:this.followManual});
-    const saved=!reset&&this.cameraViews.get(view);this.view=view;this.orbitFrame=null;
+    const saved=!reset&&this.cameraViews.get(this.mapKey(view));this.view=view;this.orbitFrame=null;
     this.cameraLock=view==='follow'?lock:null;this.cameraLockUp=null;
     Object.assign(this,saved||{yaw:view==='plane'?0:view==='orbit'?.45:view==='follow'?-.29:.045,pitch:view==='plane'?0:view==='orbit'?.32:view==='factory'?.17:.18,
       zoom:1,orbitFocus:null,orbitOrientation:null,followManual:false});
@@ -331,19 +331,26 @@ export class RocketScene{
     this.lowerStage=coast?{coast,start:coast.start,attitude:coast.attitude,join:coast.join}:null;
     return this.lowerStage;
   }
+  mapKey(view){return this.moonMap&&isOrbitView(view)?'moon-'+view:view;}
   setData(data){
-    const previous=this.data?.flight,f=data.flight,craft=JSON.stringify(data.craft),key=JSON.stringify([data.craft,f?.separated,f?.capsule?.detached,Boolean(f?.lunar)]);
+    const previous=this.data?.flight,f=data.flight,craft=JSON.stringify(data.craft),key=JSON.stringify([data.craft,f?.service?.key,f?.serviceOnly,f?.separated,f?.capsule?.detached,Boolean(f?.lunar)]);
     const mission=data.mission||f,effectCraft=JSON.stringify(mission?.craft||data.craft);
     // The flight is updated in place. Remember which map the saved pan
     // belongs to even when we cross the boundary in another view.
     const moonMap=Boolean(f?.lunar?.landingMission&&f.moon.height<RocketLunar.MOON_MAP_HEIGHT);
     if(previous?.lunar!==f?.lunar||moonMap!==this.moonMap){
+      if(previous?.lunar!==f?.lunar){
+        for(const key of ['orbit','plane','moon-orbit','moon-plane'])this.cameraViews.delete(key);
+      }else if(isOrbitView(this.view)){
+        this.cameraViews.set(this.mapKey(this.view),{zoom:this.zoom,orbitFocus:this.orbitFocus,
+          yaw:this.yaw,pitch:this.pitch,orbitOrientation:this.orbitOrientation});
+      }
       this.moonMap=moonMap;this.orbitFrame=null;
-      this.cameraViews.delete('orbit');this.cameraViews.delete('plane');
+      const saved=this.cameraViews.get(this.mapKey(this.view));
       this.orbitFocus=null;
-      if(isOrbitView(this.view)){this.zoom=1;this.cameraReturn=null;}
+      if(isOrbitView(this.view)){Object.assign(this,saved||{zoom:1});this.cameraReturn=null;}
     }
-    const other=data.other,otherKey=other?JSON.stringify([other.craft,other.capsule?.detached]):'',oldCapsule=previous?.capsule?.detached?previous:this.data?.other?.capsule?.detached?this.data.other:null,newCapsule=f?.capsule?.detached?f:other?.capsule?.detached?other:null;
+    const other=data.other,otherKey=other?JSON.stringify([other.craft,other.service?.key,other.capsule?.detached]):'',oldCapsule=previous?.capsule?.detached?previous:this.data?.other?.capsule?.detached?this.data.other:null,newCapsule=f?.capsule?.detached?f:other?.capsule?.detached?other:null;
     let carriedCanopy=null,carriedLanding=null;
     if((key!==this.craftKey||otherKey!==this.otherKey)&&data.live&&this.data?.live&&oldCapsule&&newCapsule&&newCapsule.t>=oldCapsule.t&&JSON.stringify(oldCapsule.craft)===JSON.stringify(newCapsule.craft)){
       const body=previous?.capsule?.detached?this.rocket:this.otherRocket;carriedLanding=body?.userData.landingMotion||null;carriedCanopy=body?.userData.parachute||null;if(carriedCanopy){carriedCanopy.removeFromParent();delete body.userData.parachute;}
@@ -381,7 +388,8 @@ export class RocketScene{
           if(animate)outgoing=this.rocket;else dispose(this.rocket);
         }
       }
-      this.canopy=null;this.rocket=buildRocket(data.craft,Boolean(f?.separated),Boolean(f?.capsule?.detached),Boolean(f?.lunar),Boolean(f?.lunar?.landingMission));this.scene.add(this.rocket);this.craftKey=key;
+      if(f?.releasedService&&!this.serviceDrop&&!data.watching&&!this.reducedMotion)this.podBlend=0;
+      this.canopy=null;this.rocket=buildRocket(f?.releasedService?{...data.craft,service:null}:data.craft,Boolean(f?.separated),Boolean(f?.capsule?.detached),Boolean(f?.lunar),Boolean(f?.lunar?.landingMission),f?.serviceOnly);this.scene.add(this.rocket);this.craftKey=key;
       if(outgoing&&!this.hangar.rig.prepare(animate.action,this.rocket,outgoing,data.craft,dispose,animate.chime,initial))dispose(outgoing);
     }
     if(this.boosterDrop&&(!data.live||!mission||mission.t<this.boosterDrop.start||effectCraft!==this.effectCraft))this.clearBoosterDrop();
@@ -404,7 +412,24 @@ export class RocketScene{
     this.lastBoosterStatus=mission?.boosters?.status;
 
 
-    if(otherKey!==this.otherKey){if(this.otherRocket){this.scene.remove(this.otherRocket);dispose(this.otherRocket);}this.otherRocket=other?buildRocket(other.craft,Boolean(other.separated),Boolean(other.capsule?.detached)):null;if(this.otherRocket)this.scene.add(this.otherRocket);this.otherKey=otherKey;this.lastOtherStatus=other?.status;}
+    const discarded=mission?.releasedService;
+    if(this.serviceDrop&&(!discarded||this.serviceDrop.key!==discarded.key)){
+      this.scene.remove(this.serviceDrop);dispose(this.serviceDrop);this.serviceDrop=null;
+    }
+    if(discarded&&!this.serviceDrop){
+      this.serviceDrop=buildRocket({stages:[P.emptyStage()],service:discarded.key,capsule:false},false,false,!!mission.lunar,false,true);
+      this.serviceDrop.key=discarded.key;
+      this.serviceDrop.deploy(discarded.wing);
+      this.scene.add(this.serviceDrop);
+    }
+    if(otherKey!==this.otherKey){if(this.otherRocket){this.scene.remove(this.otherRocket);dispose(this.otherRocket);}this.otherRocket=other?buildRocket(other.releasedService?{...other.craft,service:null}:other.craft,Boolean(other.separated),Boolean(other.capsule?.detached),!!other.lunar,!!other.lunar?.landingMission):null;if(this.otherRocket)this.scene.add(this.otherRocket);this.otherKey=otherKey;this.lastOtherStatus=other?.status;}
+    for(const [mesh,body] of [[this.rocket,f],[this.otherRocket,other]]){
+      if(mesh?.deploy&&body?.service&&mesh.userData.lastWing!==body.service.wing){
+        mesh.userData.lastWing=body.service.wing;
+        mesh.deploy(body.service.wing);
+        mesh.hullPoints=null;
+      }
+    }
     if(carriedCanopy){const body=f?.capsule?.detached?this.rocket:this.otherRocket;body.add(carriedCanopy);body.userData.parachute=carriedCanopy;if(carriedLanding)body.userData.landingMotion=carriedLanding;}
     this.data=data;this.effectCraft=effectCraft;this.lastMissionTime=mission?.t||0;this.lastFlightStatus=f?.status;this.lastFlightTime=f?.t||0;this.draw();
   }
@@ -507,7 +532,7 @@ export class RocketScene{
     // Exit-speed proxy from effective Isp. The slower mixing layer is
     // entrained by crossflow, bounded so the luminous core stays attached.
     const isp=f.lunar?RocketLunar.engineSpec(f,booster).isp:
-      booster?P.BOOSTER.isp:f.capsule?.detached?300:P.ENGINES[f.craft.stages[f.active].engine].isp;
+      booster?P.BOOSTER.isp:P.feeding(f)?P.services[f.service.key].isp:f.capsule?.detached?300:P.ENGINES[f.craft.stages[f.active].engine].isp;
     const age=length/(isp*P.G0);
     const drift=air*.42/Math.hypot(160,vx,vz);
     bend.set(wx*age-vx*drift,wz*age-vz*drift);
@@ -515,7 +540,7 @@ export class RocketScene{
   }
   drawJet(nozzle,jet,throttle,width,length,height,t,f){
     const density=M.atmosphere(height),air=Math.sqrt(density/1.225);
-    const capsule=!!f?.capsule?.detached,booster=!!nozzle.material&&!capsule;
+    const capsule=!!f?.capsule?.detached&&!f.service,booster=!!nozzle.material&&!capsule;
     const uniforms=(nozzle.material||nozzle.children[0].material).uniforms;
     const thrust=f?.lunar?RocketLunar.engineSpec(f,booster).thrust*throttle:
       booster?P.BOOSTER.thrust:f?M.coreThrust(f):0;
@@ -569,8 +594,8 @@ export class RocketScene{
     const height=Math.hypot(f.state[0],f.state[1],f.state[2])-P.R;
     if(jet){
       const upperScale=f.separated?1.2:1;
-      const rim=clustered?.58:f.craft.stages[f.active].engine===1?1.38:.95;
-      this.drawJet(flame,jet,throttle,rim,(clustered?10:13)*upperScale,height,f.t,f);
+      const rim=P.feeding(f)?.81:clustered?.58:f.craft.stages[f.active].engine===1?1.38:.95;
+      this.drawJet(flame,jet,throttle,rim,(P.feeding(f)?6:clustered?10:13)*upperScale,height,f.t,f);
     }else{
       for(const port of flame.children){
         this.drawJet(port,port.material.uniforms.jet.value,throttle,.13,.84,height,f.t,f);
@@ -807,9 +832,14 @@ export class RocketScene{
     this.rocket.scale.setScalar(1);this.rocket.position.set(0,0,0);this.rocket.rotation.z=0;
     this.factoryHeight=this.factoryHeight||13;
     const framing=height+(P.hasCapsule(this.data.craft)?0:4.4);
-    this.factoryHeight=this.hangar.rig.framing(framing>13?Math.ceil(framing/5)*5:13);
+    this.factoryHeight=this.hangar.rig.framing(this.data.craft.service?Math.max(13,framing):framing>13?Math.ceil(framing/5)*5:13);
     target.set(0,this.factoryHeight*.44,0);
-    return Math.max(24,this.factoryHeight*1.85);
+    const normal=Math.max(24,this.factoryHeight*1.85);
+    if(this.data.craft.service){
+      const fit=Math.max(24,(height+1)*1.9,12/Math.max(.25,this.camera.aspect));
+      return Math.max(fit,normal);
+    }
+    return normal;
   }
   styleWorkshop(){
     this.scene.background=null;
@@ -824,7 +854,7 @@ export class RocketScene{
     const pitch=Math.max(this.pitch,Math.asin(Math.max(-1,(-.6-target.y)/distance)));
     this.camera.position.copy(target).add(new THREE.Vector3(Math.sin(this.yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(this.yaw)*Math.cos(pitch)).multiplyScalar(distance));
     this.camera.near=.1;this.camera.far=500;this.camera.lookAt(target);this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld();
-    this.hangar.frame(distance,this.camera,this.assemblyPreview?.visible?this.assemblyPreview:this.rocket);
+    this.hangar.frame(this.data.craft.service?Math.max(24,this.rocket.userData.height*1.85):distance,this.camera,this.assemblyPreview?.visible?this.assemblyPreview:this.rocket);
     this.rocket.visible=!this.assemblyPreview?.visible;
     const pixelsPerUnit=this.host.clientHeight*this.camera.zoom/(2*Math.tan(Math.PI/9)*distance);
     for(const rocket of [this.rocket,this.assemblyPreview])for(const mesh of rocket?.microDetails||[])mesh.visible=pixelsPerUnit>18&&this.quality<2;
@@ -869,7 +899,7 @@ export class RocketScene{
     // Zoom the entire workshop through the lens, keeping the eye and gallery fit fixed.
     this.perspectiveCamera.zoom=factory?this.zoom:1;
     this.rocket.userData.boosters.visible=Boolean(this.data.craft.boosters&&(!f||P.attached(f)));if(f?.boosters?.status==='jettisoned'&&!this.rocket.boosterBoundsRemoved){this.rocket.updateMatrixWorld(true);const inverse=this.rocket.matrixWorld.clone().invert(),bounds=new THREE.Box3();for(const part of this.rocket.userData.parts)if(part!==this.rocket.userData.boosters)bounds.union(new THREE.Box3().setFromObject(part).applyMatrix4(inverse));this.rocket.userData.partBounds=bounds;this.rocket.hullPoints=null;this.rocket.boosterBoundsRemoved=true;}
-    const lunar=f?.lunar,moonLocal=Boolean(!space&&(lunar?.impact||lunar?.landingMission&&(f.capsule?.detached||this.data.watching?.id==='upper'&&f.moon.height<20000000)));
+    const lunar=f?.lunar,moonLocal=Boolean(!space&&(lunar?.impact||lunar?.landingMission&&(f.capsule?.detached||(f.serviceOnly||this.data.watching?.id==='upper')&&f.moon.height<20000000)));
     const agl=f?S.clearance(f.state,f.t):0,altitude=f?Math.max(0,(f.orbit||O.elements(f.state)).height):0;
     const theta=f?Math.atan2(f.state[1],f.state[0]):0;
     const siteDistance=f&&lunar?P.R*Math.atan2(Math.hypot(f.state[1],f.state[2]),f.state[0]):Math.abs(theta)*P.R;
@@ -916,7 +946,7 @@ export class RocketScene{
       this.rocket.position.set(f?f.state[1]*3/P.R:0,f?f.state[0]*3/P.R:3,lunar?f.state[2]*3/P.R:0).applyQuaternion(worldRotation);this.rocket.rotation.z=f?-f.attitude:0;
       if(lunar)this.updateLunarPaths(f);
       distance=this.frameOrbit(f,target);
-      this.rocket.scale.setScalar(24/(displayHeight*this.orbitFrame.pixelsPerUnit));
+      this.rocket.scale.setScalar(24/(Math.max(displayHeight,P.serviceSpec(f?.service?.key)?.span||0)*this.orbitFrame.pixelsPerUnit));
     }
     else if(factory||!f)distance=this.frameFactory(target,height);
     else{
@@ -926,8 +956,8 @@ export class RocketScene{
         this.earth.position.copy(worldVector(f.state)).applyQuaternion(worldRotation).multiplyScalar(-.001);
         this.halo.position.copy(this.earth.position);
       }
-      const size=this.rocket.userData.partBounds.getSize(new THREE.Vector3()),width=Math.max(size.x,size.z,f.capsule?.detached&&this.lastChutePhase!=='stowed'?14:0);
-      if(this.cameraLock)rocketRadius=size.length()*.0005;
+      const size=this.rocket.userData.partBounds.getSize(new THREE.Vector3()),width=Math.max(size.x,size.z,(P.feeding(f)||f.serviceOnly)?P.services[f.service.key].span:0,f.capsule?.detached&&this.lastChutePhase!=='stowed'?14:0);
+      if(this.cameraLock)rocketRadius=Math.hypot(width,size.y,size.z)*.0005;
       // Leave room for the departing stage, then ease back to the active craft.
       const tail=this.autoFrame&&!this.cameraLock?Math.min(1,Math.max(0,((this.data.mission?.separationUntil||f.separationUntil||0)-f.t)/2)):0;
       const padFrame=!this.cameraLock&&!moonLocal&&!f.capsule?.detached&&siteDistance<80;
@@ -939,6 +969,7 @@ export class RocketScene{
       if(craterRadius)this.followFrame.impactAge??=0;
       else delete this.followFrame.impactAge;
       this.followFrame.goal=goal;distance=this.followFrame.distance;
+      if(f.service?.wing>0)distance=Math.max(distance,width*framing/this.camera.aspect*.86);
       this.rocket.scale.setScalar(.001);this.rocket.position.set(0,0,0);this.rocket.rotation.z=theta-f.attitude;
       for(const environment of [this.studio,this.landscape,this.relief]){environment.scale.setScalar(.001);environment.position.set(-P.R*Math.sin(theta)/1000,(P.R*Math.cos(theta)-r)/1000,0);environment.rotation.set(0,0,theta,'ZYX');}
       if(lunar){
@@ -978,6 +1009,7 @@ export class RocketScene{
     if(separation)this.rocket.position.addScaledVector(new THREE.Vector3(Math.sin(separation.attitude-(space?0:theta)),Math.cos(separation.attitude-(space?0:theta)),0),separation.join*(1-blend)*this.rocket.scale.y);
     if(f&&!factory&&!space){
       this.rocket.userData.partBounds.getCenter(target);
+      if(f.releasedService&&this.podBlend<1)target.y-=(P.services[f.releasedService.key].height/2)*(1-THREE.MathUtils.smoothstep(this.podBlend,0,1));
       // Blend from the complete body centre without following the falling stage.
       if(!this.cameraLock&&separation&&blend<1){const initial=separation.body.userData.partBounds.getCenter(new THREE.Vector3());initial.y-=separation.join;target.lerp(initial,1-blend);}
       target.multiplyScalar(this.rocket.scale.y).applyQuaternion(this.rocket.quaternion).add(this.rocket.position);
@@ -1008,6 +1040,7 @@ export class RocketScene{
       f?L.solar(f.state,worldSun):{daylight:1,sunlight:1,elevation:1};
     const daylight=factory||!f?1:this.lighting.daylight;this.sky.material.uniforms.uDaylight.value=daylight;this.sky.material.uniforms.uElevation.value=this.lighting.elevation;this.shadowUniforms.uShadowEnabled.value=Number(Boolean(f&&!factory));this.shadowUniforms.uShadowPlanetRadius.value=space?3:P.R/1000;shadeBody(this.studio,this.shadowUniforms);shadeBody(this.landscape,this.shadowUniforms);shadeBody(this.relief,this.shadowUniforms);shadeBody(this.contactGround.rocks,this.shadowUniforms);
     this.shadeVehicle(this.rocket,f,this.lighting.sunlight);
+    if(this.serviceDrop)this.shadeVehicle(this.serviceDrop,mission.releasedService,this.lighting.sunlight);
     if(this.otherRocket&&this.data.other)this.shadeVehicle(this.otherRocket,this.data.other,L.solar(this.data.other.state,worldSun).sunlight);
     this.oceanDepth.geometry=this.earth.geometry;this.oceanDepth.position.copy(this.earth.position);this.oceanDepth.rotation.copy(this.earth.rotation);this.oceanDepth.scale.copy(this.earth.scale);this.oceanDepth.visible=this.earth.visible;
     this.sunLight.position.copy(factory||!f?new THREE.Vector3(30,40,40):this.planetSun);
@@ -1195,7 +1228,9 @@ export class RocketScene{
         this.scene.add(this.moonGround);
       }
       const up=new THREE.Vector3(...moonBasis.map(axis=>-moonPosition.dot(axis))).normalize();
-      this.moonGround.userData.update(up,moonBasis,moonPosition,Math.max(0,f.moon.height),lunar.impact);
+      const debris=lunar.serviceImpact;
+      const nearCrater=debris&&new THREE.Vector3(...debris.point).distanceTo(up)*RocketLunar.MOON_RADIUS<35;
+      this.moonGround.userData.update(up,moonBasis,moonPosition,Math.max(0,f.moon.height),lunar.impact||(nearCrater?debris:null));
       this.moonGround.visible=true;
       const foot=this.rocket.position;
       this.moonGround.userData.contact.value.set(foot.x,foot.y,foot.z,lunar.impact?0:1-THREE.MathUtils.smoothstep(f.moon.height,0,9));
@@ -1235,7 +1270,7 @@ export class RocketScene{
       for(const line of Object.values(this.lines))if(line.material.isLineDashedMaterial){line.material.dashSize=5/pixelsPerUnit;line.material.gapSize=3/pixelsPerUnit;}
     }
     const padDetails=Boolean(local&&!factory&&pixelsPerUnit*.001>.02),groundDetails=padDetails&&this.quality<2;
-    if(factory)this.hangar.frame(distance,this.camera,this.assemblyPreview?.visible?this.assemblyPreview:this.rocket);
+    if(factory)this.hangar.frame(this.data.craft.service?Math.max(24,this.rocket.userData.height*1.85):distance,this.camera,this.assemblyPreview?.visible?this.assemblyPreview:this.rocket);
     for(const mesh of this.studio.nearDetails)mesh.visible=factory||!f||padDetails;
     for(const mesh of this.landscape.nearDetails)mesh.visible=groundDetails;
     const weather=this.landscape.weather;
@@ -1265,6 +1300,12 @@ export class RocketScene{
     // Flight uses the startup terrain so camera changes cannot fetch detail tiles.
     this.globalTerrain.updateDetail(this.camera,detailPixels,this.quality,this.earth.visible,this.relief.visible&&this.relief.userData.opacity>=.999,false);
     const primary=this.data.mission;
+    const debris=primary?.releasedService;
+    if(!primary?.lunar&&debris?.status==='impact'){
+      this.contactGround.recordCrater('service',debris,debris.dry+debris.fuel);
+      if(this.lastDropStatus==='flying')this.impacts.emit(debris.state,debris.t,.009);
+    }
+    this.lastDropStatus=debris?.status;
     for(const [id,body] of [['main',primary],['upper',primary?.upperStage],['lower',primary?.lowerStage]]){
       if(body?.status==='impact'&&(!body.lunar||body.lunar.outcome==='earth-impact'))
         this.contactGround.recordCrater(id,body,P.mass(body));
@@ -1283,6 +1324,18 @@ export class RocketScene{
     }
     this.drawEngine(this.rocket,f);
     this.drawEffects(f,space,theta,worldSun);
+    if(this.serviceDrop){
+      const obj=this.serviceDrop,body=this.data.mission?.releasedService;
+      obj.visible=!!f&&body?.status==='flying'&&!f.serviceOnly;
+      if(obj.visible){
+        const offset=worldVector(body.state).sub(worldVector(f.state));
+        if(f.lunar){offset.applyQuaternion(worldRotation);lunarPose(obj,body,worldRotation);}
+        else{offset.applyAxisAngle(new THREE.Vector3(0,0,1),space?0:theta);obj.rotation.z=(space?0:theta)-body.attitude;}
+        obj.position.copy(this.rocket.position).addScaledVector(offset,space?3/P.R:.001);
+        obj.scale.setScalar(space?16/(P.services[body.key].span*this.orbitFrame.pixelsPerUnit):.001);
+        if(space&&offset.length()*3/P.R*this.orbitFrame.pixelsPerUnit<20)obj.visible=false;
+      }
+    }
     this.contactGround.syncCraters();
     if(this.pendingImpact){this.impacts.emit(f.state,f.t,Math.max(.015,displayHeight*this.rocket.scale.y*.8));this.pendingImpact=false;this.effectClock=performance.now();}
     if(this.pendingBurnup){this.impacts.emit(f.state,f.t,this.rocket.scale.y*this.rocket.userData.height*.7,this.rocket);this.pendingBurnup=false;this.effectClock=performance.now();}
@@ -1301,7 +1354,7 @@ export class RocketScene{
       // In follow view the lander instruments show Moon-relative m/s and a
       // 3 kN engine. Keep direction readable even at touchdown speeds.
       const speedScale=surfaceVelocity?speed/(speed+15):speed/8000;
-      const thrustScale=force/(surfaceVelocity?RocketLunar.LANDER.thrust:600000);
+      const thrustScale=force/(surfaceVelocity?(P.serviceSpec(f.service?.key)?.thrust??RocketLunar.LANDER.thrust):600000);
       for(const [arrow,direction,length,sign]of [[this.velocityArrow,velocity,reference*speedScale,-1],[this.thrustArrow,thrustDirection,reference*thrustScale,1]]){
         if(!arrow.visible)continue;direction.normalize();const side=forward.clone().cross(direction);if(side.lengthSq()<1e-8)side.set(1,0,0).applyQuaternion(this.camera.quaternion);side.normalize();const a=side.dot(axis),support=halfHeight*Math.abs(a)+radius*Math.sqrt(Math.max(0,1-a*a)),width=Math.min(pixelWorld*40,length*2);
         // Keep the whole vector outside the rotated rocket's enclosing cylinder.
@@ -1328,6 +1381,7 @@ export class RocketScene{
     }
     if(this.lunarEffects?.advance(delta,this.data.running||Boolean(lunar?.outcome)))settling=true;
     const frame=this.followFrame;
+    if(this.podBlend<1){this.podBlend=Math.min(1,this.podBlend+delta/.75);settling=true;}
     if(frame?.impactAge<.85){
       frame.impactAge=this.reducedMotion?.85:Math.min(.85,frame.impactAge+delta);
       settling=true;
@@ -1390,6 +1444,11 @@ export class RocketScene{
       (P.canFit(this.data.craft,stage,part)&&(!source||!P.transferBlock(this.data.craft,source.stage,part,stage)));
     const point=(stage,y,at,gap=false)=>{const p=this.project(this.rocket.localToWorld(new THREE.Vector3(0,y,0))),bodyX=p.x,bodyY=p.y;if(part)p.x=Math.max(28,Math.min(this.host.clientWidth-28,p.x+(engine||gap?-1:1)*58));else p.x+=48;p.y=Math.max(28,Math.min(this.host.clientHeight-96,p.y));return {...p,bodyX,bodyY,localY:y,stage,at,gap,compatible:accepts(stage)};};
     if(part==='boosters')return [-1,1].map(side=>{const q=this.project(this.rocket.localToWorld(new THREE.Vector3(side*2.4,3.5,0)));return {...q,bodyX:q.x,bodyY:q.y,localY:3.5,stage:0,compatible:source?.part==='boosters'||P.canFit(this.data.craft,0,'boosters')};});
+    if(part==='service'){
+      const p=point(this.data.craft.stages.length-1,this.rocket.userData.serviceBase??this.rocket.userData.bodyTop);
+      if(p.bodyY<0||p.bodyY>this.host.clientHeight)p.compatible=false;
+      return [p];
+    }
     if(part==='capsule')return [point(this.data.craft.stages.length-1,this.rocket.userData.bodyTop,undefined)];
     if(part==='separator')return [source?point(1,this.rocket.userData.separatorY,undefined):point(0,this.rocket.userData.ranges[0].joins.at(-1)+.325,undefined)];
     const points=this.rocket.userData.slots.map((middle,i)=>{const r=this.rocket.userData.ranges[i],at=tank?r.joins.length-1:undefined,y=!part?middle:engine?r.base+.85:at?r.joins[at]:r.base+r.engine+2.05;return point(i,y,at);});
@@ -1419,7 +1478,9 @@ export class RocketScene{
     if(key!==this.assemblyPreviewKey){if(this.assemblyPreview){this.scene.remove(this.assemblyPreview);dispose(this.assemblyPreview);this.assemblyPreview=null;}this.assemblyPreviewKey=key;if(craft){this.assemblyPreview=buildRocket(craft,false);this.scene.add(this.assemblyPreview);}}
     if(this.assemblyPreview){this.assemblyPreview.visible=true;if(this.dragGhost)this.dragGhost.visible=false;this.draw();return;}
     if(!part){if(this.dragGhost)this.dragGhost.visible=false;for(const p of this.rocket?.userData.parts||[])p.visible=true;this.draw();return;}
-    if(this.ghostPart!==part){if(this.dragGhost){this.scene.remove(this.dragGhost);dispose(this.dragGhost);}const c=P.emptyCraft(0);if(part==='capsule')delete c.capsule;else if(part==='boosters'){c.stages=[{engine:0,small:1,large:0}];c.boosters=2;}else if(part==='separator'){c.stages=[P.emptyStage(),{engine:0,small:1,large:0}];c.separator=true;}else if(part.startsWith('engine-'))c.stages[0].engine=Number(part.slice(-1));else c.stages[0][part]=1;const temporary=buildRocket(c,false),piece=temporary.userData.parts.find(p=>p.userData.part.part===part),center=new THREE.Box3().setFromObject(piece).getCenter(new THREE.Vector3());piece.traverse(o=>{if(o.isMesh){o.geometry=o.geometry.clone();o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.65;}});temporary.remove(piece);dispose(temporary);piece.position.sub(center);this.dragGhost=new THREE.Group();this.dragGhost.add(piece);this.scene.add(this.dragGhost);this.ghostPart=part;}
+    const variant=part==='service'?(source?this.data.craft.service:document.getElementById('kitSize').value):'';
+    const ghostKey=part+variant;
+    if(this.ghostPart!==ghostKey){if(this.dragGhost){this.scene.remove(this.dragGhost);dispose(this.dragGhost);}const c=P.emptyCraft(0);if(part==='service')c.service=variant;else if(part==='capsule')delete c.capsule;else if(part==='boosters'){c.stages=[{engine:0,small:1,large:0}];c.boosters=2;}else if(part==='separator'){c.stages=[P.emptyStage(),{engine:0,small:1,large:0}];c.separator=true;}else if(part.startsWith('engine-'))c.stages[0].engine=Number(part.slice(-1));else c.stages[0][part]=1;const temporary=buildRocket(c,false),piece=temporary.userData.parts.find(p=>p.userData.part.part===part),center=new THREE.Box3().setFromObject(piece).getCenter(new THREE.Vector3());piece.traverse(o=>{if(o.isMesh){o.geometry=o.geometry.clone();o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.65;}});temporary.remove(piece);dispose(temporary);piece.position.sub(center);this.dragGhost=new THREE.Group();this.dragGhost.add(piece);this.scene.add(this.dragGhost);this.ghostPart=ghostKey;}
     for(const p of this.rocket.userData.parts)p.visible=!(source&&p.userData.part.stage===source.stage&&p.userData.part.part===source.part&&p.userData.part.ordinal===source.ordinal);
     this.dragGhost.visible=x>=0&&y>=0&&x<=this.host.clientWidth&&y<=this.host.clientHeight;
     if(snap!==null){const point=this.slotPoints(part,source)[snap];this.dragGhost.position.copy(this.rocket.localToWorld(new THREE.Vector3(0,point.localY,0)));}

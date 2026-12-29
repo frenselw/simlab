@@ -160,7 +160,7 @@ export function installFlightDeck(d,api){
     set(d.hudSpeedLabel,d.totalSpeedLabel.textContent);
     reading(d.hudSpeed,value(d.totalSpeedValue,d.totalSpeedUnit));
     const surface=!watch&&f.lunar?.landingMission&&f.moon.surface;
-    const approach=surface&&surface.height<=RocketLunar.approachHeight;
+    const approach=!f.service&&surface&&surface.height<=RocketLunar.approachHeight;
     let faults;
     if(approach){
       faults=approachReadings(surface);
@@ -187,8 +187,9 @@ export function installFlightDeck(d,api){
       f.lunar?.freeReturn?d.lunarMilestone.textContent:d.flightState.textContent;
     const reasons=f.lunar?.touchdown&&faults?.filter(item=>item.grade===(f.lunar.outcome==='moon-impact'?2:1));
     set(d.autoStatus,reasons?.length?status+' · '+reasons.map(item=>item.name).join('、')+'超限':status);
-    d.autoStatus.hidden=!reentry&&!grid.hidden;
-    d.autoStatus.classList.toggle('warning',reentry);
+    const unsafe=!!f.service&&surface?.height<5000;
+    d.autoStatus.hidden=!unsafe&&!reentry&&!grid.hidden;
+    d.autoStatus.classList.toggle('warning',reentry||unsafe);
   }
   d.practiceOrbit.onclick=()=>api.practice('orbit-practice');
   d.practiceStages.onclick=()=>api.practice('stage-practice');
@@ -365,7 +366,7 @@ export function installFlightDeck(d,api){
   }
 
   let repeat=null;
-  const bodyKey=()=>[controller.state.flight?.controlled,selectedFlight()?.active,selectedFlight()?.capsule?.detached].join('/');
+  const bodyKey=()=>[controller.state.flight?.controlled,selectedFlight()?.active,selectedFlight()?.capsule?.detached,selectedFlight()?.service?.key].join('/');
   function cancelRepeat(){
     if(!repeat)return;
     clearTimeout(repeat.timer);
@@ -450,12 +451,13 @@ export function installFlightDeck(d,api){
     const manual=!watch&&!ended&&(!locked||f.status==='pad')&&!l?.entry;
     grid.hidden=!manual;
     d.igniteButton.hidden=!manual;
-    d.actionsDock.hidden=!!watch||!l?.landingMission||ended||l.handoff==='manual'&&d.resumeLanding.hidden&&d.landingBrake.hidden||!l.handoff;
+    d.actionsDock.hidden=!!watch||!l?.landingMission||ended||l.handoff==='manual'&&d.resumeLanding.hidden&&d.landingBrake.hidden&&d.lunarAutoLand.hidden||!l.handoff;
     d.app.classList.toggle('compact-flight',!manual);
     d.app.classList.toggle('landing-choice',!d.actionsDock.hidden);
     d.app.classList.toggle('can-resume',manual&&!d.actionsDock.hidden);
     d.separateButton.hidden=f.controlled==='lower'||f.status==='pad'||ended||!!l?.landingMission||!!locked||!!f.capsule?.detached;
-    d.chuteArm.hidden||=!f.capsule?.detached||ended||f.controlled!=='main';
+    if(RocketParts.feeding(f)&&manual&&f.controlled==='main')d.separateButton.hidden=false;
+    d.chuteArm.hidden||=!!f.service||!RocketParts.clear(f)||!f.capsule?.detached||ended||f.controlled!=='main';
     d.attitudeToggle.disabled=d.angleButton.disabled=d.exactButton.disabled=!flightControlAllowed('angle');
     d.secondaryCommand.hidden=d.separateButton.hidden&&d.chuteArm.hidden;
     if(ended&&d.returnWorkshop.parentElement!==d.flightControls)d.flightControls.append(d.returnWorkshop);
@@ -469,13 +471,13 @@ export function installFlightDeck(d,api){
       const moon=vehicle.lunar?.landingMission&&vehicle.moon.height<20000000;
       const radial=moon?vehicle.moon.radial:vehicle.orbit?.radial??RocketOrbit.elements(vehicle.state).radial;
       const direction=vehicle.status==='landed'?'已著陸':RocketModel.thrust(vehicle)>0?'推進中':vehicle.controls.lit?'零推力':radial<0?'下降中':radial>1?'上升中':'滑行中';
-      set(d.autoStatus,'觀察'+watch.name+' · '+direction);
+      set(d.autoStatus,'觀察'+watch.name+' · '+direction+(f.controls.lit?' · 主船推進中':l?.handoff==='auto'?' · 自動登月中':''));
       d.autoStatus.hidden=false;
       d.autoStatus.classList.remove('warning');
       set(d.hudApoLabel,moon?'遠月點':'遠地點');set(d.hudPeriLabel,moon?'近月點':'近地點');set(d.hudSpeedLabel,moon?'相對月面速率':'總速率');
     }
     const boostersOnly=RocketParts.burning(body)&&(!body.controls.lit||body.controls.throttle===0);
-    set(d.engineBadge,boostersOnly?'助推中':body.controls.lit?(body.controls.throttle===0?'零推力':'已點火'):d.igniteButton.disabled?'不可點火':'已關機');
+    set(d.engineBadge,RocketParts.feeding(body)&&!body.service.fuel?'服務艙已空':boostersOnly?'助推中':body.controls.lit?(body.controls.throttle===0?'零推力':'已點火'):d.igniteButton.disabled?'不可點火':'已關機');
     d.engineBadge.dataset.lit=String(body.controls.lit);
     set(d.returnWorkshop,'返回工廠');
     updateViews();

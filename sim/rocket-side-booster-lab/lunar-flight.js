@@ -58,7 +58,7 @@
   const preset=()=>({payload:0,stages:[{engine:0,small:0,large:4},{engine:1,small:1,medium:1,large:0}],separator:true,boosters:4});
   function compatible(c){
     const [a,b]=c.stages;
-    return P.complete(c)&&c.boosters===4&&a.engine===0&&a.large===4&&!a.small&&!a.medium&&
+    return !c.service&&P.complete(c)&&c.boosters===4&&a.engine===0&&a.large===4&&!a.small&&!a.medium&&
       b?.engine===1&&b.small===1&&b.medium===1&&!b.large;
   }
   function interp(t,knots){
@@ -155,6 +155,19 @@
     const base=add(r,f.axis,-FOOT_HEIGHT),crossbar=cross(f.axis,f.bodyRight);
     const feet=[-1,1].flatMap(a=>[-1,1].map(b=>
       add(add(base,f.bodyRight,a*FOOT_SPREAD),crossbar,b*FOOT_SPREAD)));
+    if(f.service){
+      const spec=P.services[f.service.key];
+      feet.length=0;
+      const probe=(y,w,d)=>feet.push(add(add(add(r,f.axis,y),f.bodyRight,w),crossbar,d));
+      for(const sign of [-1,1]){
+        for(const y of [0,spec.height,spec.height+3.25]){
+          probe(y,sign*1.35,0);probe(y,0,sign*1.35);
+        }
+        const tip=1.335+(spec.span/2-1.335)*Math.sin(Math.PI/2*f.service.wing**2*(3-2*f.service.wing));
+        for(const dy of [-.84,.84])probe(spec.height*.53+.34+dy,sign*tip,0);
+      }
+      probe(spec.height+4.4,0,0);
+    }
     const gaps=feet.map(clearanceAt),clearance=Math.min(...gaps);
     const surface={height:Math.max(0,clearance),clearance,vertical,horizontal,tilt,slope,drift};
     if(touchdown){
@@ -196,9 +209,9 @@
     const burning=f.controls.lit||!!f.lunar.braking,radial=Math.sign(sample.rate);
     const solarRate=Math.sign((f.eci[0]-sun[0])*(f.eci[3]-sun[3])+
       (f.eci[1]-sun[1])*(f.eci[4]-sun[4])+(f.eci[2]-sun[2])*(f.eci[5]-sun[5]));
-    const event=track.burning!==burning||track.radial!==radial&&sample.height<NEAR||
+    const event=track.service!==f.service?.key||track.burning!==burning||track.radial!==radial&&sample.height<NEAR||
       sample.height>=NEAR&&solarRate!==track.solarRate;
-    track.solarRate=solarRate;
+    track.service=f.service?.key;track.solarRate=solarRate;
     track.burning=burning;track.radial=radial;
     const last=track.points.at(-1);
     const cadence=burning?5:sample.height<NEAR?60:1800;
@@ -221,7 +234,7 @@
       const right=unit(approach.slice(0,3)),depth=unit(cross(approach.slice(3),right));
       f.lunar.mapAxes=[right,cross(right,depth),depth];
     }
-    for(const body of [f,f.upperStage].filter(Boolean)){
+    for(const body of [f,f.upperStage,f.releasedService].filter(Boolean)){
       const r=body.eci.slice(0,3),v=body.eci.slice(3,6);
       const position=surfaceVector(frame,r),velocity=surfaceVector(frame,v),axis=surfaceVector(frame,body.axis);
       body.state=[...position,...velocity];
@@ -264,8 +277,9 @@
   }
   const flow=(force,isp)=>force/(P.G0*isp);
   const boostEnd=P.BOOSTER.fuel/flow(P.BOOSTER.thrust,P.BOOSTER.isp);
-  const landingCapacity=f=>({lower:P.capacity(f.craft.stages[0])*LANDING_LAUNCHER.scale,
-    upper:LANDING_LAUNCHER.upper.fuel,booster:P.BOOSTER.fuel*LANDING_LAUNCHER.scale});
+  const launcher=f=>f.lunar?.carrier||LANDING_LAUNCHER;
+  const landingCapacity=f=>({lower:P.capacity(f.craft.stages[0])*launcher(f).scale,
+    upper:launcher(f).upper.fuel,booster:P.BOOSTER.fuel*launcher(f).scale});
   function open(craft,table,groundReturn=false){
     if(!compatible(craft))throw Error('The lunar demonstrator requires the reference rocket');
     const f=M.flight(craft);
@@ -286,13 +300,20 @@
     sync(f,table);
     return f;
   }
-  function openLanding(table,profile=LANDING_PROFILE){
+  function openLanding(table,profile=LANDING_PROFILE,service){
     const f=open(preset(),table);
     const frame=C.earthFrame(profile.epoch),up=C.fromColumns(frame,station),r=scale(up,P.R);
     f.eci=[...r,...C.spin(frame[2],r)];
     f.axis=up;
     f.bodyRight=unit(cross(frame[2],up));
     const lower=P.ENGINES[0],stage=P.capacity(f.craft.stages[0])/flow(lower.thrust,lower.isp);
+    // Matched acceleration carrier: scale wet mass, thrust, flow and CdA
+    // together. The heavier payload replaces part of the upper dry allowance.
+    if(service){
+      P.install(f,service);
+      const k=P.services[service].scale,u=LANDING_LAUNCHER.upper;
+      f.lunar.carrier={scale:3*k,k,upper:{...u,dry:(u.dry+480)*k-480-P.serviceMass(f),fuel:u.fuel*k,thrust:u.thrust*k}};
+    }
     const capacity=landingCapacity(f);
     f.fuel=[capacity.lower,capacity.upper];
     f.boosters.fuel=capacity.booster;
@@ -306,7 +327,7 @@
     sync(f,table);
     return f;
   }
-  function openMoonOrbit(table){
+  function openMoonOrbit(table,service){
     const f=openLanding(table), l=f.lunar;
     // Verified lander handoff from the reference launch, in Earth-centred inertial coordinates.
     f.t=l.sequence.at(-1)[0];
@@ -325,6 +346,7 @@
     l.handoff='ready';
     l.trail=[f.eci.slice(0,3)];
     l.lastTrail=f.t;
+    if(service)P.install(f,service,true);
     sync(f,table);
     if(!stable(f.moon))throw Error('Lunar orbit outside the handoff window');
     return f;
@@ -358,20 +380,25 @@
   const returnEngine={thrust:THRUST,isp:ISP};
   function engineSpec(f,booster=false){
     const landing=f.lunar.landingMission;
+    if(f.lunar.carrier&& (booster||!f.capsule.detached&&f.active===0)){
+      const e=booster?P.BOOSTER:P.ENGINES[0];
+      return {isp:e.isp,thrust:e.thrust*launcher(f).scale};
+    }
     if(booster)return landing?landingBooster:P.BOOSTER;
+    if(P.feeding(f))return P.services[f.service.key];
     if(f.capsule.detached)return landing?LANDER:returnEngine;
-    if(landing&&f.active===1)return LANDING_LAUNCHER.upper;
+    if(landing&&f.active===1)return launcher(f).upper;
     return (landing&&f.active===0?lowerEngines:P.ENGINES)[f.craft.stages[f.active].engine];
   }
   function coreSettings(f){
     const engine=engineSpec(f);
-    const fuel=f.capsule.detached?f.capsule.fuel:f.fuel[f.active];
+    const fuel=f.capsule.detached?P.podFuel(f):f.fuel[f.active];
     const force=f.controls.lit&&fuel>0&&!f.lunar.entry?engine.thrust*f.controls.throttle:0;
     return {force,fuel,flow:flow(force,engine.isp)};
   }
   function flightMass(f){
     if(!f.lunar.landingMission)return P.mass(f);
-    const spec=LANDING_LAUNCHER,lander=LANDER.dry+f.capsule.fuel;
+    const spec=launcher(f),lander=LANDER.dry+f.capsule.fuel+P.serviceMass(f);
     if(f.capsule.detached)return lander;
     const upper=spec.upper.dry+f.fuel[1];
     if(f.separated)return upper+lander;
@@ -384,7 +411,7 @@
   const nextSeparation=f=>f.lunar.guided?f.lunar.sequence.find(([time,type])=>time>f.t+1e-8&&separations.has(type))?.[0]:undefined;
   function separate(f,type){
     if(!canSeparate(f,type))return false;
-    const b=f.boosters,launcher=f.lunar.landingMission?LANDING_LAUNCHER:null,mult=launcher?.scale??1;
+    const b=f.boosters,launcher=f.lunar.landingMission?f.lunar.carrier||LANDING_LAUNCHER:null,mult=launcher?.scale??1;
     if(type==='jettison'){
       const lateral=unit(cross(f.axis,f.lunar.pole)),side=cross(f.axis,lateral);
       for(const [x,y] of P.boosterMounts(f.craft.boosters)){
@@ -412,7 +439,7 @@
       body.status='flying';
       body.fuel=[fuel,null];
       body.auto={mode:'manual'};
-      const gap=R.stageHeight(body)+.3, fraction=mass/(mass+(launcher?LANDER.dry+f.capsule.fuel:R.mass(f)));
+      const gap=R.stageHeight(body)+.3, fraction=mass/(mass+(launcher?LANDER.dry+f.capsule.fuel+P.serviceMass(f):R.mass(f)));
       if(launcher)body.dry=launcher.upper.dry;
       for(let i=0;i<3;i++){
         f.eci[i]+=gap*f.axis[i];
@@ -421,8 +448,9 @@
       }
       f.upperStage=body;
       f.fuel=f.fuel.map(value=>value===null?null:0);
+      if(f.service)f.clearAt=f.t+2;
       f.capsule.detached=true;
-      f.controls={mode:'hold',angle:0,throttle:1,lit:false};
+      f.controls={mode:'hold',angle:0,throttle:f.service?0:1,lit:false};
     }
     return true;
   }
@@ -691,7 +719,7 @@
   }
   function advanceDrops(f,table,t,dt){
     const l=f.lunar;
-    for(const body of [...l.drops,f.upperStage].filter(Boolean)){
+    for(const body of [...l.drops,f.upperStage,f.releasedService].filter(Boolean)){
       if(body.status==='impact')continue;
       const booster=body.kind==='booster',fuel=body.kind?body.fuel:body.fuel[0];
       const dry=body.dry??P.dry(body.craft.stages[0]);
@@ -710,7 +738,27 @@
         let elapsed=burning;
         while(elapsed<dt-1e-9){
           const radius=norm(body.eci.slice(0,3));
-          const chunk=Math.min(dt-elapsed,radius<P.R+120000?.1:radius<20000000?2:60);
+          const range=f.craft.service&&body.kind!=='booster'?lunarDistance(table,f,t+elapsed,body.eci):null;
+          const near=range&&range.height<C.MOON_RELIEF_LIMIT+range.speed*5+100;
+          const chunk=Math.min(dt-elapsed,radius<P.R+120000?.1:radius<20000000?2:60,
+            near?Math.min(.1,200/Math.max(1,range.speed)):range?.height<NEAR?5:60);
+          if(near){
+            const hit=d=>{
+              const q=C.rk4(coast,t+elapsed,body.eci,d);
+              const m=moonMotion(table,f,t+elapsed+d,q);
+              return norm(m.r)-C.MOON_RADIUS-moonElevation(C.toColumns(C.moonFrame(m.center),m.up))<=0;
+            };
+            if(hit(chunk)){
+              const contact=firstCrossing(chunk,hit);
+              body.eci=C.rk4(coast,t+elapsed,body.eci,contact);
+              if(body.kind==='service'){
+                const m=moonMotion(table,f,t+elapsed+contact,body.eci);
+                l.serviceImpact={point:C.toColumns(C.moonFrame(m.center),m.up),
+                  speed:norm(m.velocity),mass:dry+body.fuel,time:t+elapsed+contact};
+              }
+              body.status='impact';break;
+            }
+          }
           body.eci=C.rk4(coast,t+elapsed,body.eci,chunk);
           elapsed+=chunk;
           if(norm(body.eci.slice(0,3))<P.R){body.status='impact';break;}
@@ -734,6 +782,12 @@
     report?.(reason,f.t,f);
   }
   function verifyMoonOrbit(f,table){
+    const job=checkOrbit(f,table);
+    let result;
+    do{result=job.next();}while(!result.done);
+    return result.value;
+  }
+  function* checkOrbit(f,table){
     let t=f.t,q=f.eci;
     const start=moonOrbit(table,f,t,q);
     if(!stable(start))return false;
@@ -743,6 +797,7 @@
     const end=t+1.02*start.period;
     if(end>=flightLimit(f))return false;
     while(t<end&&sweep<2*Math.PI){
+      yield;
       const step=Math.min(10,end-t);
       q=C.rk4(drift,t,q,step);
       t+=step;
@@ -752,6 +807,34 @@
       last=radial;
     }
     return sweep>=2*Math.PI;
+  }
+  const approvals=new WeakMap(),checks=new WeakMap();
+  function* preflight(f,table){
+    if(!f.craft.service||!['ready','manual'].includes(f.lunar.handoff)||!P.clear(f)||f.status!=='flying')return '請等待環月交接或完成分離';
+    if(f.controls.lit||f.lunar.braking||norm(f.turnVelocity||[0,0,0])>.002)return '請先關機並等候姿態穩定';
+    if(f.capsule.fuel<LANDING_FUEL_MIN)return '登月艙燃料不足 250 kg';
+    const token={};
+    checks.set(f,token);
+    approvals.delete(f);
+    const t=f.t,copy={...f,controls:{...f.controls},eci:f.eci.slice()};
+    if(copy.service){
+      if(!P.release(copy))return '未能安全分離';
+      // Preview the same impulse and the first two coast seconds without touching live telemetry.
+      const drift=(time,q)=>[...q.slice(3),...C.gravity(table,epoch(f)+time,q.slice(0,3))];
+      const drop=copy.releasedService;
+      let pod=copy.eci,tail=drop.eci;
+      for(let i=0;i<4;i++){
+        yield;
+        pod=C.rk4(drift,t+.5*i,pod,.5);
+        tail=C.rk4(drift,t+.5*i,tail,.5);
+        const gap=dot(add(pod.slice(0,3),tail.slice(0,3),-1),drop.axis)-P.services[drop.key].height;
+        if(gap<.1*(i+1)||!stable(moonOrbit(table,f,t+.5*(i+1),pod)))return '未能確認分離淨空及環月軌道';
+      }
+    }
+    if(!(yield* checkOrbit(copy,table)))return '請先調回穩定環月軌道（80–120 km）';
+    if(checks.get(f)!==token||t!==f.t)return '航線已變更，請重試';
+    approvals.set(f,{t,q:f.eci,key:f.service?.key});
+    return '';
   }
   function returnAir(f,q){
     const r=q.slice(0,3),v=add(q.slice(3),C.spin(f.lunar.pole,r),-1);
@@ -827,10 +910,17 @@
     const f=s.flight,l=f.lunar,t=f.t,end=flightLimit(f);
     processEvents(s,table,report);
     if(s.phase==='ended')return 0;
+    if(l.handoff==='clearing'&&P.clear(f)){
+      const gap=dot(add(f.eci.slice(0,3),f.releasedService.eci.slice(0,3),-1),f.releasedService.axis);
+      const safe=stable(f.moon)&&gap>P.services[f.releasedService.key].height+.4;
+      l.handoff='ready';
+      if(!safe){l.handoff='manual';l.clearanceWarning=true;s.serviceHold=true;return 0;}
+      command(s,{type:'moon-auto-land'},table,report,true);
+    }
     const auto=l.handoff==='auto'?autoLanding(s,table,report):null;
     const lateral=l.handoff==='manual'?manualBrake(f):auto?.lateral;
     const lateralFlow=lateral?flow(norm(lateral),LANDER_RCS.isp):0;
-    const mult=l.landingMission?LANDING_LAUNCHER.scale:1;
+    const mult=l.landingMission?launcher(f).scale:1;
     const core=coreSettings(f),booster=P.burning(f)?mult*P.BOOSTER.thrust*f.craft.boosters:0;
     const boostFlow=flow(booster,P.BOOSTER.isp);
     const before=lunarDistance(table,f,t,f.eci);
@@ -844,12 +934,12 @@
     const knot=guidedAscent&&(l.groundReturn||l.landingMission)&&t<trimEnd-1e-8?Math.min(pitchKnot,trimEnd):pitchKnot;
     const nearEarth=radius<=20000000;
     const capture=l.capturePhase==='burn',align=l.capturePhase==='align';
-    const target=auto?.axis??(l.landingMission?(align||capture?guidanceAxis(f,t,f.eci,table):l.handoff==='manual'?lunarManualAxis(f,table,f.eci):f.axis):manualAxis(f,f.eci));
+    const target=!P.clear(f)?f.axis:auto?.axis??(l.landingMission?(align||capture?guidanceAxis(f,t,f.eci,table):l.handoff==='manual'?lunarManualAxis(f,table,f.eci):f.axis):manualAxis(f,f.eci));
     const turning=turningCapsule(f,target);
     const fine=core.force>0||booster>0||height<120000||maneuver?.aligning||turning||align||
       landingApproach(l)&&before.height<3000||f.upperStage?.status==='flying'&&f.upperStage.orbit?.height<120000;
     const maxStep=fine?.1:nearEarth?2:before.height<=NEAR?5:60;
-    const dt=Math.min(request,maxStep,planned-t,cut-t,deadline-t,knot-t,
+    const dt=Math.min(request,maxStep,!P.clear(f)?f.clearAt-t:Infinity,planned-t,cut-t,deadline-t,knot-t,
       core.flow+lateralFlow?core.fuel/(core.flow+lateralFlow):Infinity,boostFlow?f.boosters.fuel*f.craft.boosters/boostFlow:Infinity,end-t);
     if(dt<=1e-9){
       if(t>=end-1e-8)finish(s,'ephemeris-end',report);
@@ -864,7 +954,7 @@
     const m0=flightMass(f);
     const m=time=>m0-(core.flow+boostFlow+lateralFlow)*(time-t);
     const area=l.entry?recoveryArea(f,returnAir(f,f.eci)):
-      f.capsule.detached?1.5:(P.CORE_DRAG_AREA+(P.attached(f)?.35*f.craft.boosters*Math.PI*.65**2:0))*mult**(2/3);
+      f.capsule.detached?1.5:(P.CORE_DRAG_AREA+(P.attached(f)?.35*f.craft.boosters*Math.PI*.65**2:0))*mult**(2/3)*(l.carrier?.k??1)**(1/3);
     const derivative=dynamics(table,l,area,m,core.force+booster,axis,lateral);
     const at=duration=>C.rk4(derivative,t,f.eci,duration);
     let h=dt,q=at(dt),after=lunarDistance(table,f,t+dt,q),reason;
@@ -872,7 +962,7 @@
     // Sample foot positions and tilt at the same instant as the contact velocity.
     const feetAt=(state,time,contact=false)=>{
       const pose=time===dt?turn:capsuleTurn(f,target,time);
-      return moonSurface({axis:pose.axis,bodyRight:pose.right},moonMotion(table,f,t+time,state),contact);
+      return moonSurface({service:f.service,axis:pose.axis,bodyRight:pose.right},moonMotion(table,f,t+time,state),contact);
     };
     if(l.entry&&returnClearance(f,q,t+dt)<=0){
       h=locate((state,time)=>returnClearance(f,state,t+time)<=0);
@@ -882,14 +972,17 @@
       const direction=S.direction(surfaceVector(C.earthFrame(epoch(f)+t+h),state.slice(0,3)));
       const [lon,lat]=S.geographic(...direction);
       l.landing={lon,lat,speed:contact.speed,water:S.waterAt(...direction)};
-    }else if(landingApproach(l)&&after.height<C.MOON_RELIEF_LIMIT+FOOT_SPREAD*2+FOOT_HEIGHT&&feetAt(q,dt).clearance<=0){
+    }else if(landingApproach(l)&&after.height<C.MOON_RELIEF_LIMIT+(f.service?14:FOOT_SPREAD*2+FOOT_HEIGHT)&&feetAt(q,dt).clearance<=0){
       h=locate((state,time)=>feetAt(state,time).clearance<=0);
       const contact=feetAt(at(h),h,true);
       l.touchdown=contact;
-      reason=landingOutcome(contact);
+      reason=f.service?'moon-impact':landingOutcome(contact);
     }else if(!landingApproach(l)&&after.height<=0){
       h=locate((state,time)=>lunarDistance(table,f,t+time,state).height<=0);
       reason='moon-impact';
+    }else if(f.craft.service&&f.capsule.detached&&height>120000&&norm(q.slice(0,3))-P.R<=120000){
+      h=locate(state=>norm(state.slice(0,3))-P.R<=120000);
+      reason='service-return';
     }else if(!l.landingMission&&!l.entry&&f.capsule.detached&&height>120000&&norm(q.slice(0,3))-P.R<=120000){
       h=locate(state=>norm(state.slice(0,3))-P.R<=120000);
       reason='return-entry';
@@ -970,8 +1063,12 @@
       }
     }else if(l.moonTrail)l.moonTrail=null;
     f.maxHeight=Math.max(f.maxHeight,norm(q.slice(0,3))-P.R);
-    const fuel=Math.max(0,core.fuel-(core.flow+lateralFlow)*h);
-    if(f.capsule.detached)f.capsule.fuel=fuel;
+    const remaining=core.fuel-(core.flow+lateralFlow)*h;
+    const fuel=remaining<=1e-8?0:remaining;
+    if(P.feeding(f)){
+      f.service.fuel=fuel;
+      if(P.clear(f))f.service.wing=Math.min(1,f.service.wing+Math.max(0,f.t-Math.max(t,f.clearAt??t))/3);
+    }else if(f.capsule.detached)f.capsule.fuel=fuel;
     else f.fuel[f.active]=fuel;
     if(fuel<=1e-8){
       f.controls.lit=false;
@@ -1061,6 +1158,33 @@
     if(s.phase==='ended'||l.entry)return false;
     const type=action.type,value=action.value;
     if(l.landingMission){
+      if(f.craft.service){
+        if(!automatic){
+          checks.delete(f);
+          if(l.clearanceWarning)delete l.clearanceWarning;
+          if(type!=='service-land')approvals.delete(f);
+        }
+        if(type==='ignite'&&!P.clear(f)||type==='moon-brake'&&(f.service||!P.clear(f)))return false;
+        if(type==='service-release'||type==='service-land'){
+          if(!['ready','manual'].includes(l.handoff)||!P.clear(f)||f.controls.lit||l.braking)return false;
+          const auto=type==='service-land';
+          const approval=approvals.get(f);
+          approvals.delete(f);
+          if(auto&&(!approval||approval.q!==f.eci||approval.t!==f.t||approval.key!==f.service?.key))return false;
+          if(f.service){
+            if(!P.release(f))return false;
+            sync(f,table);
+            log(f,'service-release');
+            report?.('service-release',f.t,f);
+            if(auto){l.handoff='clearing';return true;}
+            return true;
+          }
+          if(!auto)return false;
+          l.handoff='ready';
+          return command(s,{type:'moon-auto-land'},table,report,true);
+        }
+        if(type==='moon-auto-land'&&(f.service||!P.clear(f)))return false;
+      }
       if(type==='moon-brake'&&l.handoff==='manual'&&f.moon.surface.height<=approachHeight&&f.capsule.fuel>1e-8){
         l.braking=!l.braking;
         if(!l.braking)f.rcsTranslation=null;
@@ -1110,7 +1234,7 @@
       l.guided=false;
       l.manual=true;
       Object.assign(f.controls,{mode:'hold',angle:f.pitch});
-    }else if(type==='ignite'&&(!guidanceLocked(f)||f.status==='pad')&&!f.controls.lit&&coreSettings(f).fuel>0&&!l.maneuver){
+    }else if(type==='ignite'&&(!guidanceLocked(f)||f.status==='pad')&&!f.controls.lit&&coreSettings(f).fuel>1e-8&&!l.maneuver){
       f.controls.lit=true;
       if(f.boosters?.status==='ready')f.boosters.status='burning';
       s.phase='ascent';
@@ -1161,6 +1285,7 @@
   }
   function warpLimit(f){
     if(f.lunar.landingMission){
+      if(!P.clear(f))return 1;
       if(f.lunar.handoff==='ready')return 100;
       if(f.lunar.handoff==='manual'&&f.moon.surface.height<=approachHeight){
         const h=f.moon.surface.height;
@@ -1189,7 +1314,7 @@
     let t=f.t,q=f.eci,sample=lunarDistance(table,f,t,q);
     const end=Math.min(t+Math.min(f.moon.period?1.02*f.moon.period:10800,10800),flightLimit(f));
     const drift=(time,state)=>[...state.slice(3),...C.gravity(table,epoch(f)+time,state.slice(0,3))];
-    const terrain=C.MOON_RELIEF_LIMIT+FOOT_SPREAD*2+FOOT_HEIGHT;
+    const terrain=C.MOON_RELIEF_LIMIT+(f.service?14:FOOT_SPREAD*2+FOOT_HEIGHT);
     const clearance=(time,state)=>moonSurface(f,moonMotion(table,f,time,state)).clearance;
     const hits=(time,state)=>lunarDistance(table,f,time,state).height<=terrain&&clearance(time,state)<=0;
     const relative=(time,state)=>moonRelative(table,f,time,state).slice(0,3);
@@ -1289,5 +1414,5 @@
     return [up,right,depth];
   });}
   const flightUtc=f=>C.utc(epoch(f)+f.t);
-  return Object.freeze({epoch,solarTrail,LAUNCH,FAST_WARP,engineSpec,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,localPitch,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,boosterSample,trajectory,forecast,localForecast,moonForecast});
+  return Object.freeze({epoch,preflight,solarTrail,LAUNCH,FAST_WARP,engineSpec,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,localPitch,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,boosterSample,trajectory,forecast,localForecast,moonForecast});
 });

@@ -119,8 +119,9 @@ export function createLunarEffects(){
     effect.visible=Boolean(basis);
     source=null;
     if(!basis)return;
-    if(f.lunar.impact&&f.lunar.impact!==impact){
-      impact=f.lunar.impact;age=0;
+    const event=f.lunar.impact||f.lunar.serviceImpact;
+    if(event&&event!==impact&&(!event.time||f.t-event.time<3)){
+      impact=event;age=0;
       const up=new T.Vector3(...impact.point);
       const point=up.clone().multiplyScalar(radius+elevation(up)+.35);
       for(let i=0;i<(reduced?9:quality?38:66);i++)emit(point,true);

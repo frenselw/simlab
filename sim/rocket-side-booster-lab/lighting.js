@@ -65,8 +65,13 @@
      outgoingLight+=diffuseColor.rgb*(moon+fill)*(1.-smoothstep(.1,.25,range))*(1.-solarVisibility*max(0.,incidence));
    }
  }`:''}
+ ${material.userData?.serviceHull?`if(uShadowEnabled>.5) {
+    float bounce=.32+.38*max(0.,dot(normal,normalize(vec3(-.5,.7,.5))));
+    outgoingLight+=diffuseColor.rgb*vec3(.44,.57,.68)*bounce*(1.-solarVisibility*max(0.,incidence));
+    outgoingLight+=vec3(.09,.16,.2)*edge*edge;
+ }`:''}
  outgoingLight+=diffuseColor.rgb*localIllumination(vShadowWorld,worldNormal,${material.userData?.vapour?'0.0':'1.0'});
- #include <opaque_fragment>`);};material.customProgramCacheKey=()=>key+'-planet-shadow'+(material.userData?.noRimLight?'-terrain':'');material.needsUpdate=true;
+ #include <opaque_fragment>`);};material.customProgramCacheKey=()=>key+'-planet-shadow'+(material.userData?.serviceHull?'-service':'')+(material.userData?.noRimLight?'-terrain':'');material.needsUpdate=true;
    }
    visibility.value=bodyVisibility;
    visibility.receiver.value=receiver;

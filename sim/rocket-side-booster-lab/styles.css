@@ -368,6 +368,8 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app [hidden]{display:none!important}
 #app.flying{--bar:calc(48px + env(safe-area-inset-top));--deck:128px;--ink-night:#102f39}
 #app.flying.compact-flight{--deck:74px}
+#app.flying.compact-flight.landing-choice:has(#lunarAutoLand:not([hidden])){--deck:86px}
+#app #actionsDock #lunarAutoLand{white-space:nowrap;padding-inline:4px}
 #app.flying.can-resume{--deck:180px}
 #app.flying #workspace{display:grid;grid-template-columns:100%;grid-template-rows:minmax(0,1fr) calc(var(--deck) + env(safe-area-inset-bottom));gap:0}
 #app.flying.controls-collapsed #workspace{grid-template-rows:1fr}
@@ -675,6 +677,21 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app #factoryMissions #lunarOrbitStart{display:flex;align-items:center;gap:5px;color:#096963}
 #app #lunarOrbitStart::before{content:"";position:static;display:block;width:17px;height:17px;background:radial-gradient(circle at 70% 27%,#fffbee 46%,#1c7973 48%);border-radius:50%}
 #app #moreMissions{position:absolute;right:max(8px,env(safe-area-inset-right));top:100%;width:min(350px,95vw);grid-template-columns:1fr 1fr;gap:6px;margin:2px 0;background:#fffdf2;padding:10px;border:1px solid #a0c2b3;border-radius:16px;box-shadow:0 5px 25px #04243152}
+#app #moreMissions{max-height:65dvh;overflow:auto;overscroll-behavior:contain}
+#app #moreMissions #deepMission{grid-column:1/-1;background:#175957;color:#fff4d5}
+#app #serviceKit{grid-column:1/-1;display:grid;grid-template-columns:minmax(100px,1.5fr) minmax(90px,1fr) auto;gap:5px;align-items:center}
+#app #serviceKit select,#app #kitRemove,#deepOptions select{padding:5px;border:1px solid #8bb2a5;border-radius:10px;background:#fffdf6;color:#174d4b;min-width:0;font:inherit;min-height:44px;margin:0}
+#app #serviceKit #kitHint{grid-column:1/-1;padding:1px 4px;color:#305f57;font:13px/1.4 system-ui}
+#app #releaseDialog,#checkOrbit,#deepOptions{color:#164542;background:#fffcf0;border:1px solid #b39456;border-radius:19px;width:min(390px,94vw);padding:18px;max-height:90dvh;overflow:auto}
+#app #releaseDialog form{display:flex;gap:10px}
+#app #releaseDialog button{flex:1;min-height:48px}
+#app #releaseDialog::backdrop,#checkOrbit::backdrop,#deepOptions::backdrop{background:#041e27a8}
+#deepOptions h2{margin:6px 0;color:#18534d}
+#deepOptions p,#deepOptions small{line-height:1.6}
+#deepOptions button,#deepOptions select{display:block;width:100%;margin:9px 0;min-height:46px;border:1px solid #9bb7a6;border-radius:12px;background:#e2f0e6;color:#174d4b;font-size:16px}
+#deepOptions button.primary{background:#17615e;color:white}
+#deepOptions #closeDeep{float:right;width:44px;font-size:22px;margin:0}
+#deepOptions button:disabled{opacity:.55}
 #app #moreMissions button{color:#175850;background:#e9f3e8;border:1px solid #a9cbb9}
 #app:not(.flying) #controlPanel{
   padding:0 max(10px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
@@ -773,6 +790,7 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
   background:rgba(14,51,55,.92);color:#f8db97;border:1px solid #ffeba78c;
   border-radius:28px;box-shadow:0 2px 8px #04151b42;white-space:nowrap;
 }
+#app #stageViews:has([data-watch="service"]:not([hidden])){max-width:calc(100% - 76px);overflow-x:auto;justify-content:flex-start}
 #stageViews svg{flex:none;margin-right:2px}
 #stageViews button{
   min-width:46px;min-height:44px;flex:1 0 auto;padding:0 10px;border:0;margin:0;
