@@ -10,6 +10,8 @@
 - 驗證涵蓋不同幀間隔、錯過時機、提前點火、改向、取消、切回自動登月和舊環月。Chrome 的 `solar-departure` 執行源碼和獨立包操作，`--departure` 檢查 320×500、390×844、844×390、768×1024、1280×800 五個視口。長航段以控制器加速執行。這些測試沒有量度實體 Android 或 iPhone 的長時間幀率、耗電及溫度。
 - `npm run check:tests` 登記 314 項測試（270 Node、44 瀏覽器）及 54 個輔助檔。探索工作台繼續採用獨立包，無評分或持久化。
 
+- `npm run test:affected -- --base=052ed3dee99f85a5ae3a561e9a2f819527a2b88e --head=9a7ffc24570857ba40009756f763f714ca4928ee --plan` 預覽包含 `departure.test.js`、`rocket-side-booster-browser-regression.js` 及 `rocket-site-browser-regression.js`。實際跑過火箭工作台及封裝 Node 測試 26/26，瀏覽器聚焦上述離月案例。另以 `node tools/pages.test.js` 核對 5,414 個檔案。
+
 ## 原版提案與研究基準
 
 **五方審核後定稿，待實作**　基準 `main@90f6aedb`。本次只交付研究及修改計劃。下文的原型計算用本機 Node，所有新介面、熱參數、驗收門檻及發布步驟均為擬議設計。沿用[工作台](42-rocket-explorer-workbench.md)、[日心圖](42-rocket-explorer-heliocentric.md)、[天空](42-rocket-explorer-sun-earth-moon.md)、[夜景](42-rocket-explorer-night-sky-lighting.md)、[平台](00-shared-platform-and-style.md)、[製作規範](../docs/simulation-scorm-production-guide.md)及[計劃模板](NEW-SIMULATION-PLAN-TEMPLATE.md)。
