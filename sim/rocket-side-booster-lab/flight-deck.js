@@ -22,8 +22,12 @@ export function installFlightDeck(d,api){
     d.moreMissions.hidden=!open;
     d.practiceMenu.setAttribute('aria-expanded',String(open));
     d.practiceMenu.textContent=open?'收起任務 ▴':'更多任務 ▾';
+    if(open)d.moreMissions.scrollTop=0;
   };
   d.practiceMenu.onclick=()=>showMissions(d.moreMissions.hidden);
+  d.moreMissions.addEventListener('focusout',e=>{
+    if(e.relatedTarget&&!d.moreMissions.contains(e.relatedTarget)&&e.relatedTarget!==d.practiceMenu)showMissions(false);
+  });
   document.addEventListener('pointerdown',e=>{
     if(!d.moreMissions.hidden&&!d.moreMissions.contains(e.target)&&!d.practiceMenu.contains(e.target))showMissions(false);
   },true);
@@ -498,5 +502,5 @@ export function installFlightDeck(d,api){
     updateViews();
     if(diagram)paint(f);
   }
-  return {sync,fuel,reset,cancelRepeat,closeDiagram,updateViews,showViews};
+  return {sync,fuel,reset,cancelRepeat,closeDiagram,updateViews,showViews,showMissions};
 }

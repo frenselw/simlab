@@ -8,33 +8,36 @@ import {probeScene} from './probe-scene.js';
 import {gestures} from './probe-controls.js';
 import styles from './probe-style.js';
 
-const metric=(label,key,unit='')=>`<span>${label}<b><i style="font-style:normal" id="p${key}"></i> <small>${unit}</small></b></span>`;
+const metric=(label,key,unit='')=>`<span><small>${label}</small><b><i id="p${key}"></i> <span>${unit}</span></b></span>`;
 const meter=(tilt,step)=>`<div class="meter">
-  <b id="p${tilt?'Angle':'Power'}"></b>
+  <span class="setting"><small>${tilt?'轉向':'油門'}</small><b id="p${tilt?'Angle':'Power'}"></b></span>
   <button data-axis="${tilt?'tilt':'power'}" data-step="-1" aria-label="${tilt?'減一度':'油門減百分之一'}">−${step}</button>
   ${tilt?'<button id="pTape" aria-label="拖動調整方向，點按輸入角度">轉向</button>':'<input id="pThrust" type="range" min="0" max="100" aria-label="油門百分比">'}
   <button data-axis="${tilt?'tilt':'power'}" data-step="1" aria-label="${tilt?'加一度':'油門加百分之一'}">+${step}</button>
 </div>`;
 const html=`<style>${styles}</style>
-<nav><button id="pBack">工廠</button><button id="pMap">日心圖</button><button id="pFocus">專注</button>
+<nav aria-label="飛行操作"><button id="pBack" aria-label="返回工廠"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V8l9-5 9 5v13H3zm4 0V11h10v10M7 15h10"/></svg>工廠</button><button id="pMap"><span id="pViewName">日心圖</span></button><button id="pFocus">專注</button>
 <button id="pPlay">繼續</button>
 <button id="pWarp" aria-controls="pWarpMenu" aria-expanded="false"><span id="pWarpLabel"></span> ▾</button></nav>
 <div id="pWarpMenu" class="time-warp-menu" role="group" aria-label="選擇時間倍率" hidden>
   ${rates.map(n=>'<button data-probe-rate="'+n+'">'+n+'×</button>').join('')}
   <p id="pCap"></p>
 </div>
-<button id="pHud" aria-label="飛行數據與熱控詳情">
-${metric('距日中心','Range','AU')}${metric('日心速率','Speed','km/s')}${metric('燃料 ›','Fuel','kg')}
-${metric('徑向 km/s','Radial')}${metric('橫向 km/s','Side')}${metric('估計近日點','Peri','AU')}${metric('隔熱盾','State')}</button>
+<button id="pHud" aria-label="飛行數據與熱控詳情" aria-haspopup="dialog">
+<span class="hud-main">${metric('距日中心','Range','AU')}${metric('日心速率','Speed','km/s')}
+  <span class="probe-fuel"><small>探測器燃料</small><b><i id="pFuel"></i> <span>kg</span></b><span id="pTank" class="tank-line" aria-hidden="true"></span></span>
+</span>
+<span class="hud-guidance">${metric('徑向速度','Radial','km/s')}${metric('橫向速度','Side','km/s')}${metric('估計近日點','Peri','AU')}${metric('隔熱盾','State')}</span></button>
 <div class="field" id="pField"><canvas id="pPlot" hidden></canvas>
   <div id="pSurface" tabindex="0" role="group" aria-label="觀察視角，拖動旋轉，雙指縮放，Home 回正"></div>
-  <div id="pInfo"></div><div id="pClock"></div><button id="pCenter" aria-label="視角回正">⌖</button>
+  <div id="pInfo"></div><div id="pClock"></div><button id="pCenter" aria-label="視角回正"></button>
 </div>
+<div class="probe-console">
 <div id="pAlert" role="alert" hidden><strong id="pDanger"></strong><button id="pRescue">回復向日</button></div>
 <footer id="pFooter">
   <div><span id="pMsg"></span><button id="pMode"></button><button id="pNext" class="gold"></button></div>
   <div id="pDock" hidden>${meter(false,'1%')}${meter(true,'1°')}<button id="pIgnite" class="gold">點火</button></div>
-</footer>
+</footer></div>
 <dialog id="pData"><h2>近太陽探測 · 飛行數據</h2><p id="pStats"></p><button class="green" id="pClose">返回飛行</button></dialog>
 <dialog id="pExact"><h2>設定方向</h2><label>角度 <input id="pDegrees" inputmode="numeric" type="number" min="0" max="359" step="1"> °</label>
 <p>0° 向日，90° 順日心橫向，270° 逆日心橫向。推力沿盾面法線，鏡頭不影響推力。</p>
@@ -53,6 +56,14 @@ export function mountProbe(d,controller,scene,leave){
   const full=document.getElementById('fullscreenButton'),status=document.getElementById('fullscreenStatus');
   const home=full.parentNode;
   const abort=new AbortController(),signal=abort.signal;
+  const initialFuel=f.fuel;
+  // Share the flight deck artwork without moving its controls or their listeners.
+  u.focus.before(d.flightDeck.querySelector('.flight-crest').cloneNode(true));
+  u.map.prepend(d.viewButton.querySelector('svg').cloneNode(true));
+  u.center.append(d.resetView.querySelector('svg').cloneNode(true));
+  u.speed.closest('b').parentElement.prepend(d.hudSpeed.parentElement.querySelector('svg').cloneNode(true));
+  u.range.closest('b').parentElement.insertAdjacentHTML('afterbegin',
+    '<svg aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="16" r="8" fill="#efad40"/><path d="M16 2v3m0 22v3M2 16h3m22 0h3M6 6l2 2m16 16 2 2M6 26l2-2M24 8l2-2" stroke="#23766b" stroke-width="2.6" stroke-linecap="round"/></svg>');
   const queue=predictor(controller);
   scene.probeActive=true;
   root.querySelector('nav').append(full,status);
@@ -70,12 +81,14 @@ export function mountProbe(d,controller,scene,leave){
     const ready=f.stage==='ready',hot=danger(),offset=Math.abs(f.offset).toFixed(1)+'°';
     const result=f.stop==='近日點',ended=!!f.ended;
     put(u.range,au(f.o.r));put(u.speed,(f.o.speed/1000).toFixed(2));put(u.fuel,f.fuel.toFixed(1));
+    u.tank.style.setProperty('--fuel',(100*f.fuel/initialFuel).toFixed(1)+'%');
     put(u.radial,(Math.abs(f.o.radial)<.005?0:f.o.radial/1000).toFixed(2));
     put(u.side,(f.speed/1000).toFixed(2));put(u.peri,f.o.peri?au(f.o.peri):'—');
     put(u.state,hot?'過熱':f.light.exposed?'外露':f.warm?'偏熱':turning(f)?'轉向中':'受保護');
     u.hud.setAttribute('aria-label','飛行數據與熱控詳情 · '+u.hud.textContent);
     u.state.parentElement.parentElement.dataset.warm=String(!!(hot||f.warm||f.light.exposed));
-    put(u.map,view.map?'近景':'日心圖');put(u.focus,focus?'操控':'專注');
+    put(u.viewName,view.map?'近景':'日心圖');put(u.focus,focus?'操控':'專注');
+    u.focus.setAttribute('aria-pressed',String(focus));
     put(u.play,f.run?'暫停':'繼續');u.play.disabled=ended||!!problem||ready;
     if(u.warp.value!==String(f.warp)){
       u.warp.value=String(f.warp);put(u.warpLabel,f.warp+'×');

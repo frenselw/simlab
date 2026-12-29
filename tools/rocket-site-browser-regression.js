@@ -589,7 +589,10 @@ async function main(){
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
   const click=async selector=>{
-    if(selector==='#deepMission'||selector==='#departureMission'||selector==='#probeMission')await click('#practiceMenu');
+    if(await ev('document.querySelector('+JSON.stringify(selector)+')?.closest("#moreMissions")?.hidden===true')){
+      await click('#practiceMenu');
+      await check('!document.getElementById("moreMissions").hidden','mission menu');
+    }
     const p=await H.controlPoint(cdp,selector);
     await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...p,id:1}]});
     await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});

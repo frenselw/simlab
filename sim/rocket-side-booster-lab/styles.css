@@ -235,7 +235,6 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 .lunar-panel input,.lunar-panel select{min-width:0;width:100%;min-height:44px;font:inherit}
 .lunar-panel label{min-width:0}
 .lunar-panel button,.lunar-actions button{min-height:44px}
-.lunar-transfer-hint{margin:4px 0 10px}
 .lunar-inputs{margin:6px 0 8px}
 @media(max-width:375px){.lunar-inputs{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:719px){.lunar-flight .flight-toolbar .primary-actions{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -302,14 +301,13 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 :root{--ink:#183f49;--teal:#106b64;--line:#c3d6c9;--muted:#48666a;--paper:#fffbef;--wash:#eef4e4}
 .sim-app .sim-header{background:linear-gradient(105deg,#fff8df,#f7f7e9 52%,#e6f3e8);border-bottom:2px solid #c5a86e}
 .identity h1{color:#174f55;letter-spacing:.055em}
-.identity h1:before,.mission-heading:before{content:"✦";color:#bd7923;margin-right:.35em}
+.identity h1:before{content:"✦";color:#bd7923;margin-right:.35em}
 .sim-app .control-panel{background:linear-gradient(150deg,#fcfaed 0,#eef5ea 60%,#fffbef);scrollbar-color:#8eafa6 transparent}
 #workshopPanel .workshop-heading{gap:4px;margin:0 0 5px}
-.workshop-heading h2,.mission-heading{font-size:17px;color:#194f51;white-space:nowrap}
+.workshop-heading h2{font-size:17px;color:#194f51;white-space:nowrap}
 #workshopPanel .workshop-heading button{font-size:12px;padding:5px 6px}
 #padPreview{margin-left:auto;background:#e2f1e9;border-color:#88afa2;color:#135c58}
 #workshopPanel>.small-copy:first-of-type{margin:0 0 10px;font-size:13px}
-.mission-heading{margin:18px 0 1px;padding:14px 0 0;border-top:1px solid #bdcdbb}
 #partsGrid button{border-color:#a6c5b6;box-shadow:inset 0 2px #fff,0 2px 0 #284b4520;background:linear-gradient(150deg,#fffef6,#f0f5e9);color:#214a50}
 #partsGrid button:hover:enabled,#partsGrid button[aria-pressed=true]{background:#fff0c9;border-color:#b57c2b}
 .part-diagram{filter:drop-shadow(0 2px 0 #284b452a)}
@@ -337,7 +335,6 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 /* Live flight deck. Scene gestures and control-panel scrolling have separate owners. */
 #app .practice{display:grid;grid-template-columns:1fr 1.3fr;gap:6px;margin:6px 0 9px}
 #app .practice button{margin:0;padding:5px;width:100%;font-size:14px;min-height:44px;border-radius:11px}
-#app #lunarOrbitStart:enabled{color:#094f47;background:#cdece1;border-color:#609b91}
 #app #padPreview,#app #clearCraft{font-size:14px;min-height:44px}
 #flightControls{margin:0}
 #app #missionOverlay{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:62px 0 58px;z-index:2;background:radial-gradient(ellipse at 60% 40%,#163c51,#041329);color:#fff9e7;gap:5px;text-align:center}
@@ -385,10 +382,10 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
   color:#164745;font-weight:600;font-size:14px;background:transparent;box-shadow:none;white-space:nowrap;width:auto;height:auto
 }
 #app.flying .sim-header button::before{display:none}
-#app.flying .flight-crest{display:flex;align-items:center;min-width:0;flex:1;color:#be873d}
-#app.flying .flight-crest svg{min-width:0}
-#app.flying .flight-crest::before,#app.flying .flight-crest::after{content:"";flex:1;height:1px;background:linear-gradient(to right,transparent,#d2ad64)}
-#app.flying .flight-crest::after{transform:scaleX(-1)}
+:is(#app.flying,#probe) .flight-crest{display:flex;align-items:center;min-width:0;flex:1;color:#be873d}
+:is(#app.flying,#probe) .flight-crest svg{min-width:0}
+:is(#app.flying,#probe) .flight-crest::before,:is(#app.flying,#probe) .flight-crest::after{content:"";flex:1;height:1px;background:linear-gradient(to right,transparent,#d2ad64)}
+:is(#app.flying,#probe) .flight-crest::after{transform:scaleX(-1)}
 #app.flying .sim-header #viewButton{color:#1a675f;font-size:15px}
 #app.flying .sim-header #playButton:enabled{color:#905215;background:radial-gradient(circle at 15px 50%,#ffedbf 14px,transparent 15px),radial-gradient(circle at calc(100% - 15px) 50%,#ffedbf 14px,transparent 15px),linear-gradient(#ffedbf,#ffedbf) center/calc(100% - 30px) 29px no-repeat}
 #app.flying .sim-header #fullscreenButton{order:5}
@@ -410,33 +407,33 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app.flying .sim-header :is(#viewButton,#timeWarp)[aria-expanded=true]{background:#cce8d8}
 /* A single instrument strip. Reserve the actual canvas for the scene. */
 #app.flying #simulationPane{padding-top:var(--bar);background:#fff9e9}
-#app.flying #dataButton{
+:is(#app.flying #dataButton,#probe #pHud){
   position:relative;display:grid;flex:none;width:100%;margin:0;gap:0;padding:0;z-index:3;
   background:linear-gradient(100deg,#fff8e4,#fffcf2 45%,#edf6ea);border:0;border-radius:0;color:#163f40;
   font-weight:600;line-height:1.12;font-variant-numeric:tabular-nums;box-shadow:0 2px 5px #12364129
 }
-#app.flying #dataButton:active{filter:brightness(.95)}
-#dataButton>span{display:grid;align-items:center;padding:5px max(5px,env(safe-area-inset-right)) 6px max(5px,env(safe-area-inset-left))}
-#dataButton .hud-main{grid-template-columns:repeat(3,minmax(0,1fr));padding-top:3px}
-#dataButton>span>span{display:grid;gap:2px;white-space:nowrap;text-align:center;min-width:0}
-#dataButton .hud-main>span{grid-template-columns:auto minmax(0,75px);justify-content:center;align-items:center;column-gap:6px;text-align:left}
-#dataButton .hud-main svg{grid-row:span 2;width:clamp(23px,7.5vw,31px);height:auto}
-#dataButton small{font-size:13px;color:#48615b;font-weight:500}
-#dataButton b{font-family:Arial,system-ui,sans-serif;font-size:clamp(18px,5.2vw,21px);letter-spacing:-.35px;font-weight:700}
-#dataButton b span{font-size:.73em;letter-spacing:0;font-weight:500}
-#dataButton .hud-main .long-reading{font-size:16px}
-#dataButton .hud-main>span:last-child{position:relative;padding-right:9px}
-#dataButton .hud-main>span:last-child::after{content:"";position:absolute;right:5px;top:42%;width:6px;height:6px;border-top:1.8px solid #5d8275;border-right:1.8px solid #5d8275;transform:rotate(45deg)}
-#dataButton .hud-guidance{
+:is(#app.flying #dataButton,#probe #pHud):active{filter:brightness(.95)}
+:is(#dataButton,#pHud)>span{display:grid;align-items:center;padding:5px max(5px,env(safe-area-inset-right)) 6px max(5px,env(safe-area-inset-left))}
+:is(#dataButton,#pHud) .hud-main{grid-template-columns:repeat(3,minmax(0,1fr));padding-top:3px}
+:is(#dataButton,#pHud)>span>span{display:grid;gap:2px;white-space:nowrap;text-align:center;min-width:0}
+:is(#dataButton,#pHud) .hud-main>span{grid-template-columns:auto minmax(0,75px);justify-content:center;align-items:center;column-gap:6px;text-align:left}
+:is(#dataButton,#pHud) .hud-main svg{grid-row:span 2;width:clamp(23px,7.5vw,31px);height:auto}
+:is(#dataButton,#pHud) small{font-size:13px;color:#48615b;font-weight:500}
+:is(#dataButton,#pHud) b{font-family:Arial,system-ui,sans-serif;font-size:clamp(18px,5.2vw,21px);letter-spacing:-.35px;font-weight:700}
+:is(#dataButton,#pHud) b span{font-size:.73em;letter-spacing:0;font-weight:500}
+:is(#dataButton,#pHud) .hud-main .long-reading{font-size:16px}
+:is(#dataButton,#pHud) .hud-main>span:last-child{position:relative;padding-right:9px}
+:is(#dataButton,#pHud) .hud-main>span:last-child::after{content:"";position:absolute;right:5px;top:42%;width:6px;height:6px;border-top:1.8px solid #5d8275;border-right:1.8px solid #5d8275;transform:rotate(45deg)}
+:is(#dataButton,#pHud) .hud-guidance{
   grid-template-columns:repeat(4,minmax(0,1fr));background:linear-gradient(105deg,#175751,#194747 55%,#183c40);
   color:#fffefa;border-bottom:2px solid #d9b36c;box-shadow:inset 0 1px #0d4942
 }
-#dataButton .hud-guidance small{color:#b7e3d5}
-#dataButton .hud-guidance>span:nth-child(n+3) small{color:#ffda95}
-#dataButton .hud-guidance>span+span{border-left:1px solid #d4edde36}
-#dataButton .hud-guidance b{font-size:clamp(14px,4.3vw,17px)}
-#dataButton .hud-guidance b span{font-size:12px}
-#dataButton .hud-guidance .long-reading{font-size:clamp(12px,3.75vw,16px)}
+:is(#dataButton,#pHud) .hud-guidance small{color:#b7e3d5}
+:is(#dataButton,#pHud) .hud-guidance>span:nth-child(n+3) small{color:#ffda95}
+:is(#dataButton,#pHud) .hud-guidance>span+span{border-left:1px solid #d4edde36}
+:is(#dataButton,#pHud) .hud-guidance b{font-size:clamp(14px,4.3vw,17px)}
+:is(#dataButton,#pHud) .hud-guidance b span{font-size:12px}
+:is(#dataButton,#pHud) .hud-guidance .long-reading{font-size:clamp(12px,3.75vw,16px)}
 #app.flying #viewChoices{display:none}
 #app.flying #viewChoices.open{display:flex;position:absolute;top:var(--bar);left:max(8px,env(safe-area-inset-left));right:auto;bottom:auto;z-index:12;width:min(320px,95vw);max-height:calc(100dvh - var(--bar) - 12px);height:auto;overflow:auto;pointer-events:auto}
 #app.flying .camera-controls{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:9px;border-radius:16px;background:#fffdf4;border:1px solid #97b9ad;width:100%;box-shadow:0 5px 16px #071e273b;max-width:none}
@@ -461,7 +458,7 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
   border:0;border-top:2px solid #d4b174;box-shadow:inset 0 2px #fffcef;
   background:linear-gradient(105deg,#fff9e9,#fffdf1 48%,#eef7e9);color:#164345;overscroll-behavior:contain;overflow-x:hidden;isolation:isolate;position:relative
 }
-#app.flying #controlPanel::before{content:"";pointer-events:none;position:absolute;inset:0;z-index:-1;opacity:.38;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 420 100' preserveAspectRatio='none'%3E%3Cpath fill='%23d7e8d7' d='M0 47L23 56L43 68L98 82L154 76L196 86L271 81L313 67L350 72L397 50L420 45V100H0Z'/%3E%3Cpath fill='%23b8d7c9' d='M0 63Q62 85 127 88T244 90Q338 78 357 81L420 59V100H0Z'/%3E%3Cpath fill='%2383b8a7' d='M0 84Q47 68 109 97L230 100L340 92Q376 87 420 70V100H0Z'/%3E%3Cdefs%3E%3Cpath id='p' fill='%23699e8d' d='M5 0L1 10H3L0 17H4V21H6V17H10L7 10H9Z'/%3E%3C/defs%3E%3Cg transform='translate(0 66)'%3E%3Cuse href='%23p' x='2' y='-6'/%3E%3Cuse href='%23p' x='14' y='1'/%3E%3Cuse href='%23p' x='31' y='6'/%3E%3Cuse href='%23p' x='376' y='4'/%3E%3Cuse href='%23p' x='394' y='-2'/%3E%3Cuse href='%23p' x='406' y='-10'/%3E%3C/g%3E%3C/svg%3E") center bottom/100% 86px no-repeat}
+:is(#app.flying #controlPanel,#probe footer)::before{content:"";pointer-events:none;position:absolute;inset:0;z-index:-1;opacity:.38;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 420 100' preserveAspectRatio='none'%3E%3Cpath fill='%23d7e8d7' d='M0 47L23 56L43 68L98 82L154 76L196 86L271 81L313 67L350 72L397 50L420 45V100H0Z'/%3E%3Cpath fill='%23b8d7c9' d='M0 63Q62 85 127 88T244 90Q338 78 357 81L420 59V100H0Z'/%3E%3Cpath fill='%2383b8a7' d='M0 84Q47 68 109 97L230 100L340 92Q376 87 420 70V100H0Z'/%3E%3Cdefs%3E%3Cpath id='p' fill='%23699e8d' d='M5 0L1 10H3L0 17H4V21H6V17H10L7 10H9Z'/%3E%3C/defs%3E%3Cg transform='translate(0 66)'%3E%3Cuse href='%23p' x='2' y='-6'/%3E%3Cuse href='%23p' x='14' y='1'/%3E%3Cuse href='%23p' x='31' y='6'/%3E%3Cuse href='%23p' x='376' y='4'/%3E%3Cuse href='%23p' x='394' y='-2'/%3E%3Cuse href='%23p' x='406' y='-10'/%3E%3C/g%3E%3C/svg%3E") center bottom/100% 86px no-repeat}
 #app #flightControls{max-width:920px;margin:0 auto;display:grid;gap:4px;align-content:center;height:100%}
 #app .direction-grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(86px,24vw,125px);grid-template-rows:54px 58px;gap:2px 10px;align-items:center;padding:0;margin:0}
 #app .direction-grid .control-setting{display:grid;grid-template-columns:60px 46px minmax(0,1fr) 46px;align-items:center;border:0;margin:0;padding:0;gap:0;min-width:0}
@@ -630,24 +627,24 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
  #app .direction-grid .control-setting{grid-template-columns:54px 44px minmax(0,1fr) 44px}
  #app .throttle-fader{width:calc(100% - 17px)}
  #app .direction-grid output{font-size:17px}
- #dataButton small{font-size:12px}
- #dataButton .hud-main>span{grid-template-columns:auto minmax(0,70px);column-gap:3px}
- #dataButton .hud-main svg{width:20px}
- #dataButton .hud-main b{font-size:17px}
- #dataButton .hud-main .long-reading{font-size:15px}
- #dataButton .hud-main>span:last-child::after{right:2px}
+ :is(#dataButton,#pHud) small{font-size:12px}
+ :is(#dataButton,#pHud) .hud-main>span{grid-template-columns:auto minmax(0,70px);column-gap:3px}
+ :is(#dataButton,#pHud) .hud-main svg{width:20px}
+ :is(#dataButton,#pHud) .hud-main b{font-size:17px}
+ :is(#dataButton,#pHud) .hud-main .long-reading{font-size:15px}
+ :is(#dataButton,#pHud) .hud-main>span:last-child::after{right:2px}
  #app.flying .sim-header{gap:0;padding-inline:2px!important}
  #app.flying .sim-header :is(#viewButton,#playButton,#toggleFlightControls,#timeWarp){padding-inline:4px;font-size:13px;gap:3px}
  #app.flying .sim-header #viewButton svg{display:none}
 }
 @media(min-width:680px){
- #app.flying #dataButton{grid-template-columns:3fr 4fr}
- #dataButton .hud-guidance{border-bottom:0;height:100%;border-radius:18px 0 0 0}
- #dataButton .hud-main svg{width:21px}
- #dataButton .hud-main>span{grid-template-columns:auto minmax(0,72px);column-gap:3px}
- #app.flying #dataButton small{font-size:12px}
- #app.flying #dataButton b{font-size:clamp(14px,1.9vw,16px)}
- #app.flying #dataButton .long-reading{font-size:13px}
+ :is(#app.flying #dataButton,#probe #pHud){grid-template-columns:3fr 4fr}
+ :is(#dataButton,#pHud) .hud-guidance{border-bottom:0;height:100%;border-radius:18px 0 0 0}
+ :is(#dataButton,#pHud) .hud-main svg{width:21px}
+ :is(#dataButton,#pHud) .hud-main>span{grid-template-columns:auto minmax(0,72px);column-gap:3px}
+ :is(#app.flying #dataButton,#probe #pHud) small{font-size:12px}
+ :is(#app.flying #dataButton,#probe #pHud) b{font-size:clamp(14px,1.9vw,16px)}
+ :is(#app.flying #dataButton,#probe #pHud) .long-reading{font-size:13px}
  #app.flying:not(.can-resume):not(.compact-flight){--deck:84px}
  #app.flying.can-resume{--deck:132px}
  #app .direction-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;grid-template-rows:auto;gap:9px}
@@ -658,18 +655,18 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
  #app .direction-grid .control-setting{grid-template-columns:54px 44px minmax(0,1fr) 44px}
 }
 @media(min-width:1100px){
- #app.flying .flight-crest{visibility:hidden}
- #dataButton .hud-guidance{border-radius:0 0 16px 16px}
- #app.flying #dataButton{position:absolute;left:50%;transform:translateX(-50%);width:min(calc(100vw - 380px),860px);top:0;height:var(--bar);padding:env(safe-area-inset-top) 4px 0;z-index:21;background:transparent;box-shadow:none;border:0}
+ :is(#app.flying,#probe) .flight-crest{visibility:hidden}
+ :is(#dataButton,#pHud) .hud-guidance{border-radius:0 0 16px 16px}
+ :is(#app.flying #dataButton,#probe #pHud){position:absolute;left:50%;transform:translateX(-50%);width:min(calc(100vw - 380px),860px);top:0;height:var(--bar);padding:env(safe-area-inset-top) 4px 0;z-index:21;background:transparent;box-shadow:none;border:0}
 }
 @media(max-height:520px){
  #app.flying #missionOverlay{gap:1px}
  #app.flying #missionOverlay .chart-title{font-size:14px}
 }
 @media(max-width:679px) and (max-height:520px){
- #dataButton>span{padding:2px 0}
- #dataButton small{font-size:12px}
- #app.flying #dataButton b{font-size:13px}
+ :is(#dataButton,#pHud)>span{padding:2px 0}
+ :is(#dataButton,#pHud) small{font-size:12px}
+ :is(#app.flying #dataButton,#probe #pHud) b{font-size:13px}
 }
 
 /* Assembly bay. Keep the mission shortcuts separate from the parts tray. */
@@ -687,11 +684,25 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app.flying :is(#factoryMissions,#moreMissions){display:none}
 #app #factoryMissions{display:flex;align-items:center;gap:3px;margin:0}
 #app #factoryMissions button{background:transparent;color:#1b5453;min-height:44px;padding:0 6px;box-shadow:none;border:none;white-space:nowrap;width:auto}
-#app #factoryMissions #lunarOrbitStart{display:flex;align-items:center;gap:5px;color:#096963}
-#app #lunarOrbitStart::before{content:"";position:static;display:block;width:17px;height:17px;background:radial-gradient(circle at 70% 27%,#fffbee 46%,#1c7973 48%);border-radius:50%}
-#app #moreMissions{position:absolute;right:max(8px,env(safe-area-inset-right));top:100%;width:min(350px,95vw);grid-template-columns:1fr 1fr;gap:6px;margin:2px 0;background:#fffdf2;padding:10px;border:1px solid #a0c2b3;border-radius:16px;box-shadow:0 5px 25px #04243152}
-#app #moreMissions{max-height:65dvh;overflow:auto;overscroll-behavior:contain}
-#app #moreMissions :is(#deepMission,#departureMission,#probeMission){background:#175957;color:#fff4d5}
+#app #moreMissions{
+  position:absolute;right:max(8px,env(safe-area-inset-right));top:100%;width:min(392px,calc(100vw - 16px));
+  max-height:calc(100dvh - 66px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;
+  grid-template-columns:1fr;gap:10px;margin:2px 0;padding:12px;background:#fffdf2;border:1px solid #a0c2b3;
+  border-radius:16px;box-shadow:0 5px 25px #04243152;text-align:left;white-space:normal
+}
+#app #moreMissions section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+#app #moreMissions h2{grid-column:1/-1;display:flex;align-items:center;gap:8px;margin:0;color:#225953;font-size:14px}
+#app #moreMissions h2::before{content:"✦";color:#b77c2a}
+#app #moreMissions h2::after{content:"";height:1px;background:#dfd7b8;flex:1}
+#app #moreMissions button{color:#175850;background:#e9f3e8;border:1px solid #a9cbb9;box-shadow:none;white-space:normal;padding:5px 2px;font-size:clamp(13px,3.65vw,15px);line-height:1.35}
+#app #moreMissions section:first-child button{background:#175957;color:#fffdf4;border-color:#175957}
+#app #moreMissions button small{display:block;color:#c8ece0;font-size:12px;font-weight:500}
+#app #moreMissions button:enabled:hover{border-color:#b47c22;box-shadow:inset 0 0 0 1px #deb36a}
+#app #lunarSetup{margin:0;padding:0;border:0;border-top:1px solid #dfd7b8;font-size:14px}
+#app #lunarSetup summary{display:list-item;min-height:44px;padding:12px 2px 6px;color:#155951;cursor:pointer}
+#app #lunarSetup p{line-height:1.55;margin:5px 0;color:#496561}
+#app #lunarSetup button{margin-bottom:5px}
+#app #quickStatus{position:sticky;bottom:0;background:#fff4d7;color:#77521c;padding:6px;margin:0;border-radius:6px}
 #app #serviceKit{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:center}
 #app #partsGrid #serviceKit [data-kit]{grid-template-columns:clamp(44px,30%,58px) 1fr}
 #app #partsGrid #serviceKit [data-installed=true]{border-color:#1d776b;box-shadow:inset 0 0 0 1px #298879;background:#d6efe2}
@@ -713,7 +724,6 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #deepOptions button.primary{background:#17615e;color:white}
 #deepOptions #closeDeep{float:right;width:44px;font-size:22px;margin:0}
 #deepOptions button:disabled{opacity:.55}
-#app #moreMissions button{color:#175850;background:#e9f3e8;border:1px solid #a9cbb9}
 #app:not(.flying) #controlPanel{
   padding:0 max(10px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
   background:linear-gradient(110deg,#fffaed,#f7f8e9 65%,#e8f3e9);color:#194643;scroll-padding-top:62px
@@ -771,7 +781,6 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 @media(min-width:366px) and (max-width:399px){
  #app:not(.flying) .sim-header{padding-inline:10px 5px!important}
  #app:not(.flying) .identity h1::before{display:inline}
- #app #lunarOrbitStart::before{display:block}
 }
 #app.flying .sim-header #toggleFlightControls{padding:0 5px;min-width:44px;color:#09685e;font-size:14px}
 #app.flying.controls-collapsed .sim-header #toggleFlightControls{background:#caecda}
@@ -787,7 +796,6 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
  #app:not(.flying) .sim-header{gap:0;padding-inline:4px!important}
  #app:not(.flying) .identity h1::before{display:none}
  #app #factoryMissions button{padding-inline:3px;font-size:13px}
- #app #lunarOrbitStart::before{display:none}
 }
 @media(max-width:365px){
  #app #partsGrid{gap:4px}
@@ -798,10 +806,10 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 }
 @media(max-width:420px){
  #app.flying .sim-header{gap:1px}
- #app.flying .flight-crest svg{width:42px}
+ :is(#app.flying,#probe) .flight-crest svg{width:42px}
 }
 @media(min-width:1100px){
- #app.flying #dataButton{width:min(calc(100vw - 476px),860px)}
+ :is(#app.flying #dataButton,#probe #pHud){width:min(calc(100vw - 476px),860px)}
 }
 
 /* One direct camera target per separated vehicle. Keep drag strips clear. */

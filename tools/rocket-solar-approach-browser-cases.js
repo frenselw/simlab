@@ -10,6 +10,13 @@ async function flyProbe({call,click,shot,wait,label,resize}){
     await act('return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
   };
   const design=await act('return JSON.stringify(app.controller.state.craft)');
+  await click('#practiceMenu');
+  await wait(()=>act('return !document.getElementById("moreMissions").hidden'),'mission menu');
+  assert(await act(`const menu=document.getElementById('moreMissions');
+    return ['lunarOrbitStart','lunarLandingLaunch','lunarSetup','lunarReturn','padPreview','practiceStages',
+      'practiceOrbit','deepMission','departureMission','probeMission'].every(id=>menu.contains(document.getElementById(id)))&&
+      !document.querySelector('#controlPanel .mission-heading');`));
+  await picture('missions');
   assert(await act("return !performance.getEntriesByType('resource').some(r=>/probe-(ui|scene|controls)|solar-(thermal|probe)/.test(r.name))"));
   await ready();
   assert(await act('return app.getScene().renderer.info.render.calls<=4'));
@@ -32,6 +39,17 @@ async function flyProbe({call,click,shot,wait,label,resize}){
   await click('#pCenter');
   assert(await act("return f.warp===50000&&!document.querySelector('#probe select')"));
   if(resize){
+    for(const [w,h] of [[1467,836],[1100,720],[844,390],[390,844],[320,500]]){
+      await resize(w,h);
+      await picture('layout-'+w);
+      const layout=await act(`const rect=id=>document.getElementById(id).getBoundingClientRect();
+        const left=rect('pMap'),right=rect('pFocus'),hud=rect('pHud'),field=rect('pField');
+        return {gap:field.y,top:hud.y,left:hud.x-left.right,right:right.x-hud.right,
+          clipped:[...document.querySelectorAll('#pHud b,#pHud small')].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.textContent),
+          width:document.getElementById('probe').scrollWidth};`);
+      assert(layout.width<=w&&layout.clipped.length===0&&
+        (w>=1100?layout.top===0&&layout.left>=0&&layout.right>=0&&layout.gap<=49:layout.top>=44),JSON.stringify({w,layout}));
+    }
     for(const [w,h] of [[320,500],[667,320]]){
       await resize(w,h);
       await click('#pWarp');
@@ -90,6 +108,7 @@ async function flyProbe({call,click,shot,wait,label,resize}){
     for(const [w,h] of [[320,500],[667,320],[844,390],[768,1024],[1280,800],[390,844]]){
       await resize(w,h);
       if(w<900)await picture('warning-'+w);
+      if(w>=600&&h<=490)assert(await act("return document.getElementById('pField').clientHeight>=110"),'Landscape view remains visible during a heat alert');
       const clipped=await act(`return [...document.querySelectorAll('#probe button,#probe select')].filter(e=>{
         const r=e.getBoundingClientRect();
         return r.width>0&&(r.left<-.5||r.right>innerWidth+.5||r.height<43.9||r.width<43.9||r.bottom>innerHeight+.5||!e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)));
