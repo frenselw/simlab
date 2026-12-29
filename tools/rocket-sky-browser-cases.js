@@ -12,9 +12,12 @@ async function run({base,label,P,T,H,cdp,call,viewport,open,wait,shot,click,poin
     assert.equal(await call('return app.getState().phase;'),'pad');
     assert.equal(await call('return d.getElementById("cameraFollowLabel").textContent;'),'近景');
     assert(await call('return d.querySelector("[data-camera-view=factory]").hidden;'));
-    await click('#cameraFollow');
-    // Choosing follow closes the flight deck menu. Reopen before measuring hit targets.
-    if(!await call('return d.getElementById("viewChoices").classList.contains("open");'))await click('#viewButton');
+    await click('#viewButton');
+    const firstOpen=await call(`const b=d.getElementById('cameraLockToggle'),r=b.getBoundingClientRect();
+      return !b.disabled&&r.width>=44&&r.height>=44&&b.scrollWidth<=b.clientWidth&&
+        d.getElementById('cameraLockCaret').getBoundingClientRect().width>0&&
+        b.contains(d.elementFromPoint(r.left+r.width/2,r.top+r.height/2))&&b.getAttribute('aria-expanded')==='false';`);
+    assert(firstOpen,'Show the lock control before any follow click');
     const geometry=await call(`const buttons=[...d.querySelectorAll('[data-camera-view]:enabled:not([hidden])')].map(b=>b.getBoundingClientRect().toJSON());
       const stage=d.getElementById('viewChoices').getBoundingClientRect().toJSON();
       return {buttons,stage,viewport:{width:innerWidth,height:innerHeight}};`);
@@ -22,17 +25,17 @@ async function run({base,label,P,T,H,cdp,call,viewport,open,wait,shot,click,poin
     assert(geometry.stage.left>=0&&geometry.stage.right<=geometry.viewport.width&&geometry.stage.bottom<=geometry.viewport.height);
     for(const b of geometry.buttons)assert(b.width>=44&&b.height>=44&&b.left>=geometry.stage.left&&b.right<=geometry.stage.right,JSON.stringify(geometry));
     assert.equal(await call('return d.getElementById("cameraFollowLabel").textContent;'),'近景');
-    await click('#cameraFollow');
+    await click('#cameraLockToggle');
     const {menu,panel}=await call(`return {menu:d.getElementById('cameraLockMenu').getBoundingClientRect().toJSON(),
       panel:d.getElementById('viewChoices').getBoundingClientRect().toJSON()};`);
     assert(menu.width>0&&menu.top>=panel.top&&menu.bottom<=panel.bottom&&menu.left>=panel.left&&menu.right<=panel.right&&panel.bottom<=height,JSON.stringify({menu,panel}));
     if(width===390)await shot(label+'-camera-lock-menu-mobile');
-    await click('#cameraFollow');
+    await click('#cameraLockToggle');
     if(width===390||width===1280){
       await call(`const c=app.controller;c.state=RocketModel.change(${JSON.stringify(T.reachOrbit())},{type:'capsule-separate'});
         const f=c.state.flight;f.t=2200;f.state=RocketOrbit.circular(10421000);c.emit();`);
       for(const target of ['sun','moon','earth']){
-        await click('#cameraFollow');
+        await click('#cameraLockToggle');
         await click(`[data-camera-lock="${target}"]`);
         const locked=await call(`const s=app.getScene(),c=app.controller,button=d.querySelector('[data-camera-lock="${target}"]');
           const project=()=>{
@@ -55,7 +58,7 @@ async function run({base,label,P,T,H,cdp,call,viewport,open,wait,shot,click,poin
         for(const {craft,body}of locked.frames)assert(Math.hypot(...craft)<.002&&Math.hypot(body[0]-.45,body[1]-.38)<.002,JSON.stringify(locked));
         if(width===390&&target==='earth')await shot(label+'-follow-earth-lock-mobile');
       }
-      await click('#cameraFollow');
+      await click('#cameraLockToggle');
       await click('[data-camera-lock=""]');
       assert(await call('return app.getScene().cameraLock===null&&d.getElementById("cameraHint").hidden;'));
       await call('d.getElementById("cameraSurface").focus();');
@@ -64,8 +67,13 @@ async function run({base,label,P,T,H,cdp,call,viewport,open,wait,shot,click,poin
     }
     await click('[data-camera-view="orbit"]');
     assert.equal(await call('return d.getElementById("cameraFollowLabel").textContent;'),'近景');
+    await click('#cameraLockToggle');
+    assert(await call('return app.getScene().view==="orbit"&&!d.getElementById("cameraLockMenu").hidden;'));
+    await click('[data-camera-lock="moon"]');
+    assert(await call(`return app.getScene().view==="follow"&&app.getScene().cameraLock==="moon"&&
+      d.getElementById('viewName').textContent==='月球'&&!d.getElementById('viewChoices').classList.contains('open');`));
     await click('#cameraFollow');
-    assert(await call('return app.getScene().view==="follow"&&d.getElementById("cameraLockMenu").hidden;'));
+    assert(await call('return app.getScene().view==="follow"&&!app.getScene().cameraLock&&d.getElementById("cameraLockMenu").hidden;'));
     report.flows.push({label,case:'follow-lock-layout',width,height,buttons:geometry.buttons.length});
   }
 
@@ -183,7 +191,7 @@ async function run({base,label,P,T,H,cdp,call,viewport,open,wait,shot,click,poin
     const pad=T.launched();pad.phase='pad';pad.flight.controls.lit=false;
     await open(base,pad);
     await wait(()=>call('return d.getElementById("skyAvailability").textContent.includes("暫不可用");'),'invalid ephemeris fallback');
-    await click('#cameraFollow');await click('#cameraFollow');
+    await click('#cameraLockToggle');
     assert(await call(`return d.querySelector('[data-camera-lock="sun"]').disabled&&d.querySelector('[data-camera-lock="moon"]').disabled&&
       !d.querySelector('[data-camera-lock="earth"]').disabled&&app.getScene().sky.material.uniforms.uCelestial.value===0;`));
     await click('[data-camera-lock="earth"]');

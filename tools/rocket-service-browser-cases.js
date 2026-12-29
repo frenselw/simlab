@@ -77,6 +77,21 @@ async function run(name,{click,call,shot,wait,label}){
   assert(await act("return !c.running&&f.capsule.fuel===260&&f.lunar.handoff==='ready'"));
   if(name==='service-camera'){
     await photo();
+    await click('#viewButton');
+    await until("document.getElementById('viewChoices').classList.contains('open')",'open camera menu');
+    await click('#cameraLockToggle');
+    await until("!document.getElementById('cameraLockMenu').hidden",'first tap opens targets');
+    assert(await act(`const b=document.querySelector('[data-camera-lock="moon"]'),r=b.getBoundingClientRect();
+      return r.height>=44&&b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));`));
+    await shot(label+'-service-lock-menu');
+    await click('[data-camera-lock="moon"]');
+    await until("s.cameraLock==='moon'&&!document.getElementById('viewChoices').classList.contains('open')",'lock the Moon');
+    assert(await act("return s.cameraLock==='moon'&&!c.running&&f.lunar.handoff==='ready'"));
+    await click('#viewButton');
+    await until("document.getElementById('viewChoices').classList.contains('open')",'reopen camera menu');
+    await click('#cameraFollow');
+    await until("!s.cameraLock",'return to free follow');
+    assert(await act("return !s.cameraLock&&s.view==='follow'&&!c.running"));
     assert(await act(`const start=s.camera.quaternion.clone(),q=s.camera.quaternion;
       if(s.followFreedom!==1)return false;
       s.rotate(0,Math.PI/.006);

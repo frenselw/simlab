@@ -261,11 +261,13 @@ export function installFlightDeck(d,api){
     const moonMap=api.scene()?.moonMap;
     set(globe,moonMap?'月球':f?.lunar?'地月圖':'全景');
     set(plane,moonMap?'環月圖':'軌道');
+    const locked=api.view()==='follow'&&api.scene()?.cameraLock;
+    d.cameraLockToggle.setAttribute('aria-pressed',String(!api.solar.active&&!diagram&&!!locked));
     for(const b of document.querySelectorAll('[data-camera-view]')){
-      const pressed=String(!api.solar.active&&!diagram&&api.view()===b.dataset.cameraView);
+      const pressed=String(!api.solar.active&&!diagram&&!locked&&api.view()===b.dataset.cameraView);
       if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);
     }
-    const name=api.solar.active?'日心圖':diagram?d.diagramView.textContent:api.view()==='plane'?plane.textContent:api.view()==='orbit'?globe.textContent:d.cameraFollowLabel.textContent;
+    const name=api.solar.active?'日心圖':diagram?d.diagramView.textContent:api.view()==='plane'?plane.textContent:api.view()==='orbit'?globe.textContent:locked?d.cameraLockLabel.textContent:d.cameraFollowLabel.textContent;
     set(d.viewName,diagram?'高度圖':name);
     d.viewButton.setAttribute('aria-label','鏡頭 · '+name);
     plane.setAttribute('aria-label',plane.textContent);

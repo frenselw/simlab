@@ -2347,8 +2347,8 @@ async function lunarReturn(base,label){
       await click('#playButton',mobile);await click('#toggleFlightControls',mobile);
       await advance(365000);
       await wait(()=>call('return window.__moonAttempts===1;'),'one blocked texture request');
-      await click('[data-camera-view="orbit"]',mobile);await click('#cameraFollow',mobile);
-      await click('#cameraFollow',mobile);await click('[data-camera-lock="moon"]',mobile);
+      await click('[data-camera-view="orbit"]',mobile);await click('#cameraLockToggle',mobile);
+      await click('[data-camera-lock="moon"]',mobile);
       await H.delay(1200);
       const basic=await call(`const globe=app.getScene().moonGlobe;
         return {attempts:window.__moonAttempts,visible:globe.visible,detailed:globe.userData.detailBlend.value};`);
@@ -2422,7 +2422,7 @@ async function lunarReturn(base,label){
   await shot(label+'-lunar-rcs-counterfire-'+width+'x'+height);
   const settled=await advance(900020);
   assert(settled.phase==='coast'&&settled.fuel===0&&await call('return app.getScene().diagnostics().rcsDirection===0;'));
-  await click('#cameraFollow',mobile);await click('[data-camera-lock="moon"]',mobile);
+  await click('#cameraLockToggle',mobile);await click('[data-camera-lock="moon"]',mobile);
   assert(await call(`const s=app.getScene(),q=s.studio.quaternion;return s.cameraLock==='moon'&&Math.hypot(q.x,q.y)>.01;`));
   await click('#returnWorkshop',mobile);
   await click('[data-part="engine-0"]',mobile);

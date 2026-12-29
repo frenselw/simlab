@@ -207,7 +207,6 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #skyReadout{font-variant-numeric:tabular-nums}
 .camera-lock-menu{position:absolute;inset:auto auto calc(100% + 6px) 0;width:min(252px,100%);min-width:min(200px,100%)}
 .camera-lock-menu button{border:1px solid var(--line);background:var(--paper)}
-.camera-lock-menu [data-camera-lock=""]{grid-column:1/-1}
 
 .flight-events{margin:-14px -18px 12px;padding:4px 8px 6px;border-bottom:1px solid var(--line);background:var(--paper)}
 .flight-events h2{margin:0;color:#315650;font-size:12px;white-space:nowrap}
@@ -445,7 +444,11 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app.flying .camera-controls button[aria-pressed=true]{background:#166862;color:#fff}
 #app.flying .camera-controls #diagramView{grid-column:1/-1}
 #app.flying #cameraFollowControl{display:contents}
-#app.flying #cameraLockMenu{display:grid;position:static;grid-column:1/-1;grid-template-columns:1fr 1fr;box-shadow:none;min-width:0;width:auto;padding:4px;gap:3px;order:5}
+#app.flying .camera-near{display:grid;grid-template-columns: .85fr 1.15fr}
+#app.flying #cameraFollow{border-radius:9px 0 0 9px;padding-inline:3px}
+#app.flying #cameraLockToggle{border-radius:0 9px 9px 0;border-left:0;padding-inline:3px}
+#app.flying #cameraLockToggle[aria-expanded=true]{background:#cce8d8;color:#124e4e}
+#app.flying #cameraLockMenu{display:grid;position:static;grid-column:1/-1;grid-template-columns:1fr 1fr;box-shadow:none;min-width:0;width:auto;padding:4px;gap:3px}
 #app.flying #missionActions{position:static}
 #app.flying #bodyControl{display:block;position:static}
 #app.flying #bodyControl #bodySelect{width:100%}

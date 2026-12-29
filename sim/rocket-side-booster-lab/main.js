@@ -40,7 +40,6 @@ function openProbe(mount){
 let returnCamera=null,separationCamera=null,forecastJob=null,markerFrame=-1,lastLunarTrailSize=0,lastLunarHandoff=null;
 let skyData=null,skyStart=Sky.DEFAULT_START;
 const cameraLockLabels={sun:'太陽',moon:'月球',earth:'地球'};
-let followLockReady=false;
 let autoView=true;
 const departure=()=>Sky.departure(d.skyDate.value,d.skyTime.value);
 let assemblyWarningTimer=null,dialGesture=null;
@@ -148,7 +147,10 @@ function command(action,options){
 }
 function setView(next,reset=false,lock=null){
   if(watching&&next!=='follow'){watching=null;lastPaths=-Infinity;render();}
-  interaction?.resetPan();if(['orbit','plane'].includes(next)&&!scene?.flightReady)return;closeCameraLockMenu();if(next!=='follow')followLockReady=false;else if(lock)followLockReady=true;if(controller.state?.flight)flightView=next;view=next;scene?.setView(next,reset,lock);renderScene();
+  interaction?.resetPan();if(['orbit','plane'].includes(next)&&!scene?.flightReady)return;
+  closeCameraLockMenu();
+  if(controller.state?.flight)flightView=next;
+  view=next;scene?.setView(next,reset,lock);renderScene();
   const f=controller.state?.flight;
   if(f?.lunar?.landingMission)renderLunar(currentForecast(f));
 }
@@ -1032,35 +1034,41 @@ window.addEventListener('blur',()=>closeWarpMenu());
 function closeCameraLockMenu(focus=false){
   if(d.cameraLockMenu.hidden)return;
   d.cameraLockMenu.hidden=true;
-  d.cameraFollow.setAttribute('aria-expanded','false');
-  if(focus)d.cameraFollow.focus({preventScroll:true});
+  d.cameraLockToggle.setAttribute('aria-expanded','false');
+  if(focus)d.cameraLockToggle.focus({preventScroll:true});
 }
 function renderCameraLock(f){
-  const ready=view==='follow'&&followLockReady&&Boolean(f)&&!renderLost,target=ready?scene?.cameraLock:null;
-  const label=target?cameraLockLabels[target]:'近景';
-  if(d.cameraFollowLabel.textContent!==label)d.cameraFollowLabel.textContent=label;
-  d.cameraLockCaret.hidden=!ready;
-  d.cameraFollow.setAttribute('aria-label',target?'已鎖定'+cameraLockLabels[target]:ready?'鎖定天體':'跟隨火箭');
-  if(ready){
-    d.cameraFollow.setAttribute('aria-controls','cameraLockMenu');
-    d.cameraFollow.setAttribute('aria-expanded',String(!d.cameraLockMenu.hidden));
-  }else{
-    closeCameraLockMenu();
-    d.cameraFollow.removeAttribute('aria-controls');d.cameraFollow.removeAttribute('aria-expanded');
-  }
+  const ready=Boolean(f)&&!renderLost,target=ready&&view==='follow'?scene?.cameraLock:null;
+  const label=target?cameraLockLabels[target]:'鎖定';
+  if(d.cameraLockLabel.textContent!==label)d.cameraLockLabel.textContent=label;
+  d.cameraLockToggle.disabled=!ready;
+  d.cameraLockToggle.setAttribute('aria-label',target?'已鎖定'+label+'，更改鎖定天體':'鎖定天體');
+  if(!ready)closeCameraLockMenu();
   d.cameraHint.hidden=!target;
   const hint=target?'已鎖定'+cameraLockLabels[target]:'';
   if(d.cameraHint.textContent!==hint)d.cameraHint.textContent=hint;
   for(const button of d.cameraLockMenu.querySelectorAll('[data-camera-lock]')){
     const key=button.dataset.cameraLock;
-    button.disabled=(key==='sun'||key==='moon')&&!skyData&&!f?.lunar;
-    button.setAttribute('aria-pressed',String(key===(target||'')));
+    button.disabled=key?(key==='sun'||key==='moon')&&!skyData&&!f?.lunar:!target;
+    if(key)button.setAttribute('aria-pressed',String(key===target));
   }
 }
+d.cameraLockToggle.addEventListener('click',event=>{
+  if(!d.cameraLockMenu.hidden){closeCameraLockMenu();return;}
+  closeBodyMenu();closeWarpMenu();closeSound();
+  d.cameraLockMenu.hidden=false;d.cameraLockToggle.setAttribute('aria-expanded','true');
+  if(event.detail===0){
+    const selected=d.cameraLockMenu.querySelector('[aria-pressed="true"]:enabled');
+    (selected||d.cameraLockMenu.querySelector('button:enabled'))?.focus({preventScroll:true});
+  }
+});
 d.cameraLockMenu.addEventListener('click',event=>{
   const choice=event.target.closest('[data-camera-lock]');
-  if(!choice||choice.disabled||view!=='follow')return;
-  releaseReturnCamera();interaction?.resetPan();scene.setCameraLock(choice.dataset.cameraLock||null);
+  if(!choice||choice.disabled||d.cameraLockToggle.disabled)return;
+  const lock=choice.dataset.cameraLock||null;
+  releaseReturnCamera();
+  if(view!=='follow'){setView('follow',true,lock);return;}
+  interaction?.resetPan();scene.setCameraLock(lock);
   closeCameraLockMenu(true);renderScene();
 });
 d.cameraFollowControl.addEventListener('keydown',event=>{if(event.key==='Escape'&&!d.cameraLockMenu.hidden){event.preventDefault();event.stopPropagation();closeCameraLockMenu(true);}});
@@ -1069,18 +1077,9 @@ document.addEventListener('pointerdown',event=>{if(!d.cameraFollowControl.contai
 for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(event,()=>closeCameraLockMenu());
 window.addEventListener('resize',()=>closeCameraLockMenu());window.addEventListener('blur',()=>closeCameraLockMenu());
 d.toggleFlightControls.addEventListener('click',()=>{interaction?.cancel();setControlsCollapsed(!d.controlPanel.hidden);});
-document.querySelectorAll('[data-camera-view]').forEach(b=>b.addEventListener('click',event=>{
+document.querySelectorAll('[data-camera-view]').forEach(b=>b.addEventListener('click',()=>{
   interaction?.cancel();
   const next=b.dataset.cameraView;
-  const wasDiagram=solar.active||!d.missionOverlay.hidden;deck.closeDiagram();
-  if(!wasDiagram&&next==='follow'&&view==='follow'&&followLockReady){
-    if(!d.cameraLockMenu.hidden){closeCameraLockMenu();return;}
-    closeBodyMenu();closeWarpMenu();closeSound();
-    d.cameraLockMenu.hidden=false;d.cameraFollow.setAttribute('aria-expanded','true');
-    if(event.detail===0)d.cameraLockMenu.querySelector('[aria-pressed="true"]:not(:disabled)')?.focus({preventScroll:true});
-    return;
-  }
-  if(next==='follow')followLockReady=true;
   releaseReturnCamera();setView(next,next==='follow'||next===view&&['orbit','plane'].includes(next));
 }));
 // Visible iframe/native-control focus changes must not stop flight; visibility owns background pause.
