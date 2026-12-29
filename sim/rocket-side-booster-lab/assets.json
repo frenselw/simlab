@@ -8,6 +8,7 @@
     "rocket-side-booster-lab/celestial.js",
     "rocket-side-booster-lab/lunar-flight.js",
     "rocket-side-booster-lab/lunar-controls.js",
+    "rocket-side-booster-lab/departure-guide.js",
     "rocket-side-booster-lab/lunar-globe.js",
     "rocket-side-booster-lab/assets/moon-surface.webp",
     "rocket-side-booster-lab/assets/lunar-ephemeris.bin.gz",

@@ -678,7 +678,7 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #app #lunarOrbitStart::before{content:"";position:static;display:block;width:17px;height:17px;background:radial-gradient(circle at 70% 27%,#fffbee 46%,#1c7973 48%);border-radius:50%}
 #app #moreMissions{position:absolute;right:max(8px,env(safe-area-inset-right));top:100%;width:min(350px,95vw);grid-template-columns:1fr 1fr;gap:6px;margin:2px 0;background:#fffdf2;padding:10px;border:1px solid #a0c2b3;border-radius:16px;box-shadow:0 5px 25px #04243152}
 #app #moreMissions{max-height:65dvh;overflow:auto;overscroll-behavior:contain}
-#app #moreMissions #deepMission{grid-column:1/-1;background:#175957;color:#fff4d5}
+#app #moreMissions :is(#deepMission,#departureMission){background:#175957;color:#fff4d5}
 #app #serviceKit{grid-column:1/-1;display:grid;grid-template-columns:minmax(100px,1.5fr) minmax(90px,1fr) auto;gap:5px;align-items:center}
 #app #serviceKit select,#app #kitRemove,#deepOptions select{padding:5px;border:1px solid #8bb2a5;border-radius:10px;background:#fffdf6;color:#174d4b;min-width:0;font:inherit;min-height:44px;margin:0}
 #app #serviceKit #kitHint{grid-column:1/-1;padding:1px 4px;color:#305f57;font:13px/1.4 system-ui}
@@ -802,6 +802,25 @@ button,input,select{font:inherit}button,select{min-height:44px}button{border:1px
 #stage.diagram-open #stageViews{display:none}
 #app.watching-stage #instrumentBody>:not(#flightReadouts):not(#flightReadoutBar){display:none}
 #app.watching-stage #flightControls{gap:12px}
+#app.flying.departure-manual{--deck:184px}
+#app #departureGuide:not([hidden]){display:flex;align-items:center;gap:5px;color:#154744;background:#e0efe5;border-radius:13px;padding:3px 4px 3px 10px}
+#app #departureGuide div{flex:1;min-width:0}
+#app #departureGuide :is(strong,small){display:block;font-size:13px;line-height:1.35;font-variant-numeric:tabular-nums}
+#app #departureGuide small{font-size:12px;color:#365c56}
+#app #departureGuide button{flex:none;min-width:44px;min-height:44px;padding:4px 8px;margin:0;border:0;border-radius:10px;background:#17615e;color:white;font-size:14px}
+#app #departureGuide #departureCancel{background:transparent;color:#235b55;font-size:21px}
+#app.departure-ready #actionsDock button{padding:4px 2px;font-size:14px;white-space:nowrap;min-width:0}
+#app.departure-ready #actionsDock #lunarAutoLand{background:#f7faf1;border-color:#a7bfb6;color:#1b4742;order:3}
+#app.departure-ready #actionsDock #lunarTakeover{order:2}
+#app.departure-ready #autoStatus{font-size:13px}
+@media(max-width:365px){
+ #app.flying.departure-manual{--deck:196px}
+ #app #departureGuide :is(strong,small){font-size:12px}
+ #app #departureGuide{gap:2px;padding-inline:6px 0}
+}
+@media(min-width:680px){
+ #app.flying.departure-manual:not(.compact-flight){--deck:140px}
+}
 #app #watchReturn{min-height:44px;margin:0;padding:0 14px;color:#fffbef;background:#17645f;border:1px solid #0c4642;border-radius:24px;font-size:14px;font-weight:bold}
 @media(max-width:390px){
   #stageViews{padding-inline:3px}

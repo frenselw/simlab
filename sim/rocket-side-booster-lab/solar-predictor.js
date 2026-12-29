@@ -48,7 +48,11 @@ export function predictor(controller){
     if(busy&&(now>deadline||!failed&&now-started>8000)){
       if(!failed)fallback();else{gen=null;busy=false;revision++;}
     }
-    if(gen)try{const result=slice(gen,1);if(result)accept(result)}
+    if(failed&&controller.running&&f.departure?.stage==='cruise'&&RocketLunar.warpLimit(f)>21600){
+      if(job){stop();revision++;}
+      return {curve:null,index:-1,busy:false,failed,suspended:true,revision,remaining:0};
+    }
+    if(gen)try{const result=slice(gen,f.departure ? .45 : 1);if(result)accept(result)}
     catch{busy=false;gen=null;curve=null;revision++;}
     let index=curve?joinIndex(curve.data,f.t,frame.ship,Math.min(job.deep?10000:1000,AU/scale)):-1;
     const moved=job&&job.start!==f.t;

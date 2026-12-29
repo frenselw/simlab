@@ -6,6 +6,7 @@ const stops={air:'至大氣層',surface:'近月面 · 請看高度圖',flyby:'�
 const duration=s=>s>=86400?(s/DAY).toFixed(1)+' 日':s>=3600?(s/3600).toFixed(1)+' 小時':Math.ceil(s/60)+' 分鐘';
 const au=m=>m==null?'—':(m/AU).toFixed(4)+' AU';
 function status(p,f){
+  if(p.suspended)return '快進中，暫停預測';
   if(!p.curve)return stops[p.stop]||(p.busy?'正在更新預測':'暫無預測');
   const mode=f.lunar.maneuver||f.lunar.guided?'不含引導':p.stale?'上次取樣':p.failed?'短程':'預測';
   return stops[p.stop]||mode+' '+duration(p.remaining);
@@ -108,8 +109,13 @@ function paint(c,w,h,ref,frame,history,p,view,top,blend){
     if(a<0||a>w||b<0||b>h)return;
     c.font='bold '+(short?12:14)+'px system-ui';
     const width=c.measureText(name).width;
-    const tx=clamp(a+(a<w/2?1:-1)*(width/2+(icon?43:24)),width/2+7,w-width/2-7);
+    const offset=(a<w/2?1:-1)*(width/2+(icon?43:24));
+    let tx=clamp(a+offset,width/2+7,w-width/2-7);
     const ty=clamp(b+dir*off,top+5,bottom-4);
+    if(short&&Math.abs(tx-x)<width/2+r+5&&Math.abs(ty-y)<r+10){
+      const alternate=a-offset;
+      if(alternate>width/2+7&&alternate<w-width/2-7)tx=alternate;
+    }
     const end=tx+(a<tx?-1:1)*(width/2+(icon?14:3));
     path(color+'99',1);c.moveTo(a,b);c.lineTo(end,ty);finish();
     if(icon)planet(end,ty);
@@ -213,7 +219,7 @@ export function installSolar(d,api){
     const c=canvas.getContext('2d',{alpha:false});c.setTransform(ratio,0,0,ratio,0,0);
     const top=d.stageViews.hidden?0:d.stageViews.offsetTop+d.stageViews.offsetHeight;
     d.solarSummary.style.top=top+5+'px';
-    scale=paint(c,w,h,reference,frame,RocketLunar.solarTrail(f)||[],p,view,top+(h-top<295?28:57),blend);
+    scale=paint(c,w,h,reference,frame,RocketLunar.solarTrail(f)||[],p,view,top+(f.departure?.readings||h-top<295?28:57),blend);
     const o=frame.orbit;
     if(Math.abs(o.radial)>.55)motion=Math.sign(o.radial);else if(Math.abs(o.radial)<.45)motion=0;
     const direction=motion<0?'靠近太陽':motion>0?'遠離太陽':'距離變化很小';

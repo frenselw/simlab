@@ -9,7 +9,7 @@ export function installFlightDeck(d,api){
   d.missionActions.append(d.bodyControl);
   d.flightPanel.before(d.flightControls);
   d.flightControls.prepend(grid);
-  d.flightControls.prepend(d.actionsDock);
+  d.flightControls.prepend(d.departureGuide,d.actionsDock);
   const sheet=d.instruments,scroll=sheet.querySelector('.sheet-content');
   const data=d.instrumentBody,options=d.flightOptions;
   data.append(d.flightReadouts,d.flightReadoutBar,d.flightEvents,d.lunarLandingControls,d.lunarPanel,d.flightPanel,d.skyReadout);
@@ -49,7 +49,7 @@ export function installFlightDeck(d,api){
     if(!controller.state?.flight||!e.target.closest('button')||!d.cameraLockMenu.hidden)return;
     showViews(false);d.viewButton.focus({preventScroll:true});
   });
-  let continueAfter=false;
+  let continueAfter=false,lastStop=-1;
   function openSheet(readings){
     cancelRepeat();showViews(false);api.dismissMenus();
     data.hidden=!readings;options.hidden=readings;
@@ -110,7 +110,7 @@ export function installFlightDeck(d,api){
       instruments.set(cell,parts);
     }
     if(cell.textContent===text)return;
-    const split=text.search(/(?:%| [a-z])/);
+    const split=text.search(/(?:%| [a-z]| AU)/);
     parts[0].data=split<0?text:text.slice(0,split);
     parts[1].textContent=split<0?'':text.slice(split);
     cell.classList.toggle('long-reading',text.length>=11);
@@ -155,10 +155,12 @@ export function installFlightDeck(d,api){
   }
   function readouts(f,watch){
     const value=(n,u)=>n.textContent+' '+u.textContent;
-    set(d.hudHeightLabel,d.heightLabel.textContent);
-    reading(d.hudHeight,value(d.heightValue,d.heightUnit));
-    set(d.hudSpeedLabel,d.totalSpeedLabel.textContent);
-    reading(d.hudSpeed,value(d.totalSpeedValue,d.totalSpeedUnit));
+    const sun=f.departure?.readings;
+    d.solarRange.hidden=!!sun;
+    set(d.hudHeightLabel,sun?'距日中心':d.heightLabel.textContent);
+    reading(d.hudHeight,sun?.range??value(d.heightValue,d.heightUnit));
+    set(d.hudSpeedLabel,sun?'日心速率':d.totalSpeedLabel.textContent);
+    reading(d.hudSpeed,sun?.speed??value(d.totalSpeedValue,d.totalSpeedUnit));
     const surface=!watch&&f.lunar?.landingMission&&f.moon.surface;
     const approach=!f.service&&surface&&surface.height<=RocketLunar.approachHeight;
     let faults;
@@ -170,14 +172,14 @@ export function installFlightDeck(d,api){
         for(const [,,,cell] of landingCells)delete cell.dataset.grade;
         delete d.hudHorizontalLabel.dataset.arrow;
       }
-      set(d.hudVerticalLabel,'垂直速度');
-      set(d.hudHorizontalLabel,'水平速度');
-      reading(d.hudVertical,value(d.verticalSpeedValue,d.verticalSpeedUnit));
-      reading(d.hudHorizontal,value(d.speedValue,d.speedUnit));
-      set(d.hudPeriLabel,d.periapsisLabel.textContent);
-      set(d.hudApoLabel,d.apoapsisLabel.textContent);
-      reading(d.hudPeri,d.periapsisValue.textContent);
-      reading(d.hudApo,d.apoapsisValue.textContent);
+      set(d.hudVerticalLabel,sun?'日心徑向':'垂直速度');
+      set(d.hudHorizontalLabel,sun?'日心橫向':'水平速度');
+      reading(d.hudVertical,sun?.radial??value(d.verticalSpeedValue,d.verticalSpeedUnit));
+      reading(d.hudHorizontal,sun?.tangent??value(d.speedValue,d.speedUnit));
+      set(d.hudPeriLabel,sun?'估算近日點':d.periapsisLabel.textContent);
+      set(d.hudApoLabel,sun?'實飛最近':d.apoapsisLabel.textContent);
+      reading(d.hudPeri,sun?.peri??d.periapsisValue.textContent);
+      reading(d.hudApo,sun?.best??d.apoapsisValue.textContent);
     }
     d.dataButton.hidden=d.controlPanel.hidden;
     d.playButton.hidden=d.playButton.disabled&&!controller.ignitionHold;
@@ -441,6 +443,9 @@ export function installFlightDeck(d,api){
     const f=controller.state?.flight,body=selectedFlight();
     const watch=api.watching();
     d.app.classList.toggle('watching-stage',!!watch);
+    if(f?.departure?.stops!==undefined&&f.departure.stops!==lastStop){
+      lastStop=f.departure.stops;continueAfter=false;cancelRepeat();
+    }
     if(repeat&&(!f||watch||d.controlPanel.hidden||bodyKey()!==repeat.body||!flightControlAllowed(repeat.key)))cancelRepeat();
     mountFlight(!!f);
     d.flightControls.hidden=!f;

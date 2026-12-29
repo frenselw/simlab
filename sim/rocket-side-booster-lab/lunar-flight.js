@@ -256,6 +256,11 @@
     const sample=lunarDistance(table,f,f.t,f.eci);
     f.moon={height:sample.height,speed:sample.speed};
     sampleSolar(f,sunState,sample);
+    if(f.departure){
+      const d=f.departure,solar=add(f.eci,sunState,-1),r=norm(solar.slice(0,3));
+      d.radius=r;d.rate=dot(solar.slice(0,3),solar.slice(3))/r;
+      if(r<d.minimum){d.minimum=r;d.closest=f.t;}
+    }
     if(sample.height<NEAR){
       const relative=add(f.eci,moonState,-1);
       f.moon.relative=relative.slice(0,3);
@@ -327,7 +332,7 @@
     sync(f,table);
     return f;
   }
-  function openMoonOrbit(table,service){
+  function openMoonOrbit(table,service,departure=false){
     const f=openLanding(table), l=f.lunar;
     // Verified lander handoff from the reference launch, in Earth-centred inertial coordinates.
     f.t=l.sequence.at(-1)[0];
@@ -347,6 +352,7 @@
     l.trail=[f.eci.slice(0,3)];
     l.lastTrail=f.t;
     if(service)P.install(f,service,true);
+    else if(departure)f.departure={start:f.t,stage:'start',stops:0,minimum:Infinity};
     sync(f,table);
     if(!stable(f.moon))throw Error('Lunar orbit outside the handoff window');
     return f;
@@ -906,6 +912,52 @@
       report?.('correction-stop',f.t,f);
     }
   }
+  // All departure timing comes from the live integrator, never the map forecast.
+  function departureRate(f,warp){
+    const d=f.departure;
+    if(!d||d.manualWarp&&!['turn','window'].includes(d.stage))return warp;
+    if(d.stage==='wait'||d.stage==='start')return 100;
+    if(d.stage==='turn'||d.stage==='window')return 1;
+    if(d.stage==='cruise')return 50000;
+    if(d.stage==='approach')return FAST_WARP;
+    return warp;
+  }
+  function departureStop(f,stage){
+    const d=f.departure;
+    d.stage=stage;d.stops++;d.pause=true;d.manualWarp=false;
+  }
+  function departureAction(f,type){
+    const d=f.departure;
+    if(type==='departure-cancel'){
+      delete f.departure;
+      return true;
+    }
+    if(type==='departure-wait'&&d.stage==='start'){
+      d.stage='wait';d.manualWarp=false;return true;
+    }
+    if(type==='departure-coast'&&f.lunar.handoff==='manual'&&!f.controls.lit&&!f.lunar.braking&&
+       (d.stage==='cutoff'||d.stage==='near')&&f.moon.height>10000&&!f.moon.bound){
+      // With propulsion off, hold the present inertial axis for efficient coast steps.
+      setReference(f,true);
+      d.stage=d.stage==='near'?'approach':'cruise';
+      d.coastStart=f.t;d.inward=0;d.far=false;d.manualWarp=false;
+      return true;
+    }
+    return false;
+  }
+  function departureCommand(f,type){
+    const d=f.departure;
+    if(type==='moon-auto-land'||type==='moon-brake'){delete f.departure;return;}
+    if(type==='moon-takeover'){
+      d.stage=d.stage==='window'?'turn':'free';
+    }else if(type==='ignite'){
+      d.ignition=f.t;d.stage='burn';
+    }else if(type==='stop'){
+      d.stage='cutoff';
+    }else if(type==='control'&&['cruise','approach','near'].includes(d.stage)){
+      d.stage='cutoff';d.pause=true;
+    }
+  }
   function step(s,request,table,report){
     const f=s.flight,l=f.lunar,t=f.t,end=flightLimit(f);
     processEvents(s,table,report);
@@ -939,7 +991,9 @@
     const fine=core.force>0||booster>0||height<120000||maneuver?.aligning||turning||align||
       landingApproach(l)&&before.height<3000||f.upperStage?.status==='flying'&&f.upperStage.orbit?.height<120000;
     const maxStep=fine?.1:nearEarth?2:before.height<=NEAR?5:60;
-    const dt=Math.min(request,maxStep,!P.clear(f)?f.clearAt-t:Infinity,planned-t,cut-t,deadline-t,knot-t,
+    const d=f.departure;
+    const gate=d?.stage==='wait'?d.start+5200:d?.stage==='turn'?d.start+5220:Infinity;
+    const dt=Math.min(request,maxStep,gate-t,!P.clear(f)?f.clearAt-t:Infinity,planned-t,cut-t,deadline-t,knot-t,
       core.flow+lateralFlow?core.fuel/(core.flow+lateralFlow):Infinity,boostFlow?f.boosters.fuel*f.craft.boosters/boostFlow:Infinity,end-t);
     if(dt<=1e-9){
       if(t>=end-1e-8)finish(s,'ephemeris-end',report);
@@ -1002,6 +1056,25 @@
       h=locate((state,time)=>lunarDistance(table,f,t+time,state).height>NEAR);
       reason=l.freeReturn?'return-coast':l.closest.height>=3000000&&l.closest.height<=10000000?'flyby':'lunar-pass';
     }
+    if(d&&!reason&&d.stage!=='arrived'&&d.stage!=='missed'&&
+      l.handoff==='manual'&&!f.controls.lit&&before.height>NEAR&&radius>2e7){
+      const rate=(state,time)=>{
+        const solar=add(state,table.body(epoch(f)+t+time,1),-1);
+        return dot(solar.slice(0,3),solar.slice(3))/norm(solar.slice(0,3));
+      };
+      const next=rate(q,dt),fast=d.stage==='cruise'||d.stage==='approach';
+      const threshold=d.stage==='cruise'&&d.rate< -500&&next>=-500?-500:0;
+      if(d.rate<threshold&&next>=threshold){
+        h=locate((state,time)=>rate(state,time)>=threshold);
+        if(fast)departureStop(f,threshold?'near':'arrived');
+        else d.stage='missed';
+      }else if(fast){
+        d.far=true;
+        d.inward=next<0?d.inward+1:0;
+        if(after.height<=NEAR||norm(q.slice(0,3))<=2e7||next>=0||turning&&t-d.coastStart>10)
+          departureStop(f,'interrupted');
+      }
+    }
     if(h!==dt){q=at(h);after=lunarDistance(table,f,t+h,q);}
     if(f.status==='pad'&&norm(q.slice(0,3))<=P.R){
       const frame=C.earthFrame(epoch(f)+t+h),r=scale(C.fromColumns(frame,station),P.R);
@@ -1063,6 +1136,10 @@
       }
     }else if(l.moonTrail)l.moonTrail=null;
     f.maxHeight=Math.max(f.maxHeight,norm(q.slice(0,3))-P.R);
+    if(d&&!reason){
+      if(f.t>=gate-1e-8)departureStop(f,d.stage==='wait'?'window':'ignite');
+      if(d.stage==='cruise'&&!d.far&&f.t-d.coastStart>7*C.DAY)departureStop(f,'interrupted');
+    }
     const remaining=core.fuel-(core.flow+lateralFlow)*h;
     const fuel=remaining<=1e-8?0:remaining;
     if(P.feeding(f)){
@@ -1072,6 +1149,7 @@
     else f.fuel[f.active]=fuel;
     if(fuel<=1e-8){
       f.controls.lit=false;
+      if(d?.stage==='burn')departureStop(f,'cutoff');
       if(l.cutoff>f.t+1e-8)l.cutoff=null;
     }
     if(boostFlow){
@@ -1119,7 +1197,7 @@
     const start=s.flight.t;
     let steps=0;
     while(s.phase!=='ended'&&steps<budget&&seconds-(s.flight.t-start)>1e-9){
-      if(!step(s,seconds-(s.flight.t-start),table,report))break;
+      if(s.flight.departure?.pause||!step(s,seconds-(s.flight.t-start),table,report))break;
       steps++;
     }
     return {elapsed:s.flight.t-start,steps};
@@ -1157,6 +1235,7 @@
     const f=s.flight,l=f.lunar;
     if(s.phase==='ended'||l.entry)return false;
     const type=action.type,value=action.value;
+    if(type?.startsWith('departure-'))return !!f.departure&&departureAction(f,type);
     if(l.landingMission){
       if(f.craft.service){
         if(!automatic){
@@ -1213,6 +1292,7 @@
         return true;
       }
       if(l.handoff==='ready'&&(type==='moon-takeover'||type==='moon-auto-land')){
+        if(f.departure)departureCommand(f,type);
         l.handoff=type==='moon-takeover'?'manual':'auto';
         if(l.handoff==='manual'){
           updateManualHeading(f,moonMotion(table,f,f.t,f.eci));
@@ -1278,12 +1358,20 @@
       log(f,type);
       report?.(type,f.t,f);
     }else return false;
+    if(f.departure)departureCommand(f,type);
     if(l.groundReturn&&(type==='manual'||type==='stop'||type==='ignite'&&f.t>0))l.modified=true;
     sync(f,table);
     updateTurnCap(f,table);
     return true;
   }
   function warpLimit(f){
+    const d=f.departure;
+    if(d){
+      if(d.stage==='turn'||d.stage==='window')return 1;
+      if(d.stage==='cruise'&&d.inward>=2&&d.rate<0&&!f.controls.lit&&!f.lunar.turnCapped&&
+         !f.lunar.maneuver&&!f.lunar.braking&&!f.pendingSeparation&&norm(f.turnVelocity||[0])<1e-8&&
+         norm(f.eci.slice(0,3))>2e7&&f.moon.height>NEAR)return 50000;
+    }
     if(f.lunar.landingMission){
       if(!P.clear(f))return 1;
       if(f.lunar.handoff==='ready')return 100;
@@ -1414,5 +1502,5 @@
     return [up,right,depth];
   });}
   const flightUtc=f=>C.utc(epoch(f)+f.t);
-  return Object.freeze({epoch,preflight,solarTrail,LAUNCH,FAST_WARP,engineSpec,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,localPitch,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,boosterSample,trajectory,forecast,localForecast,moonForecast});
+  return Object.freeze({epoch,departureRate,preflight,solarTrail,LAUNCH,FAST_WARP,engineSpec,LANDING_LIMITS,landingGrade,landingOutcome,approachHeight,MOON_RADIUS:C.MOON_RADIUS,MOON_MAP_HEIGHT,LANDER,utc:C.utc,flightUtc,flightLimit,localPitch,preset,compatible,open,openLanding,openMoonOrbit,landingCapacity,transfer,advance,command,warpLimit,guidanceLocked,canTakeOver,canRequestSeparation,nextSeparation,skyFrame,stageSample,boosterSample,trajectory,forecast,localForecast,moonForecast});
 });

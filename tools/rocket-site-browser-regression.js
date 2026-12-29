@@ -5,6 +5,8 @@ const H=require('./position-time-browser-regression');
 const M=require('../sim/rocket-side-booster-lab/model');
 const T=require('../sim/rocket-side-booster-lab/test-support');
 const Service=require('./rocket-service-browser-cases');
+const Approach=require('./rocket-solar-approach-browser-cases');
+const departure=process.argv.includes('--departure');
 const pilot=require('./rocket-lunar-landing-browser-cases');
 const pack=require('./package-rocket-site');
 const root=path.resolve(__dirname,'..'),tmp=path.join(root,'output/tmp');
@@ -19,7 +21,7 @@ const distant=process.argv.includes('--distant');
 const clouds=process.argv.includes('--clouds');
 const ocean=process.argv.includes('--ocean');
 const descentLabel=process.argv.includes('--baseline')?'baseline':'verified';
-const remote=process.argv.includes('--service')&&process.env.SIMLAB_PAGES_URL;
+const remote=(departure||process.argv.includes('--service'))&&process.env.SIMLAB_PAGES_URL;
 const report={errors:[],samples:[],transfers:[]};
 async function main(){
  try{
@@ -40,7 +42,7 @@ async function main(){
   cdp.on('Runtime.consoleAPICalled',e=>{if(e.type==='error')errors.push(e.args.map(a=>a.value||a.description).join(' '));});
   cdp.on('Log.entryAdded',e=>{if(e.entry.level==='error'&&!e.entry.url?.endsWith('favicon.ico'))errors.push(e.entry.text+' '+e.entry.url);});
   const check=async (code,label)=>H.waitForCondition(()=>ev(code),label,25000);
-  for(const [width,height] of process.argv.includes('--service')?[]:movie||descent||distant||clouds||ocean?[[390,844]]:[[390,844],[1280,800],[320,568],[320,500],[844,390],[768,1024]]){
+  for(const [width,height] of departure||process.argv.includes('--service')?[]:movie||descent||distant||clouds||ocean?[[390,844]]:[[390,844],[1280,800],[320,568],[320,500],[844,390],[768,1024]]){
     console.log('Sites',width,height);
     const touch=width<960;
     await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:descent||distant||clouds||ocean?2:1,mobile:touch});
@@ -587,25 +589,29 @@ async function main(){
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
   const click=async selector=>{
-    if(selector==='#deepMission')await click('#practiceMenu');
+    if(selector==='#deepMission'||selector==='#departureMission')await click('#practiceMenu');
     const p=await H.controlPoint(cdp,selector);
     await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...p,id:1}]});
     await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   };
-  if(!movie&&!descent&&!distant&&!clouds&&!ocean)for(const name of Service.cases){
+  if(!movie&&!descent&&!distant&&!clouds&&!ocean)for(const name of departure?Approach.cases:process.argv.includes('--service')?Service.cases:[...Service.cases,...Approach.cases]){
     console.log('Site',name);
     await send('Page.navigate',{url:'about:blank'});await H.delay(100);
     const url=remote?new URL('rocket-side-booster-lab/',remote).href:'http://127.0.0.1:'+server.address().port+'/index.html';
     await send('Page.navigate',{url});
     await check('!!window.__rocketApp?.getScene()?.flightReady','ready');
-    await Service.run(name,{click,call:code=>ev('(()=>{const app=window.__rocketApp;'+code+'})()'),shot,wait:H.waitForCondition,label:remote?'pages':'site'});
+    await (Approach.cases.includes(name)?Approach:Service).run(name,{click,call:code=>ev('(()=>{const app=window.__rocketApp;'+code+'})()'),shot,wait:H.waitForCondition,label:remote?'pages':'site',
+      resize:async(width,height)=>{
+        await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<960});
+        await ev('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+      }});
     assert.deepEqual(errors,[]);
   }
   report.completed=true;
  }finally{
    console.log(report.errors.slice(0,2).map(x=>x.slice(0,650)));
    const mode=ocean?'ocean':clouds?'clouds':distant?'distant':descent?'descent':null;
-   fs.writeFileSync(path.join(dir,remote?'service-pages-report.json':process.argv.includes('--service')?'service-report.json':mode?mode+'-'+descentLabel+'.json':movie?'world-movie-report.json':'world-report.json'),JSON.stringify(report,null,2));
+   fs.writeFileSync(path.join(dir,departure?(remote?'departure-pages-report.json':'departure-report.json'):remote?'service-pages-report.json':process.argv.includes('--service')?'service-report.json':mode?mode+'-'+descentLabel+'.json':movie?'world-movie-report.json':'world-report.json'),JSON.stringify(report,null,2));
    await H.stopChrome(chrome,cdp);cdp?.close();await H.closeServer(server);
    fs.rmSync(H.validateOwnedDirectory(owned,fs.realpathSync(tmp),/^world-profile-[A-Za-z0-9]+$/,'world'),{recursive:true,maxRetries:5});
  }

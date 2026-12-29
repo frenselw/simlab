@@ -124,6 +124,7 @@ function command(action,options){
   if(action.type==='moon-takeover'||action.type==='moon-interrupt'||action.type==='manual'){
     if(action.type==='manual')releaseReturnCamera();warp=actualWarp=1;warpSeconds=warpElapsed=0;render();
   }
+  if(action.type==='departure-cancel'){warp=actualWarp=1;warpSeconds=warpElapsed=0;render();}
   if(action.type==='select-body'){d.controlPanel.scrollTop=0;assemblyHint('');trail=[];trailTime=-1;lastPaths=-Infinity;}
   if(['launch-lunar','lunar-transfer','lunar-return','lunar-return-launch','lunar-landing-launch','lunar-orbit-start'].includes(action.type)){
     warp=action.service&&action.type==='lunar-orbit-start'?1:action.type==='launch-lunar'?1:action.type==='lunar-orbit-start'?100:RocketLunar.FAST_WARP;
@@ -151,6 +152,7 @@ function directReturnCamera(f){
     if(f.lunar.handoff==='ready'&&lastLunarHandoff!==f){
       lastLunarHandoff=f;cancelDial();closeWarpMenu();
       setControlsCollapsed(false);
+      if(f.departure){d.departureWait.focus({preventScroll:true});return;}
       if(f.service){d.lunarTakeover.focus({preventScroll:true});return;}
       d.lunarAutoLand.focus({preventScroll:true});
       d.lunarAutoLand.scrollIntoView({block:'nearest'});
@@ -201,7 +203,7 @@ function currentForecast(f){
 }
 function updateForecast(frameInterval){
   const f=controller.state?.flight;
-  if(!canForecast(f)){forecastJob=null;return false;}
+  if(!canForecast(f)||controller.running&&f?.departure?.stage==='cruise'&&f.moon.height>8e7){forecastJob=null;return false;}
   if(!matchesForecast(f,forecastJob))forecastJob=null;
   const local=RocketLunar.localForecast(f),fuel=forecastFuel(f),now=performance.now();
   const rapid=local&&(f.controls.lit||f.lunar.braking);
@@ -218,7 +220,7 @@ function updateForecast(frameInterval){
   if(!forecastJob.steps)return false;
   // On a slow renderer a second slice could leave a whole frame of lag.
   // Keep the usual 3 ms on fast devices and allow up to 10 ms during burns.
-  const budget=f.craft.service?.7:rapid?Math.min(10,Math.max(3,frameInterval*.15)):3;
+  const budget=f.departure ? .5 : f.craft.service ? .7 : rapid?Math.min(10,Math.max(3,frameInterval*.15)):3;
   const deadline=performance.now()+budget;
   do{
     const next=forecastJob.steps.next();
@@ -384,15 +386,18 @@ function render(){
     const separation=RocketRuntime.separationPlayback(s.flight);
     const limit=s.flight?RocketRuntime.warpLimit(s.flight,separation):20;
     if(!f?.lunar&&!separation.active)warp=Math.min(warp,limit);
-    const warpDisabled=!f||!editable||phase==='ended';if(d.timeWarp.disabled!==warpDisabled)d.timeWarp.disabled=warpDisabled;
-    const limited=!warpDisabled&&warp>limit,warpLabel=warp+'×',limitLabel='限 '+limit+'×';
-    if(d.timeWarp.value!==String(warp))d.timeWarp.value=warp;
+    const warpDisabled=!f||!editable||phase==='ended'||['turn','window'].includes(f?.departure?.stage);if(d.timeWarp.disabled!==warpDisabled)d.timeWarp.disabled=warpDisabled;
+    const requested=f?.departure?RocketLunar.departureRate(f,warp):warp;
+    const clock=f?.departure&&controller.running&&requested>1000&&actualWarp>1;
+    const limited=!warpDisabled&&requested>limit||clock,warpLabel=requested+'×',
+      limitLabel=clock?'實 '+Math.round(actualWarp)+'×':'限 '+limit+'×';
+    if(d.timeWarp.value!==String(requested))d.timeWarp.value=requested;
     if(d.timeWarpLabel.textContent!==warpLabel)d.timeWarpLabel.textContent=warpLabel;
     if(d.timeWarpLimit.textContent!==limitLabel)d.timeWarpLimit.textContent=limitLabel;
     d.timeWarpLimit.hidden=!limited;
-    const warpName='所選時間倍率 '+warp+'倍'+(limited?'，暫時上限 '+limit+'倍':'');
+    const warpName='所選時間倍率 '+requested+'倍'+(limited?'，暫時上限 '+limit+'倍':'');
     if(d.timeWarp.getAttribute('aria-label')!==warpName)d.timeWarp.setAttribute('aria-label',warpName);
-    for(const option of d.timeWarpMenu.querySelectorAll('[data-time-warp]')){const disabled=warpDisabled||((!f?.lunar||separation.active)&&Number(option.value)>limit),label=option.value+'×',pressed=String(Number(option.value)===warp);option.hidden=Number(option.value)>1000&&!f?.lunar;if(option.disabled!==disabled)option.disabled=disabled;if(option.textContent!==label)option.textContent=label;if(option.getAttribute('aria-pressed')!==pressed)option.setAttribute('aria-pressed',pressed);}
+    for(const option of d.timeWarpMenu.querySelectorAll('[data-time-warp]')){const disabled=warpDisabled||((!f?.lunar||separation.active)&&Number(option.value)>limit),label=option.value+'×',pressed=String(Number(option.value)===requested);option.hidden=Number(option.value)>1000&&!f?.lunar;if(option.disabled!==disabled)option.disabled=disabled;if(option.textContent!==label)option.textContent=label;if(option.getAttribute('aria-pressed')!==pressed)option.setAttribute('aria-pressed',pressed);}
     if(warpDisabled||d.flightDeck.hidden)closeWarpMenu();
     const separationHint='分離前後以 1× 播放，之後回復所選倍率。';
     const lunarHint='接近月球、轉向或點火時會暫時減速，所選倍率會保留。';
@@ -406,7 +411,7 @@ function render(){
     if(d.timeWarp.title!==warpTitle)d.timeWarp.title=warpTitle;
     d.warpStatus.hidden=!f||!editable;
     if(d.warpStatus.title!==warpTitle)d.warpStatus.title=warpTitle;
-    const lunarStatus=(controller.running?'':'已暫停 · ')+'所選 '+warpLabel+(limited?' · 暫限 '+limit+'×':'');
+    const lunarStatus=(clock?'實際 '+fmt(actualWarp,0)+'× · ':'')+(controller.running?'':'已暫停 · ')+'所選 '+warpLabel+(limited?' · 暫限 '+limit+'×':'');
     const warpText=separation.active?'分離 · 1×':f?.lunar?lunarStatus:
       controller.running?'實際 '+fmt(actualWarp,1)+'×':chuteHold?'開傘待命 · 1×':limit===1?'發射 · 1×':limit===20?'上限 20×':'最高 '+limit+'×';
     if(d.warpStatus.textContent!==warpText)d.warpStatus.textContent=warpText;
@@ -963,7 +968,7 @@ document.addEventListener('pointerdown',e=>{if(dialGesture&&e.pointerId!==dialGe
 d.pitchDial.addEventListener('keydown',e=>{if(e.key==='Escape'&&dialGesture){e.preventDefault();cancelDial();return;}if(!flightControlAllowed('angle'))return;const delta={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:10,PageDown:-10}[e.key];if(delta===undefined&&!['Home','End'].includes(e.key))return;e.preventDefault();cancelDial();controls('angle',e.key==='Home'?0:e.key==='End'?359:(Math.round(currentAngle())+delta+360)%360);});
 // A 10% drag on the compact range can be shorter than native touch slop.
 let sliderPointer=null;
-const controlTarget=()=>[controller.state.flight?.controlled,selectedFlight()?.active,selectedFlight()?.capsule?.detached,selectedFlight()?.service?.key,inertial(selectedFlight())].join("/");
+const controlTarget=()=>[controller.state.flight?.controlled,selectedFlight()?.active,selectedFlight()?.capsule?.detached,selectedFlight()?.service?.key,selectedFlight()?.departure?.stops,inertial(selectedFlight())].join("/");
 function dragThrottle(e){
   if(!flightControlAllowed('throttle'))return;
   const r=d.throttleSlider.getBoundingClientRect();
@@ -1006,7 +1011,9 @@ window.addEventListener('resize',()=>closeBodyMenu());window.addEventListener('b
 function closeWarpMenu(focus=false){if(d.timeWarpMenu.hidden)return;d.timeWarpMenu.hidden=true;d.timeWarp.setAttribute('aria-expanded','false');if(focus&&!d.timeWarp.disabled&&!d.flightDeck.hidden)d.timeWarp.focus({preventScroll:true});}
 function openWarpMenu(keyboard=false){if(d.timeWarp.disabled||d.flightDeck.hidden)return;closeBodyMenu();d.timeWarpMenu.hidden=false;d.timeWarp.setAttribute('aria-expanded','true');const anchor=d.timeWarp.getBoundingClientRect(),menu=d.timeWarpMenu.getBoundingClientRect();d.timeWarpMenu.style.left=Math.max(8,Math.min(anchor.right-menu.width,innerWidth-menu.width-8))+'px';d.timeWarpMenu.style.top=Math.max(8,Math.min(anchor.bottom+4,innerHeight-menu.height-8))+'px';if(keyboard)d.timeWarpMenu.querySelector('[aria-pressed="true"]:not(:disabled)')?.focus({preventScroll:true});}
 d.timeWarp.addEventListener('click',e=>d.timeWarpMenu.hidden?openWarpMenu(e.detail===0):closeWarpMenu());
-d.timeWarpMenu.addEventListener('click',e=>{const option=e.target.closest('[data-time-warp]');if(!option||option.disabled||d.timeWarp.disabled||!controller.editable)return;const next=Number(option.value);if(next!==warp){warp=next;warpSeconds=warpElapsed=0;}closeWarpMenu(true);render();});
+d.timeWarpMenu.addEventListener('click',e=>{const option=e.target.closest('[data-time-warp]');if(!option||option.disabled||d.timeWarp.disabled||!controller.editable)return;const next=Number(option.value);const f=controller.state.flight;
+    if(f?.departure&&['start','wait','cruise','approach'].includes(f.departure.stage))f.departure.manualWarp=true;
+    if(next!==warp){warp=next;warpSeconds=warpElapsed=0;}closeWarpMenu(true);render();});
 d.timeWarpControl.addEventListener('keydown',e=>{if(e.key==='Escape'&&!d.timeWarpMenu.hidden){e.preventDefault();e.stopPropagation();closeWarpMenu(true);}});
 // WebKit can clear button focus (relatedTarget=null) before a touch produces its
 // click. Hiding the choices here would retarget that click to the panel below.

@@ -28,6 +28,7 @@ const registeredTests = [
   'sim/rocket-side-booster-lab/runtime.test.js',
   'sim/rocket-side-booster-lab/lunar-flight.test.js',
   'sim/rocket-side-booster-lab/service.test.js',
+  'sim/rocket-side-booster-lab/departure.test.js',
   'sim/rocket-side-booster-lab/recovery.test.js',
   'sim/rocket-side-booster-lab/art.test.js',
   'sim/rocket-side-booster-lab/forest.test.js',
@@ -322,6 +323,7 @@ const tests = [...registeredTests, ...extraBrowserEntries];
 const extraBrowserTests=extraBrowserEntries.map(e=>e.file);
 
 const helpers = [
+  {file:"tools/rocket-solar-approach-browser-cases.js",scope:"rocket-side-booster-lab",consumers:["tools/rocket-side-booster-browser-regression.js","tools/rocket-site-browser-regression.js"]},
   {file:"tools/rocket-service-browser-cases.js",scope:"rocket-side-booster-lab",consumers:["tools/rocket-side-booster-browser-regression.js","tools/rocket-site-browser-regression.js"]},
   {file:"tools/rocket-lunar-landing-browser-cases.js",scope:"rocket-side-booster-lab",consumers:["tools/rocket-side-booster-browser-regression.js","tools/rocket-site-browser-regression.js"]},
   {file:"tools/rocket-solar-browser-cases.js",scope:"rocket-side-booster-lab",consumers:["tools/rocket-side-booster-browser-regression.js"]},

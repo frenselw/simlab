@@ -87,7 +87,7 @@
           const orbit=action.type==='lunar-orbit-start';
           const groundReturn=action.type==='lunar-return-launch';
           const transfer=action.type==='lunar-transfer'||action.type==='lunar-return';
-          this.state.flight=orbit?lunar().openMoonOrbit(this.lunarTable,action.service):landing?lunar().openLanding(this.lunarTable,undefined,action.service):transfer?lunar().transfer(this.lunarTable,action.type==='lunar-return'):
+          this.state.flight=orbit?lunar().openMoonOrbit(this.lunarTable,action.service,action.departure):landing?lunar().openLanding(this.lunarTable,undefined,action.service):transfer?lunar().transfer(this.lunarTable,action.type==='lunar-return'):
             lunar().open(groundReturn?lunar().preset():this.state.craft,this.lunarTable,groundReturn);
           this.state.phase=transfer||orbit?'coast':'pad';
           this.running=false;
@@ -106,6 +106,9 @@
         if(this.state.flight?.lunar&&action.type!=='workshop'){
           const changed=lunar().command(this.state,action,this.lunarTable,this.record);
           if(changed){
+            const d=this.state.flight.departure;
+            if(d?.pause){delete d.pause;this.running=false;}
+            if((d&&action.type==='moon-takeover')||action.type==='departure-cancel')this.running=false;
             if(action.type==='ignite'&&this.state.flight.status==='pad')this.ignitionHold=IGNITION_HOLD;
             this.emit();
           }
@@ -136,6 +139,7 @@
       const flight=this.state.flight,before=flight?.status,pending=flight?.pendingSeparation;
       const duration=pending?Math.min(seconds,Math.max(0,pending.at-flight.t)):seconds;
       const result=flight?.lunar?lunar().advance(this.state,duration,budget,this.lunarTable,this.record):M.advance(this.state,duration,budget,this.record);
+      if(flight.departure?.pause){delete flight.departure.pause;this.pause();}
       if(this.state.serviceHold){delete this.state.serviceHold;this.pause();}
       if(before==='flying'&&this.state.flight.status==='landed'||this.state.phase==='ended')this.running=false;
       if(pending&&(!this.running||flight.t>=pending.at-1e-8)){
@@ -148,7 +152,14 @@
       return result;
     }
     pause(){this.running=false;this.emit();}
-    play(){if(this.state.flight&&!['ended','workshop'].includes(this.state.phase)){this.running=true;this.emit();}}
+    play(){
+      if(!this.state.flight||['ended','workshop'].includes(this.state.phase))return;
+      const d=this.state.flight.departure;
+      if(d?.stage==='start')d.stage='wait';
+      if(d?.stage==='window')d.stage='free';
+      if(d?.stage==='near')d.stage='approach';
+      this.running=true;this.emit();
+    }
   }
   function warpLimit(flight,playback=separationPlayback(flight)){if(playback.active||!P.clear(flight))return 1;if(flight.lunar)return lunar().warpLimit(flight);
     if(flight.capsule?.detached&&flight.capsule.chute.armed&&flight.capsule.chute.phase==='stowed'){
@@ -182,11 +193,12 @@
       const held=Math.min(remaining,controller.ignitionHold);
       controller.ignitionHold-=held;remaining-=held;
     }
-    const deadline=controller.state.flight.craft?.service?performance.now()+3:Infinity;
+    const deadline=controller.state.flight.departure?performance.now()+2:
+      controller.state.flight.craft?.service?performance.now()+3:Infinity;
     while(controller.running&&remaining>1e-9&&steps<800){
       if(steps&&deadline!==Infinity&&performance.now()>=deadline)break;
       const f=controller.state.flight,o=f.orbit||O.elements(f.state),playback=separationPlayback(f);
-      const limit=warpLimit(f,playback),rate=Math.min(warp,limit);
+      const limit=warpLimit(f,playback),rate=Math.min(f.departure?lunar().departureRate(f,warp):warp,limit);
       let request=Math.min(remaining*rate,playback.boundary-f.t);
       if(limit===1&&warp>1&&f.t<REALTIME_LAUNCH)request=Math.min(request,REALTIME_LAUNCH-f.t);
       // Approach the atmosphere boundary before rechecking the rate for the remaining wall time.

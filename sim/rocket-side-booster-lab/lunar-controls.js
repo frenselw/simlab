@@ -30,7 +30,14 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
   d.deepOptions.onclose=()=>{editSerial++;};
   d.startDeep.onclick=()=>prepare('lunar-orbit-start',d.deepSize.value);
   d.launchDeep.onclick=()=>prepare('lunar-landing-launch',d.deepSize.value);
-  async function prepare(type,service){
+  let guide;
+  d.departureMission.onclick=()=>{
+    d.moreMissions.hidden=true;
+    d.practiceMenu.setAttribute('aria-expanded','false');
+    d.practiceMenu.textContent='更多任務 ▾';
+    prepare('lunar-orbit-start',undefined,true);
+  };
+  async function prepare(type,service,departure=false){
     const loadout=type==='lunar-loadout',groundReturn=type==='lunar-return-launch',returning=type==='lunar-return';
     const lunarLanding=type==='lunar-landing-launch';
     const orbit=type==='lunar-orbit-start';
@@ -46,10 +53,14 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
     if(lunarLanding)d.lunarLandingHint.textContent='正在準備登月航線…';
     if(orbit)d.lunarOrbitHint.textContent='正在準備環月軌道…';
     else if(!lunarLanding)(groundReturn?d.lunarTransferHint:d.lunarPreparation).textContent=groundReturn||returning?'正在準備自由返回航線…':'正在準備月球飛掠…';
-    d.lunarOrbitStart.disabled=d.lunarLandingLaunch.disabled=d.lunarReturn.disabled=d.lunarReturnShortcut.disabled=d.lunarTransfer.disabled=d.lunarLaunch.disabled=d.lunarLoadout.disabled=true;
+    d.departureMission.disabled=d.lunarOrbitStart.disabled=d.lunarLandingLaunch.disabled=d.lunarReturn.disabled=d.lunarReturnShortcut.disabled=d.lunarTransfer.disabled=d.lunarLaunch.disabled=d.lunarLoadout.disabled=true;
     try{
       await loadModules();
       if(service)await import('./service-art.js');
+      if(departure&&!guide){
+        const {installDeparture}=await import('./departure-guide.js');
+        guide=installDeparture(d,controller,command);
+      }
       if(!current())return;
       if(!loadout&&!controller.lunarTable){
         const response=await fetch(ephemerisFile);
@@ -65,13 +76,13 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         if(!current()||!d.deepOptions.open)return;
       }
-      if(!command({type,service}))throw Error('Lunar entry unavailable');
+      if(!current()||!loadout&&!launchAllowed()||!command({type,service,departure}))throw Error('Lunar entry unavailable');
       if(!loadout){
         d.lunarMessage.textContent='';
         d.lunarTiming.open=false;
         if(service)d.deepOptions.close();
         setView(!service&&(orbit||returning)?'orbit':'follow',true);
-        if(orbit&&!service||returning||groundReturn&&command({type:'ignite'}))controller.play();
+        if(orbit&&!service&&!departure||returning||groundReturn&&command({type:'ignite'}))controller.play();
       }
     }catch(_){if(current())failure=type;}
     finally{
@@ -93,7 +104,7 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
   d.resumeLanding.addEventListener('click',()=>{
     if(command({type:'moon-resume'}))controller.play();
   });
-  d.lunarTakeover.addEventListener('click',()=>{if(command({type:'moon-takeover'}))controller.state.flight.service?controller.pause():controller.play();});
+  d.lunarTakeover.addEventListener('click',()=>{if(command({type:'moon-takeover'}))controller.state.flight.service||controller.state.flight.departure?controller.pause():controller.play();});
   let checkToken=0;
   d.lunarAutoLand.addEventListener('click',()=>{
     const f=controller.state.flight;
@@ -157,10 +168,11 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
   });
   return function render(forecast){
     const s=controller.state,f=s.flight,l=f?.lunar;
+    if(guide)guide(f);
     if(s.phase==='workshop'&&!loading){
       const ready=L()?.compatible(s.craft);
       d.lunarReturn.disabled=d.lunarReturnShortcut.disabled=d.lunarTransfer.disabled=!launchAllowed();
-      d.lunarOrbitStart.disabled=d.lunarLandingLaunch.disabled=!launchAllowed();
+      d.departureMission.disabled=d.lunarOrbitStart.disabled=d.lunarLandingLaunch.disabled=!launchAllowed();
       d.lunarLandingHint.textContent=failure==='lunar-landing-launch'?'未能準備登月航線。請重試。':landingHint;
       d.lunarOrbitHint.textContent=failure==='lunar-orbit-start'?'未能準備環月軌道。請重試。':orbitHint;
       d.lunarTransferHint.textContent=failure==='lunar-return-launch'?'未能準備自由返回航線。請重試。':transferHint;
@@ -216,9 +228,13 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
       const offset=l.auto?.phase==='translate'?' · 距落點 '+distance(l.auto.offset):'';
       d.lunarLandingTelemetry.textContent=(f.service?'服務艙 '+fmt(f.service.fuel,1)+' kg · 登月艙 '+fmt(f.capsule.fuel,1)+' kg · ':'')+readout+offset;
       d.lunarTakeover.hidden=!ready||ended;
-      d.lunarTakeover.textContent=f.service?'接手飛行':'接手登月艙';
+      d.lunarTakeover.textContent=f.departure&&ready?(f.departure.stage==='window'?'接手登月艙':'立即接手'):f.service?'接手飛行':'接手登月艙';
       d.lunarAutoLand.hidden=ended||!ready&&!(manual&&f.craft.service&&!l.auto&&!f.controls.lit&&!l.braking&&RocketParts.clear(f)&&f.moon.bound&&f.moon.hp>=80000&&f.moon.ha<=120000&&f.capsule.fuel>=250);
       d.lunarAutoLand.textContent=f.service?'分離並自動登月':'自動登月';
+      if(f.departure&&ready&&!ended){
+        d.lunarLandingStatus.textContent=f.departure.message;
+        d.lunarAutoLand.textContent='自動登月';
+      }
       d.interruptLanding.hidden=ended||l.handoff!=='auto';
       d.resumeLanding.hidden=ended||!manual||!l.auto||l.auto.phase==='no-site'||f.capsule.fuel<=0;
       d.lunarOrientation.hidden=!manual||ended;
