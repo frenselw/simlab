@@ -11,7 +11,7 @@ export function probe(table,C){
   const f={kind:'probe',epoch,id:++serial,t:0,end:Math.min(C.MAX_TIME-epoch,20*DAY),
     q:C.add(start,table.body(epoch,1)),shield:528,bus:257,maxShield:528,maxBus:257,
     sd:0,bd:0,offset:0,rate:0,target:0,auto:true,throttle:1,lit:false,fuel:260,dv:0,
-    warp:10000,run:false,stage:'ready',events:[],trail:[],revision:0};
+    warp:DEFAULT_RATE,run:false,stage:'ready',events:[],trail:[],revision:0};
   update(f,table,C);
   return f;
 }
@@ -48,6 +48,8 @@ function log(f,name){
   if(f.events.length===128)f.events.shift();
   f.events.push({t:f.t,name});
 }
+export const DEFAULT_RATE=50000;
+export const rates=Object.freeze([1,5,10,20,50,100,200,500,1000,5000,10000,20000,DEFAULT_RATE,100000,200000]);
 export const turning=f=>Math.abs(signed(f.target-f.offset))>1e-6||Math.abs(f.rate)>1e-6;
 export const lost=f=>['盾體失效','艙體失效','進入光球'].includes(f.ended);
 export function command(f,type,value){
@@ -57,7 +59,7 @@ export function command(f,type,value){
     if(f.stage==='ready')f.stage='flight';
     f.run=true;f.stop='';return true;
   }
-  if(type==='warp'&&[1,5,20,100,500,1000,5000,10000].includes(value)){
+  if(type==='warp'&&rates.includes(value)){
     f.warp=value;return true;
   }
   if(type==='manual'||type==='shield'){
@@ -70,7 +72,7 @@ export function command(f,type,value){
   if(f.auto)return false;
   if(type==='angle'&&Number.isFinite(value)||type==='retro'&&!f.uncertain&&!f.lit){
     f.target=type==='retro'?-90:signed(value);
-    f.guide=type==='retro';f.align=f.guide&&turning(f);f.warp=1;
+    f.guide=type==='retro';f.align=f.guide&&turning(f);if(f.align)f.warp=5;
     if(f.guide){f.throttle=1;f.run=turning(f);f.stop=f.run?'':'轉向完成';}
     else f.stop='';
     return true;
@@ -85,12 +87,12 @@ export function command(f,type,value){
   return false;
 }
 export function limit(f){
-  if(turning(f))return 1;
-  if(f.lit)return 20;
-  if(f.light.exposed>0&&f.o.r<.1*AU)return 5;
-  if(f.shieldHot||f.busHot)return 500;
-  if(f.o.r<.08*AU&&f.o.radial>=-7000&&f.o.radial<=7000)return 500;
-  return f.o.r<=.1*AU?5000:10000;
+  // These caps only affect wall time. Every integration step still checks events.
+  if(turning(f))return 20;
+  if(f.lit)return 200;
+  if(f.shieldHot||f.busHot||f.damaging)return 1000;
+  if(f.light.exposed>0)return f.o.r<.1*AU?500:10000;
+  return rates.at(-1);
 }
 // Accelerate, coast, brake. Re-plan from the stopping position on a reversal.
 function motion(f,h){
@@ -176,8 +178,8 @@ function step(f,dt,table,C){
   if(reason){
     f.run=false;f.stop=reason;f.stops=(f.stops||0)+1;
     if(terminal(f)){f.ended=reason;f.lit=false;}
-    if(reason==='近日點'){f.passed=f.t;f.warp=1;}
-    if(reason==='轉向完成')f.align=false;
+    if(reason==='近日點')f.passed=f.t;
+    if(reason==='轉向完成'){f.align=false;f.warp=1;}
     if(reason==='已推進 1.2 km/s'){f.guide=false;f.warp=1;}
     if(reason==='燃料用盡'){f.lit=f.guide=false;f.fuel=0;f.warp=1;f.revision++;}
     if(f.busHot||f.shieldHot)f.warp=1;

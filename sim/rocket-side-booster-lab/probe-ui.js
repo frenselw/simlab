@@ -1,4 +1,4 @@
-import {probe,command,advance,turning,limit,ve,signed} from './solar-probe.js';
+import {DEFAULT_RATE,rates,probe,command,advance,turning,limit,ve,signed} from './solar-probe.js';
 import {AU,DAY} from './solar-state.js';
 import {radius} from './solar-thermal.js';
 import {arcs} from './probe-path.js';
@@ -18,7 +18,11 @@ const meter=(tilt,step)=>`<div class="meter">
 const html=`<style>${styles}</style>
 <nav><button id="pBack">工廠</button><button id="pMap">日心圖</button><button id="pFocus">專注</button>
 <button id="pPlay">繼續</button>
-<select aria-label="時間倍率" id="pWarp">${[1,5,20,100,500,1000,5000,10000].map(n=>'<option value="'+n+'">'+n+'×</option>').join('')}</select></nav>
+<button id="pWarp" aria-controls="pWarpMenu" aria-expanded="false"><span id="pWarpLabel"></span> ▾</button></nav>
+<div id="pWarpMenu" class="time-warp-menu" role="group" aria-label="選擇時間倍率" hidden>
+  ${rates.map(n=>'<button data-probe-rate="'+n+'">'+n+'×</button>').join('')}
+  <p id="pCap"></p>
+</div>
 <button id="pHud" aria-label="飛行數據與熱控詳情">
 ${metric('距日中心','Range','AU')}${metric('日心速率','Speed','km/s')}${metric('燃料 ›','Fuel','kg')}
 ${metric('徑向 km/s','Radial')}${metric('橫向 km/s','Side')}${metric('估計近日點','Peri','AU')}${metric('隔熱盾','State')}</button>
@@ -73,10 +77,19 @@ export function mountProbe(d,controller,scene,leave){
     u.state.parentElement.parentElement.dataset.warm=String(!!(hot||f.warm||f.light.exposed));
     put(u.map,view.map?'近景':'日心圖');put(u.focus,focus?'操控':'專注');
     put(u.play,f.run?'暫停':'繼續');u.play.disabled=ended||!!problem||ready;
-    if(u.warp.value!==String(f.warp))u.warp.value=String(f.warp);u.warp.disabled=ended||ready;
+    if(u.warp.value!==String(f.warp)){
+      u.warp.value=String(f.warp);put(u.warpLabel,f.warp+'×');
+      u.warp.setAttribute('aria-label','時間倍率 '+f.warp+'倍');
+      for(const b of choices)b.setAttribute('aria-pressed',String(+b.dataset.probeRate===f.warp));
+    }
+    u.warp.disabled=ended||!!problem;
+    if(!u.warpMenu.hidden){
+      if(u.warp.disabled||(!f.run&&f.stop!==openedAt))closeRates();
+      else put(u.cap,'目前上限 '+limit(f)+'× · 轉向、點火及受熱時自動限速');
+    }
     const status=problem||f.ended||f.stop;
     const inbound=Math.abs(f.o.radial)<.5?'':f.o.radial<0?'靠近太陽':'遠離太陽';
-    const speed=f.run&&f.warp>1?' · '+(actual>0?'實際 '+Math.round(actual)+'×':'上限 '+limit(f)+'×'):'';
+    const speed=f.run&&f.warp>1?' · '+(actual>0?'實際 '+Math.round(actual)+'×':'上限 '+Math.min(f.warp,limit(f))+'×'):'';
     const label=hot?'隔熱警報':f.warm?'盾溫偏高':f.auto?'護盾向日':'手動';
     put(u.info,view.map?(f.run?label+' · '+(f.t/DAY).toFixed(2)+' 日 '+inbound+speed:'內圈 · 金弧為盾面 · 箭頭為速度'):
       (ready?'近太陽探測':label)+'　'+(ready?'已轉移至 0.30 AU':'盾溫 '+temp(f.shield))+'　日面 '+(360*f.light.rho/Math.PI).toFixed(2)+'°');
@@ -104,8 +117,8 @@ export function mountProbe(d,controller,scene,leave){
       if(!f.run){button=f.auto&&turning(f)?'開始回盾':'繼續觀察';action='play';}
     }else if(f.auto){
       msg=turning(f)?'回盾中 · 偏角 '+offset:(f.warm?'盾溫偏高 · 已對準':'向日保護 · 艙溫 '+temp(f.bus));
-      if(!f.run||f.warp<10000){
-        button=turning(f)?'開始回盾':'加速飛越';action=turning(f)?'play':'fast';
+      if(!f.run||f.warp<DEFAULT_RATE){
+        button=turning(f)?'開始回盾':f.run||f.warp<DEFAULT_RATE?'加速飛越':'繼續飛越';action=f.warp<DEFAULT_RATE?'fast':'play';
         if(f.run&&turning(f))button='';
       }
     }else{
@@ -113,7 +126,7 @@ export function mountProbe(d,controller,scene,leave){
         (status||'實際 '+angle(f.offset)+'° · 偏角 '+offset);
       if(f.fuel&&!f.lit&&!f.uncertain&&!f.guide&&!turning(f)){button='逆向 270°';action='retro';}
       if(f.guide&&!f.lit)msg=f.align?'轉向 270° · '+angle(f.offset)+'°':'已轉妥 · 點火至 1.2 km/s';
-      if(f.lit&&f.run&&f.warp<20&&!turning(f)){button='20×';action='burn';}
+      if(f.lit&&f.run&&f.warp<100&&!turning(f)){button='100×';action='burn';}
     }
     put(u.msg,msg);put(u.next,button);u.next.hidden=!button||!!problem;
     put(u.power,Math.round(100*f.throttle)+'%');put(u.angle,angle(f.target)+'°');
@@ -141,14 +154,43 @@ export function mountProbe(d,controller,scene,leave){
   }
   u.back.onclick=exit;
   u.play.onclick=()=>act(f.run?'pause':'play');
-  u.warp.onchange=()=>act('warp',+u.warp.value);
+  const choices=u.warpMenu.querySelectorAll('button');
+  let openedAt;
+  function closeRates(focus=false){
+    if(u.warpMenu.hidden)return;
+    u.warpMenu.hidden=true;u.warp.setAttribute('aria-expanded','false');
+    if(focus)u.warp.focus({preventScroll:true});
+  }
+  u.warp.onclick=e=>{
+    if(!u.warpMenu.hidden)return closeRates();
+    const box=root.getBoundingClientRect(),anchor=u.warp.getBoundingClientRect();
+    openedAt=f.stop;
+    u.warpMenu.hidden=false;u.warp.setAttribute('aria-expanded','true');
+    u.warpMenu.style.right=Math.max(6,Math.min(box.width-u.warpMenu.offsetWidth-6,box.right-anchor.right))+'px';
+    u.warpMenu.style.top=(anchor.bottom-box.top+4)+'px';
+    refresh();
+    const active=u.warpMenu.querySelector('[aria-pressed=true]');
+    u.warpMenu.scrollTop=active.offsetTop+active.offsetHeight-u.warpMenu.clientHeight+8;
+    if(!e.detail)active.focus({preventScroll:true});
+  };
+  u.warpMenu.onclick=e=>{
+    const b=e.target.closest('[data-probe-rate]');
+    if(b){closeRates(true);act('warp',+b.dataset.probeRate);}
+  };
+  const dismiss=e=>{if(!u.warp.contains(e.target)&&!u.warpMenu.contains(e.target))closeRates();};
+  document.addEventListener('pointerdown',dismiss,{signal});
+  document.addEventListener('focusin',dismiss,{signal});
+  root.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!u.warpMenu.hidden){e.preventDefault();e.stopPropagation();closeRates(true);}
+  });
+  for(const event of ['resize','blur'])window.addEventListener(event,()=>closeRates(),{signal});
   u.focus.onclick=()=>{focus=!focus;release();refresh();dirty();};
   u.mode.onclick=()=>act(f.auto?'manual':'shield');
   u.rescue.onclick=()=>act('shield');
   u.next.onclick=()=>{
     if(action==='back')exit();
     else if(action==='watch')act('warp',100);
-    else if(action==='fast'||action==='burn'){act('warp',action==='fast'?10000:20);act('play');}
+    else if(action==='fast'||action==='burn'){act('warp',action==='fast'?DEFAULT_RATE:100);act('play');}
     else act(action);
   };
   u.ignite.onclick=()=>act(f.lit?'cut':'ignite');
@@ -195,7 +237,7 @@ export function mountProbe(d,controller,scene,leave){
   u.hud.onclick=()=>{pause();stats();u.data.showModal();u.data.scrollTop=0;dirty();};
   u.close.onclick=()=>u.data.close();
   u.data.onclose=()=>{if(!view.map){queue.stop();prediction=null;}};
-  function sleep(){pause();queue.stop();prediction=null;dirty();}
+  function sleep(){closeRates();pause();queue.stop();prediction=null;dirty();}
   window.addEventListener('blur',pause,{signal});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)sleep();else dirty();},{signal});
   window.addEventListener('pagehide',pause,{signal});

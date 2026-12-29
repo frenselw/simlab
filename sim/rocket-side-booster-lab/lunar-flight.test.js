@@ -102,7 +102,7 @@ const ship=shortcut.state.flight;
 assert.equal(shortcut.state.phase,'coast');
 assert(!shortcut.running&&ship.capsule.detached&&!ship.controls.lit);
 assert.equal(ship.t,7200);
-assert.equal(warpLimit(ship),10000);
+assert.equal(warpLimit(ship),50000);
 assert(Math.abs(ship.capsule.fuel-reference.capsuleFuelKg)<1e-7);
 shortcut.play();
 let slowed=false,resumed=false,wall=0;
@@ -112,7 +112,7 @@ for(;shortcut.running&&wall<100;wall+=.1){
   if(limit===1000){
     assert(ship.moon.height<=20000000);
     slowed=true;
-  }else if(slowed&&limit===10000)resumed=true;
+  }else if(slowed&&limit===50000)resumed=true;
 }
 assert(slowed&&resumed&&ship.lunar.outcome==='flyby'&&wall<90);
 assert(Math.abs(ship.lunar.closest.height-complete.lunar.closest.height)<10);
@@ -373,6 +373,7 @@ assert(C.norm(handoffDelta.slice(0,3))<1e-4,'Shortcut position must agree within
 assert(C.norm(handoffDelta.slice(3))<1e-7,'Shortcut velocity must agree within 0.1 µm/s');
 assert.deepEqual(direct.controls,referenceOrbit.controls);
 assert.equal(direct.lunar.handoff,'ready');
+assert.equal(warpLimit(direct),1000);
 assert.equal(direct.lunar.events.length,0);
 orbitStart.play();
 const period=direct.moon.period;

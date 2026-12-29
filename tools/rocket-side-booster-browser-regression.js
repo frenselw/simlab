@@ -9,7 +9,7 @@ const lunarPilot=require('./rocket-lunar-landing-browser-cases');
 const root=path.resolve(__dirname,'..'),slug='rocket-side-booster-lab',out=path.join(root,'output/playwright',slug),temp=fs.realpathSync(os.tmpdir()),caseNames=['layout','assembly','controls','flight','return','effects','parachute','cameras','warp','surface','landing','visual','readouts','terrain','sample','world','detail','sky','night','solar','preparation','events','local-transfer','pad-quality','site-ground','propulsion-art','launch-camera','distant-camera','lunar-flyby','lunar-transfer','lunar-return','lunar-ground-return','lunar-landing','lunar-manual',...Service.cases,...Approach.cases];
 const report={kind:'standalone',flows:[],errors:[],loads:[],completed:false};let cdp,chrome,server,profile,extracted,touchId=1;
 const call=code=>H.evaluate(cdp,`(()=>{const app=window.__rocketApp,d=document;${code}})()`);
-async function wait(fn,label){return H.waitForCondition(fn,label,15000);}
+async function wait(fn,label,timeout){return H.waitForCondition(fn,label,timeout);}
 async function viewport(width,height){await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<600});await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});}
 async function open(base,state){await cdp.send('Page.navigate',{url:base+'/'+slug+'/index.html'});await wait(()=>call('return Boolean(app?.getScene()?.flightReady)&&d.readyState==="complete";'),'explorer startup');if(state)await call(`app.controller.state=${JSON.stringify(state)};app.controller.emit();app.view('follow');`);assert(await call('return window.__lmsReads===0&&window.__lmsWrites===0&&window.__storageReads===0&&window.__storageWrites===0;'));}
 async function shot(name){const r=await cdp.send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(out,name+'.png'),Buffer.from(r.data,'base64'));}
@@ -1050,10 +1050,10 @@ async function parachuteWarp(base,label){
     for(const phase of ['drogue-opening','drogue','main-opening','main']){
       await call('app.controller.state.flight.capsule.chute.phase='+JSON.stringify(phase)+';app.controller.emit();');
       await click('#timeWarp');
-      assert(await call('const options=[...d.querySelectorAll("[data-time-warp]:not([hidden])")];return options.length===6&&options.every(e=>!e.disabled);'));
+      assert(await call('const options=[...d.querySelectorAll("[data-time-warp]:not([hidden])")];return options.map(e=>e.value).join(",")==="1,5,10,20,50,100,200,500,1000"&&options.every(e=>!e.disabled);'));
       await click('#timeWarp');
     }
-    for(const rate of [1,5,10,20,100,1000]){await click('#timeWarp');await click('[data-time-warp="'+rate+'"]');assert.equal(await call('return d.getElementById("timeWarp").value;'),String(rate));}
+    for(const rate of [1,5,10,20,50,100,200,500,1000]){await click('#timeWarp');await click('[data-time-warp="'+rate+'"]');assert.equal(await call('return d.getElementById("timeWarp").value;'),String(rate));}
     const speeds=[];
     for(const rate of [100,1000]){await open(base,state);await click('#timeWarp');await click('[data-time-warp="'+rate+'"]');const start=await call('return app.getState().flight.t;');await click('#playButton');await wait(()=>call('const f=app.getState().flight;return f.status==="landed"||f.t-'+start+'>='+rate*.1+';'),'parachute '+rate+'x advances');await call('app.controller.pause();');const elapsed=await call('return app.getState().flight.t;')-start;assert(elapsed>0);assert.equal(await call('return d.getElementById("timeWarp").value;'),String(rate));assert(['flying','landed'].includes(await call('return app.getState().flight.status;')));speeds.push({rate,elapsed});}
     await shot(label+'-chute-warp-'+width);if(await call('return app.getState().flight.status!=="landed";'))await click('#playButton');await wait(()=>call('return app.getState().flight.status==="landed";'),'1000x touchdown');assert(await call('const f=app.getState().flight;return !app.controller.running&&RocketOrbit.elements(f.state).speed===0&&Math.abs(RocketSurface.clearance(f.state,f.t))<1e-6;'));report.flows.push({label,case:'warp',width,height,allSixRates:true,allFourCanopyPhases:true,trustedSelection:true,speeds,landedAndStopped:true});
@@ -1149,7 +1149,7 @@ async function padQuality(base,label){
  await shot(label+'-pad-quality-auto');
  const before=await call('return app.getState();');
  await call('d.getElementById("graphicsSettings").querySelector("summary").click();');
- await call('const select=d.getElementById("graphicsQuality");select.value="high";select.dispatchEvent(new Event("change",{bubbles:true}));');
+ await call('d.querySelector("#graphicsQuality input[value=high]").click();');
  await call('const s=app.getScene();for(let i=0;i<250;i++)s.observeFrame(60,30000+i*60);');
  const high=await sample();
  assert.equal(high.quality,0);
@@ -1157,7 +1157,7 @@ async function padQuality(base,label){
  assert(Math.abs(high.width-high.cssWidth*2.5)<=1&&high.width>low.width);
  assert.deepEqual(await call('return app.getState();'),before);
  await shot(label+'-pad-quality-high');
- await call('const select=d.getElementById("graphicsQuality");select.value="auto";select.dispatchEvent(new Event("change",{bubbles:true}));');
+ await call('d.querySelector("#graphicsQuality input[value=auto]").click();');
  assert.equal((await sample()).dpr,2);
  report.flows.push({label,case:'pad-quality',apogee:state.flight.maxHeight,returned,low,high});
 }
@@ -2063,7 +2063,7 @@ async function lunarTransfer(base,label){
       RocketRuntime.advanceFrame(c,.1,10000);
       const cap=RocketRuntime.warpLimit(f);
       if(cap===1000&&slow===null)slow=f.moon.height;
-      if(slow!==null&&cap===10000)resumed=true;
+      if(slow!==null&&cap===50000)resumed=true;
     }
     c.pause();
     return {slow,resumed,frames,outcome:f.lunar.outcome,closest:f.lunar.closest,fuel:f.capsule.fuel,

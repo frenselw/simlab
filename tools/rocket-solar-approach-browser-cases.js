@@ -14,9 +14,30 @@ async function flyProbe({call,click,shot,wait,label,resize}){
   await ready();
   assert(await act('return app.getScene().renderer.info.render.calls<=4'));
   await picture('ready');
+  assert(await act("return f.warp===50000&&!document.querySelector('#probe select')"));
+  if(resize){
+    for(const [w,h] of [[320,500],[667,320]]){
+      await resize(w,h);
+      await click('#pWarp');
+      assert(await act(`const r=document.getElementById('pWarpMenu').getBoundingClientRect();
+        return r.width>0&&r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight`));
+      await picture('rates-'+w);
+      await click('#pWarp');
+    }
+    await resize(390,844);
+  }
+  await click('#pWarp');
+  assert(await act("return !document.getElementById('pWarpMenu').hidden&&document.querySelectorAll('[data-probe-rate]').length===15"));
+  await picture('menu');
+  await click('[data-probe-rate="200000"]');
+  assert(await act("return f.warp===200000&&document.getElementById('pWarpMenu').hidden"));
   await click('#pNext');
   assert(await act('return f.auto&&f.run&&!f.lit'));
-  await act('p.advance(2000000)');
+  if(resize){
+    const start=Date.now();
+    await wait(()=>act('return !f.run'),'real-time probe perihelion',60000);
+    console.log('Probe time to perihelion at 200000× (ms)',Date.now()-start);
+  }else await act('p.advance(2000000)');
   assert(await act('return !f.run&&f.passed>13*86400&&f.shield<1330&&f.fuel===260'));
   await picture('peri');
   await click('#pMap');
@@ -110,8 +131,14 @@ async function run(name,{call,click,shot,wait,label,resize}){
   await until("d?.stage==='start'",'departure ready');
   assert(await act("return !c.running&&f.capsule.fuel===260&&f.controls.throttle===0&&!f.service"));
   await picture('start');
+  assert(await act("return document.getElementById('timeWarp').value==='1000'"));
   await click('#departureWait');
   await until("d.stage==='wait'&&c.running",'wait start');
+  if(resize){
+    const start=Date.now();
+    await wait(()=>act("return d.stage==='window'&&!c.running"),'timed departure window',60000);
+    console.log('Wait for 5200 simulated seconds (ms)',Date.now()-start);
+  }
   assert(await act("c.tick(5300,3000);return !c.running&&d.stage==='window'&&Math.abs(f.t-d.start-5200)<.01"));
   await click('#lunarTakeover');
   await until("d.stage==='turn'&&!c.running",'manual handoff');
@@ -128,6 +155,9 @@ async function run(name,{call,click,shot,wait,label,resize}){
   await picture('cutoff');
   await click('#departureNext');
   await until("c.running&&d.stage==='cruise'",'solar coast');
+  await click('#timeWarp');
+  await click('[data-time-warp="200000"]');
+  assert(await act("return d.manualWarp&&document.getElementById('timeWarp').value==='200000'"));
   await picture('coast');
   assert(await act("c.tick(15000000,300000);return !c.running&&d.stage==='near'&&Math.abs(d.rate+500)<.001"));
   await click('#departureNext');

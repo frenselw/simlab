@@ -299,16 +299,16 @@ const assemblyName=index=>controller.state.craft.stages.length===1?'主級':inde
 function assemblyHint(message){d.partSelection.hidden=!message;d.partSelection.textContent=message;}
 function assemblyWarning(message='',hold=false){clearTimeout(assemblyWarningTimer);d.assemblyWarning.hidden=!message;d.assemblyWarning.textContent=message;if(message&&!hold)assemblyWarningTimer=setTimeout(()=>{d.assemblyWarning.hidden=true;},2600);}
 d.kitRemove.onclick=()=>transfer({part:'service',ordinal:0,stage:controller.state.craft.stages.length-1},null);
-d.kitSize.onchange=()=>render();
-function partAction(part,index,at){if(part==='service')return {type:'service',value:d.kitSize.value};if(part==='separator'||part==='capsule'||part==='boosters')return {type:part};if(at!==undefined&&!part.startsWith('engine-'))return {type:'insert',stage:index,part,at};return part.startsWith('engine-')?{type:'part',stage:index,part:'engine',value:Number(part.slice(-1))}:{type:'part',stage:index,part,value:(controller.state.craft.stages[index][part]||0)+1};}
+let selectedKit='standard';
+function partAction(part,index,at){if(part==='service')return {type:'service',value:selectedKit};if(part==='separator'||part==='capsule'||part==='boosters')return {type:part};if(at!==undefined&&!part.startsWith('engine-'))return {type:'insert',stage:index,part,at};return part.startsWith('engine-')?{type:'part',stage:index,part:'engine',value:Number(part.slice(-1))}:{type:'part',stage:index,part,value:(controller.state.craft.stages[index][part]||0)+1};}
 function selectStage(index){if(!controller.editable||controller.state?.phase!=='workshop'||!controller.state.craft.stages[index])return;selectedStage=index;assemblyWarning();assemblyHint('正在裝配'+assemblyName(index)+'。');render();}
 function attach(index=selectedStage,at){const s=controller.state;if(selectedPart==='service'){
     index=s.craft.stages.length-1;
     if(!P.canFit(s.craft,index,'service'))return assemblyWarning('請先完成各級引擎和油箱。');
-    const value=d.kitSize.value;
+    const value=selectedKit;
     if(s.craft.service===value)return assemblyHint('已裝好，可選另一款更換。');
     import('./service-art.js').then(()=>{
-      if(controller.state===s&&value===d.kitSize.value&&command({type:'service',value}))assemblyHint(P.services[value].name+'服務艙已接合。');
+      if(controller.state===s&&value===selectedKit&&command({type:'service',value}))assemblyHint(P.services[value].name+'服務艙已接合。');
     }).catch(()=>assemblyWarning('服務艙載入失敗，請再試。'));
     return;
   }
@@ -365,13 +365,16 @@ function updateBuildGuide(craft,complete,twr){
     b.classList.toggle('suggested',fits&&!complete&&!capped&&(missingEngine?part.startsWith('engine-'):
       missingTank?['small','medium','large'].includes(part):next<0&&part==='capsule'));
   }
-  const service=P.services[d.kitSize.value],installed=craft.service;
+  const installed=craft.service;
+  for(const b of d.serviceKit.querySelectorAll('[data-kit]')){
+    const kit=b.dataset.kit;
+    b.setAttribute('aria-pressed',String(installed===kit));
+    b.dataset.installed=String(installed===kit);
+  }
   d.kitRemove.hidden=!installed;
-  d.serviceLabel.textContent=installed?(installed===d.kitSize.value?'已安裝':'更換艙'):'服務艙';
-  d.serviceMass.textContent='+'+fmt(service.dry+service.fuel,0)+' kg';
   d.kitHint.textContent=P.bodyComplete(craft)?
-    (installed?'現用'+P.services[installed].name+' · ':'選配 · ')+
-    service.thrust/1000+' kN · 預估推重比 '+fmt(P.twr({...craft,service:d.kitSize.value,capsule:true}),2):
+    (installed?'已裝'+P.services[installed].name+' · 點另一款更換':
+    '推重比預估 · '+Object.entries(P.services).map(([service,s])=>s.name+' '+fmt(P.twr({...craft,service,capsule:true}),2)).join(' ／ ')):
     '完成各級引擎和油箱後可選裝';
   return capped;
 }
@@ -388,14 +391,14 @@ function render(){
   d.workshopPanel.hidden=!s||phase!=='workshop';d.flightPanel.hidden=!s||phase==='workshop';d.flightDeck.hidden=d.flightReadoutBar.hidden=d.flightPanel.hidden;if(d.flightDeck.hidden){closeWarpMenu();closeBodyMenu();}d.learningNotes.hidden=!s;
   d.toggleFlightControls.hidden=!s?.flight;
   if(d.toggleFlightControls.hidden&&d.controlPanel.hidden)setControlsCollapsed(false);
-  d.partsGrid.querySelectorAll('[data-part]').forEach(b=>b.setAttribute('aria-pressed',String(selectedPart===b.dataset.part)));
+  d.partsGrid.querySelectorAll('[data-part]:not([data-kit])').forEach(b=>b.setAttribute('aria-pressed',String(selectedPart===b.dataset.part)));
   if(s){d.payloadMass.textContent=210;
     if(!d.workshopPanel.hidden){selectedStage=Math.min(selectedStage,s.craft.stages.length-1);const complete=P.complete(s.craft),mass=P.mass({capsule:RocketRecovery.fresh(),craft:s.craft,separated:false,boosters:s.craft.boosters?{status:'ready',fuel:P.BOOSTER.fuel}:null,fuel:s.craft.stages.map(P.capacity)}),twr=P.twr(s.craft);const capped=updateBuildGuide(s.craft,complete,twr);d.massValue.textContent=fmt(mass,0)+' kg';d.launchThrustValue.textContent=complete?fmt((P.ENGINES[s.craft.stages[0].engine].thrust+((s.craft.boosters||0)*P.BOOSTER.thrust))/1000,0)+' kN':'—';d.twrValue.textContent=complete?fmt(twr,2):'—';d.launchButton.disabled=!complete||!launchAllowed();d.clearCraft.disabled=renderLost||!s.craft.separator&&!P.hasCapsule(s.craft)&&s.craft.stages.every(st=>st.engine===null&&st.small+(st.medium||0)+st.large===0);const missing=s.craft.stages.findIndex(st=>!P.stageComplete(st));d.designHint.textContent=capped?'先取下太空艙，再加裝燃料箱。':missing>=0?(assemblyName(missing)+(s.craft.stages[missing].engine===null?'：先安裝引擎。':'：向上加至少一個燃料箱。')):!P.hasCapsule(s.craft)?(s.craft.stages.length===1?'可加燃料箱或分離器；最後裝太空艙。':'上級已齊備；最後裝上太空艙即可發射。'):twr<=1?'推力暫時未能克服重量。可以照樣試點火，或調整設計。':'可以試飛了！燃料更多亦會令火箭更重，試試找平衡。';}
     const f=RocketRecovery.selected(s.flight);
     const separation=RocketRuntime.separationPlayback(s.flight);
     const limit=s.flight?RocketRuntime.warpLimit(s.flight,separation):20;
     if(!f?.lunar&&!separation.active)warp=Math.min(warp,limit);
-    const warpDisabled=!f||!editable||phase==='ended'||['turn','window'].includes(f?.departure?.stage);if(d.timeWarp.disabled!==warpDisabled)d.timeWarp.disabled=warpDisabled;
+    const warpDisabled=!f||!editable||phase==='ended'||f?.departure?.stage==='window';if(d.timeWarp.disabled!==warpDisabled)d.timeWarp.disabled=warpDisabled;
     const requested=f?.departure?RocketLunar.departureRate(f,warp):warp;
     const clock=f?.departure&&controller.running&&requested>1000&&actualWarp>1;
     const limited=!warpDisabled&&requested>limit||clock,warpLabel=requested+'×',
@@ -406,7 +409,7 @@ function render(){
     d.timeWarpLimit.hidden=!limited;
     const warpName='所選時間倍率 '+requested+'倍'+(limited?'，暫時上限 '+limit+'倍':'');
     if(d.timeWarp.getAttribute('aria-label')!==warpName)d.timeWarp.setAttribute('aria-label',warpName);
-    for(const option of d.timeWarpMenu.querySelectorAll('[data-time-warp]')){const disabled=warpDisabled||((!f?.lunar||separation.active)&&Number(option.value)>limit),label=option.value+'×',pressed=String(Number(option.value)===requested);option.hidden=Number(option.value)>1000&&!f?.lunar;if(option.disabled!==disabled)option.disabled=disabled;if(option.textContent!==label)option.textContent=label;if(option.getAttribute('aria-pressed')!==pressed)option.setAttribute('aria-pressed',pressed);}
+    for(const option of d.timeWarpMenu.querySelectorAll('[data-time-warp]')){const disabled=warpDisabled||((!f?.lunar||separation.active)&&Number(option.value)>limit),label=option.value+'×',pressed=String(Number(option.value)===requested);option.hidden=Number(option.value)>(f?.departure?200000:f?.lunar?50000:1000);if(option.disabled!==disabled)option.disabled=disabled;if(option.textContent!==label)option.textContent=label;if(option.getAttribute('aria-pressed')!==pressed)option.setAttribute('aria-pressed',pressed);}
     if(warpDisabled||d.flightDeck.hidden)closeWarpMenu();
     const separationHint='分離前後以 1× 播放，之後回復所選倍率。';
     const lunarHint='接近月球、轉向或點火時會暫時減速，所選倍率會保留。';
@@ -1019,10 +1022,16 @@ document.addEventListener('pointerdown',e=>{if(!d.bodyControl.contains(e.target)
 for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(event,()=>closeBodyMenu());
 window.addEventListener('resize',()=>closeBodyMenu());window.addEventListener('blur',()=>closeBodyMenu());d.controlPanel.addEventListener('scroll',()=>{if(!d.bodyMenu.hidden&&Math.abs(d.bodySelect.getBoundingClientRect().top-Number(d.bodyMenu.dataset.anchorTop))>1)closeBodyMenu();},{passive:true});
 function closeWarpMenu(focus=false){if(d.timeWarpMenu.hidden)return;d.timeWarpMenu.hidden=true;d.timeWarp.setAttribute('aria-expanded','false');if(focus&&!d.timeWarp.disabled&&!d.flightDeck.hidden)d.timeWarp.focus({preventScroll:true});}
-function openWarpMenu(keyboard=false){if(d.timeWarp.disabled||d.flightDeck.hidden)return;closeBodyMenu();d.timeWarpMenu.hidden=false;d.timeWarp.setAttribute('aria-expanded','true');const anchor=d.timeWarp.getBoundingClientRect(),menu=d.timeWarpMenu.getBoundingClientRect();d.timeWarpMenu.style.left=Math.max(8,Math.min(anchor.right-menu.width,innerWidth-menu.width-8))+'px';d.timeWarpMenu.style.top=Math.max(8,Math.min(anchor.bottom+4,innerHeight-menu.height-8))+'px';if(keyboard)d.timeWarpMenu.querySelector('[aria-pressed="true"]:not(:disabled)')?.focus({preventScroll:true});}
+function openWarpMenu(keyboard=false){if(d.timeWarp.disabled||d.flightDeck.hidden)return;closeBodyMenu();d.timeWarpMenu.hidden=false;d.timeWarp.setAttribute('aria-expanded','true');
+  const anchor=d.timeWarp.getBoundingClientRect();
+  d.timeWarpMenu.style.maxHeight=Math.max(44,innerHeight-anchor.bottom-12)+'px';
+  const menu=d.timeWarpMenu.getBoundingClientRect();d.timeWarpMenu.style.left=Math.max(8,Math.min(anchor.right-menu.width,innerWidth-menu.width-8))+'px';d.timeWarpMenu.style.top=Math.max(8,Math.min(anchor.bottom+4,innerHeight-menu.height-8))+'px';const active=d.timeWarpMenu.querySelector('[aria-pressed="true"]:not([hidden])');
+  d.timeWarpMenu.scrollTop=active?active.offsetTop+active.offsetHeight-menu.height+10:0;
+  if(keyboard)active?.focus({preventScroll:true});
+}
 d.timeWarp.addEventListener('click',e=>d.timeWarpMenu.hidden?openWarpMenu(e.detail===0):closeWarpMenu());
 d.timeWarpMenu.addEventListener('click',e=>{const option=e.target.closest('[data-time-warp]');if(!option||option.disabled||d.timeWarp.disabled||!controller.editable)return;const next=Number(option.value);const f=controller.state.flight;
-    if(f?.departure&&['start','wait','cruise','approach'].includes(f.departure.stage))f.departure.manualWarp=true;
+    if(f?.departure&&['start','wait','turn','cruise','approach'].includes(f.departure.stage))f.departure.manualWarp=true;
     if(next!==warp){warp=next;warpSeconds=warpElapsed=0;}closeWarpMenu(true);render();});
 d.timeWarpControl.addEventListener('keydown',e=>{if(e.key==='Escape'&&!d.timeWarpMenu.hidden){e.preventDefault();e.stopPropagation();closeWarpMenu(true);}});
 // WebKit can clear button focus (relatedTarget=null) before a touch produces its
@@ -1098,7 +1107,7 @@ fetch(new URL('./assets/sky-ephemeris.json',import.meta.url)).then(response=>{
   d.skyAvailability.textContent='天文資料暫不可用。飛行仍可使用固定光照。';
 });
 try{const {RocketScene}=await import('./scene.js');scene=new RocketScene(d.sceneHost,fault=>{interaction?.cancel();renderLost=fault!=='restored';controller.probe?.fault(renderLost);renderMessage=renderLost?'3D 圖像暫時中斷，飛行已暫停。恢復後請按繼續。':'';controller.pause();render();});scene.setView(view);}catch(_){renderLost=true;renderMessage='3D 圖像或本地材質未能載入。請重新整理頁面再試。';}
-interaction=RocketInteraction.install(d,{allowed:kind=>!renderLost&&Boolean(scene)&&(kind==='camera'?Boolean(controller.state):controller.editable&&(['part','installed'].includes(kind)&&controller.state.phase==='workshop')),select:(part,source)=>{if(scene.hangar.rig.active){scene.hangar.rig.interrupt();}selectedInstalled=null;assemblyWarning();selectedPart=part;if(part==='service')import('./service-art.js').catch(()=>{});assemblyDrag={part,source};if(view!=='factory')setView('factory');assemblyHint('已選'+stageName(part)+'。');render();},label:stageName,pickPart:(x,y,touch)=>solar.active?null:scene?.pickPart(x,y,touch),slots:(part,source)=>scene?.slotPoints(part,source)||[],attach,transfer,selectedInstalled:chooseInstalled,removalHint,missed:source=>{
+interaction=RocketInteraction.install(d,{allowed:kind=>!renderLost&&Boolean(scene)&&(kind==='camera'?Boolean(controller.state):controller.editable&&(['part','installed'].includes(kind)&&controller.state.phase==='workshop')),select:(part,source,kit)=>{if(part==='service')scene.kitVariant=selectedKit=kit||controller.state.craft.service||'standard';if(scene.hangar.rig.active){scene.hangar.rig.interrupt();}selectedInstalled=null;assemblyWarning();selectedPart=part;if(part==='service')import('./service-art.js').catch(()=>{});assemblyDrag={part,source};if(view!=='factory')setView('factory');assemblyHint('已選'+stageName(part)+'。');render();},label:stageName,pickPart:(x,y,touch)=>solar.active?null:scene?.pickPart(x,y,touch),slots:(part,source)=>scene?.slotPoints(part,source)||[],attach,transfer,selectedInstalled:chooseInstalled,removalHint,missed:source=>{
     const warning=removalHint(source);
     if(warning){assemblyWarning(warning);assemblyHint(warning);return;}
     assemblyHint('無法安裝：請對準相容接點；已有引擎或四箱已滿時須先取出零件。');assemblyWarning('無法安裝：位置不合適或已滿，零件已放回原位。');},
@@ -1114,9 +1123,9 @@ interaction=RocketInteraction.install(d,{allowed:kind=>!renderLost&&Boolean(scen
   }
   if(scene?.rotate(dx,dy,false,turn))releaseReturnCamera();},zoom:value=>{if(solar.active)return solar.zoom(value);if(value===undefined)return scene.zoom;releaseReturnCamera();return scene.setZoom(value)},canTwist:()=>!solar.active&&view==='follow'&&(!scene?.cameraLock||autoView&&returnCamera==='moon'),canPan:()=>solar.active||view==='orbit'||view==='plane',transformOrbit:(factor,from,to)=>{if(solar.active)return solar.transform(factor,from,to);const moved=scene?.transformOrbit(factor,from,to);if(moved)releaseReturnCamera();return moved;},resetCamera:resetView,preview:(x,y,label)=>{const r=d.stage.getBoundingClientRect(),width=parseFloat(getComputedStyle(d.touchPreview).width)||144;if(d.touchPreview.hidden||((parseFloat(d.touchPreview.style.left)||0)<x&&x<(parseFloat(d.touchPreview.style.left)||0)+width))d.touchPreview.style.left=(x>r.width/2?12:r.width-width-12)+'px';d.touchPreview.style.right='auto';d.touchPreview.hidden=false;d.previewLabel.textContent=label;scene?.magnify(d.previewCanvas,x,y);},end:()=>{assemblyDrag=null;renderScene();}});
 // Read the control after scene construction in case the browser restores its value.
-const updateGraphicsQuality=()=>scene?.setHighQuality(d.graphicsQuality.value==='high');
+const updateGraphicsQuality=()=>scene?.setHighQuality(d.graphicsQuality.querySelector(':checked').value==='high');
 d.graphicsQuality.addEventListener('change',updateGraphicsQuality);
-if(d.graphicsQuality.value==='high')updateGraphicsQuality();
+if(d.graphicsQuality.querySelector(':checked').value==='high')updateGraphicsQuality();
 window.__rocketApp={controller,getAudio:()=>sound,getState:()=>P.clone(controller.state),getScene:()=>scene,diagnostics:()=>({solar:solar.diagnostics(),interaction:interaction.diagnostics,scene:scene?.diagnostics(),frameCount,targetUpdates,actualWarp,view}),getGeometry:(part,source)=>({slots:scene?.slotPoints(part,source),parts:scene?.partPoints(),grip:scene?.gripRect()}),command,view:setView};
 function animate(now){const drawn=scene?.renderCount,interval=lastFrame?now-lastFrame:0;const physicsNow=performance.now(),elapsed=controller.running&&physicsTime?(physicsNow-physicsTime)/1000:0;physicsTime=controller.running?physicsNow:0;lastFrame=now;frameCount++;
   // Display scale can change without CSS resize or a resolution event.

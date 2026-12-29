@@ -8,8 +8,8 @@ async function run(name,{click,call,shot,wait,label}){
   if(name==='service-assembly'){
     for(const part of ['engine-0','large','capsule','service'])await click('[data-part="'+part+'"]');
     await until("c.state.craft.service==='standard'",'service attachment');
-    await act("document.getElementById('kitSize').value='deep';");
-    await click('[data-part="service"]');
+    assert(await act("return document.querySelector('[data-kit=standard]').getAttribute('aria-pressed')==='true'"));
+    await click('[data-kit="deep"]');
     await until("c.state.craft.service==='deep'&&!s.hangar.rig.active",'service replacement');
     assert.equal(await act('return s.rocket.userData.height'),16.1);
     await photo();
@@ -31,7 +31,7 @@ async function run(name,{click,call,shot,wait,label}){
   }
   await click('#deepMission');
   await until("document.getElementById('deepOptions').open",'mission settings');
-  if(name!=='service-landing')await act("document.getElementById('deepSize').value='deep'");
+  if(name!=='service-landing')await click('[data-module="deep"]');
   await click('#startDeep');
   await until("f?.service&&s.rocket?.deploy&&!!s.flightReady",'service orbit');
   assert(await act("return !c.running&&f.capsule.fuel===260&&f.lunar.handoff==='ready'"));

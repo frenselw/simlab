@@ -2,15 +2,18 @@ export default `
 #app.probing>:not(#probe){display:none!important}
 #probe{position:absolute;inset:0;display:flex;flex-direction:column;color:#15454a;font:600 14px/1.3 system-ui,sans-serif;background:#071028;isolation:isolate;font-variant-numeric:tabular-nums}
 #probe [hidden]{display:none!important}
-#probe button,#probe select{min-height:44px;min-width:44px;padding:4px 9px;margin:0;font:inherit;border:1px solid #a5c5ba;color:#16494a;background:#fffef5;border-radius:13px;box-shadow:none;white-space:nowrap;touch-action:manipulation}
+#probe button{min-height:44px;min-width:44px;padding:4px 9px;margin:0;font:inherit;border:1px solid #a5c5ba;color:#16494a;background:#fffef5;border-radius:13px;box-shadow:none;white-space:nowrap;touch-action:manipulation}
 #probe button:disabled{opacity:.56}
 #probe button:active{transform:translateY(1px)}
 #probe .green,#probe .gold{background:#17645e;color:#fffdf4;border-color:#114e49}
 #probe .gold{background:linear-gradient(#ffdd88,#ffc152);border-color:#cf8e2d;color:#50300e;box-shadow:0 2px #b97925}
 #probe nav,#probe footer{flex:none;display:flex;align-items:center;gap:6px;justify-content:center;background:linear-gradient(105deg,#fff8df,#f7f7e9 52%,#e3f2e6);padding:5px max(6px,env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}
 #probe nav{padding-block:env(safe-area-inset-top) 0;gap:0;justify-content:space-between}
-#probe nav button,#probe nav select{padding:0 6px;background:transparent;border:0;position:static;font-size:14px;color:#16494a}
-#probe nav select{width:84px;text-align:center}
+#probe nav button{padding:0 6px;background:transparent;border:0;position:static;font-size:14px;color:#16494a}
+#probe #pWarp{width:86px;padding:0;font-variant-numeric:tabular-nums}
+#probe #pWarpMenu{position:absolute;bottom:auto;width:min(294px,calc(100% - 12px));max-height:calc(100% - 60px - env(safe-area-inset-top));background:#fffced;overscroll-behavior:contain}
+#probe #pWarpMenu button{padding:0;font-size:14px;border-radius:10px}
+#probe #pWarpMenu button[aria-pressed=true]{background:#165755;color:#fffced}
 #probe nav #pPlay{background:#ffe9b8;border-radius:24px;min-height:44px}
 #probe #fullscreenButton{width:44px;display:grid;place-items:center}
 #probe #fullscreenButton svg{width:21px;height:21px}
@@ -57,8 +60,8 @@ export default `
  #probe #pIgnite{grid-column:3;grid-row:1;min-height:44px}
 }
 @media(max-width:370px){
- #probe nav button,#probe nav select{font-size:12px;padding-inline:3px}
- #probe nav select{width:72px}
+ #probe nav button{font-size:12px;padding-inline:3px}
+ #probe #pWarp{width:76px}
  #probe button{padding-inline:6px;font-size:13px}
  #probe footer #pMsg{font-size:12px}
  #probe #pIgnite{min-width:54px}

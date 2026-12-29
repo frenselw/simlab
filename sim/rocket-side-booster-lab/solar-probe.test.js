@@ -16,6 +16,24 @@ function go(f,t=2e6){
   assert(Number.isFinite(f.shield+f.bus+f.o.r));
 }
 const close=(x,y,tol)=>assert(Math.abs(x-y)<tol,x+' vs '+y);
+test('Wall-time warp keeps perihelion, thermal and end stops with bounded frames',()=>{
+  const f=probe(table,C);
+  assert.equal(f.warp,50000);assert(!command(f,'warp',200001));
+  assert.equal(limit({...f,light:{exposed:1}}),10000);
+  act(f,'warp',200000);act(f,'play');
+  advance(f,table,C,1,800,-1,true);assert(f.t<=60);
+  let frames=0;
+  while(f.run&&frames++<180)advance(f,table,C,1/30,800,Infinity,true);
+  assert.equal(f.stop,'近日點');close(f.o.r/AU,.05,.00001);close(f.o.radial,0,.001);
+  assert.equal(f.warp,200000);
+  const hot=structuredClone(f);
+  act(hot,'manual');act(hot,'warp',200000);act(hot,'angle',180);act(hot,'play');
+  for(let i=0;hot.run&&i<60;i++)advance(hot,table,C,1/30,800,Infinity,true);
+  assert.equal(hot.stop,'艙溫過高');close(hot.bus,335,.001);
+  act(f,'play');
+  for(let i=0;f.run&&i<90;i++)advance(f,table,C,1/30,800,Infinity,true);
+  assert.equal(f.ended,'觀察期結束');
+});
 function burn(){
   const f=probe(table,C);
   act(f,'manual');act(f,'retro');go(f,25);
@@ -65,7 +83,7 @@ test('Prograde raises perihelion and initial outward thrust cannot steal the inn
   const f=probe(table,C);act(f,'manual');act(f,'angle',90);go(f,9);act(f,'ignite');go(f,157.665);
   act(f,'cut');act(f,'shield');go(f);close(f.o.r/AU,.054986,.000003);
   const g=probe(table,C);act(g,'manual');act(g,'angle',180);go(g,20);act(g,'ignite');go(g,4);
-  assert(!g.passed&&g.run);assert.equal(limit(g),20);act(g,'shield');assert.equal(limit(g),1);
+  assert(!g.passed&&g.run);assert.equal(limit(g),200);act(g,'shield');assert.equal(limit(g),20);
   go(g);assert(g.passed&&g.minimum<.1*AU);
 });
 test('Finite disc, occultation union, heat dose and grazing photosphere',()=>{

@@ -58,11 +58,15 @@ for(const fps of [30,60,120,1]){
     gate(c,stage);
   }
   action(c,'departure-wait');
-  play('window',10000,60*fps);
+  assert.equal(L.departureRate(f,1),1000);
+  // At 1 fps the 2 ms CPU deadline still applies. Give the solver at least
+  // the original 60 frames even when the requested wall rate is higher.
+  play('window',10000,Math.max(60,15*fps));
   assert(Math.abs(f.t-d.start-5200)<.01);
   action(c,'moon-takeover');
   gate(c,'turn');aim(c);
-  play('ignite',10000,25*fps);
+  assert.equal(L.departureRate(f,1),5);
+  play('ignite',10000,Math.max(25,10*fps));
   assert(Math.abs(f.t-d.start-5220)<.01);
   assert.equal(f.capsule.fuel,260);
   action(c,'ignite');
@@ -70,7 +74,7 @@ for(const fps of [30,60,120,1]){
   assert.equal(f.capsule.fuel,0);assert(!f.controls.lit);
   action(c,'departure-coast');
   c.play();c.tick(200000,20000);
-  assert.equal(L.warpLimit(f),50000);
+  assert.equal(L.warpLimit(f),200000);
   if(fps===30){
     c.tick(14000000,300000);gate(c,'near');
     assert(Math.abs(d.rate+500)<.001);
@@ -82,11 +86,11 @@ for(const fps of [30,60,120,1]){
   }else if(fps===60){
     action(c,'control','angle',270);
     gate(c,'cutoff');
-    assert(L.warpLimit(f)<=10000);
+    assert(L.warpLimit(f)<=50000);
   }else{
     const q=f.eci.slice();action(c,'departure-cancel');
     assert(!c.running&&!f.departure);assert.deepEqual(f.eci,q);
-    assert(L.warpLimit(f)<=10000);
+    assert(L.warpLimit(f)<=50000);
   }
 }
 {

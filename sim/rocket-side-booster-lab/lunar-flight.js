@@ -915,11 +915,11 @@
   // All departure timing comes from the live integrator, never the map forecast.
   function departureRate(f,warp){
     const d=f.departure;
-    if(!d||d.manualWarp&&!['turn','window'].includes(d.stage))return warp;
-    if(d.stage==='wait'||d.stage==='start')return 100;
-    if(d.stage==='turn'||d.stage==='window')return 1;
-    if(d.stage==='cruise')return 50000;
-    if(d.stage==='approach')return FAST_WARP;
+    if(!d||d.manualWarp&&d.stage!=='window')return warp;
+    if(d.stage==='wait'||d.stage==='start')return 1000;
+    if(d.stage==='turn')return 5;
+    if(d.stage==='window')return 1;
+    if(d.stage==='cruise'||d.stage==='approach')return 50000;
     return warp;
   }
   function departureStop(f,stage){
@@ -933,7 +933,7 @@
       return true;
     }
     if(type==='departure-wait'&&d.stage==='start'){
-      d.stage='wait';d.manualWarp=false;return true;
+      d.stage='wait';return true;
     }
     if(type==='departure-coast'&&f.lunar.handoff==='manual'&&!f.controls.lit&&!f.lunar.braking&&
        (d.stage==='cutoff'||d.stage==='near')&&f.moon.height>10000&&!f.moon.bound){
@@ -1367,14 +1367,17 @@
   function warpLimit(f){
     const d=f.departure;
     if(d){
-      if(d.stage==='turn'||d.stage==='window')return 1;
-      if(d.stage==='cruise'&&d.inward>=2&&d.rate<0&&!f.controls.lit&&!f.lunar.turnCapped&&
+      if(d.stage==='turn')return 20;
+      if(d.stage==='window')return 1;
+      if((d.stage==='cruise'||d.stage==='approach')&&d.inward>=2&&d.rate<0&&!f.controls.lit&&!f.lunar.turnCapped&&
          !f.lunar.maneuver&&!f.lunar.braking&&!f.pendingSeparation&&norm(f.turnVelocity||[0])<1e-8&&
-         norm(f.eci.slice(0,3))>2e7&&f.moon.height>NEAR)return 50000;
+         norm(f.eci.slice(0,3))>2e7&&f.moon.height>NEAR)return 200000;
     }
     if(f.lunar.landingMission){
       if(!P.clear(f))return 1;
-      if(f.lunar.handoff==='ready')return 100;
+      if(f.lunar.handoff==='ready')return 1000;
+      if(f.lunar.handoff==='manual'&&f.controls.lit&&!f.lunar.turnCapped&&!f.lunar.braking&&
+         f.moon.height>50000&&f.orbit.height>20000000)return 100;
       if(f.lunar.handoff==='manual'&&f.moon.surface.height<=approachHeight){
         const h=f.moon.surface.height;
         return h<=50?1:h<=200?2:5;
@@ -1384,14 +1387,14 @@
         return f.lunar.auto.phase==='coast'?30:20;
       }
       if(['align','burn'].includes(f.lunar.capturePhase))return 20;
-      if(!f.controls.lit&&f.orbit.height>20000000&&f.moon.height>ENCOUNTER_WARP_HEIGHT)return FAST_WARP;
+      if(!f.controls.lit&&!f.lunar.turnCapped&&f.orbit.height>20000000&&f.moon.height>ENCOUNTER_WARP_HEIGHT)return 50000;
     }
     if(f.t<6&&!f.separated)return 1;
     if(f.lunar.entry)return f.capsule.chute.phase==='stowed'||f.lunar.groundReturn&&f.lunar.air?.agl<150?20:100;
     if(f.controls.lit||P.burning(f)||f.orbit.height<120000||f.lunar.maneuver?.aligning)return 20;
     if(f.lunar.turnCapped)return 20;
     return f.capsule.detached&&f.orbit.height>=20000000&&f.moon.height>ENCOUNTER_WARP_HEIGHT
-      ?FAST_WARP:1000;
+      ?50000:1000;
   }
   const localForecast=f=>f.lunar.landingMission&&f.moon.height<MOON_MAP_HEIGHT&&
     (landingApproach(f.lunar)||f.moon.bound&&f.moon.ha<500000);

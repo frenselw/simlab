@@ -193,7 +193,7 @@
       const held=Math.min(remaining,controller.ignitionHold);
       controller.ignitionHold-=held;remaining-=held;
     }
-    const deadline=controller.state.flight.departure?performance.now()+2:
+    const deadline=controller.state.flight.departure||warp>10000?performance.now()+2:
       controller.state.flight.craft?.service?performance.now()+3:Infinity;
     while(controller.running&&remaining>1e-9&&steps<800){
       if(steps&&deadline!==Infinity&&performance.now()>=deadline)break;

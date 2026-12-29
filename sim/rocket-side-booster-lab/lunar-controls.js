@@ -28,8 +28,15 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
     d.deepError.hidden=true;d.deepOptions.showModal();
   };
   d.deepOptions.onclose=()=>{editSerial++;};
-  d.startDeep.onclick=()=>prepare('lunar-orbit-start',d.deepSize.value);
-  d.launchDeep.onclick=()=>prepare('lunar-landing-launch',d.deepSize.value);
+  let deepVariant='standard';
+  d.deepSize.onclick=e=>{
+    const button=e.target.closest('[data-module]');
+    if(!button||d.deepSize.disabled)return;
+    deepVariant=button.dataset.module;
+    for(const b of d.deepSize.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===button));
+  };
+  d.startDeep.onclick=()=>prepare('lunar-orbit-start',deepVariant);
+  d.launchDeep.onclick=()=>prepare('lunar-landing-launch',deepVariant);
   let guide;
   d.probeMission.onclick=()=>{
     d.practiceMenu.click();
@@ -169,7 +176,7 @@ export function installLunarControls(d,{controller,launchAllowed,command,setView
   d.lunarCorrectionForm.addEventListener('submit',event=>{
     event.preventDefault();
     const ok=command({type:'lunar-correction',start:values(d.lunarBurnAt),
-      duration:values(d.lunarBurnDuration),throttle:values(d.lunarBurnThrottle)/100,direction:d.lunarBurnDirection.value});
+      duration:values(d.lunarBurnDuration),throttle:values(d.lunarBurnThrottle)/100,direction:d.lunarBurnDirection.querySelector(':checked').value});
     d.lunarMessage.textContent=ok?'已預約修正。':'請預留至少 17 秒轉向時間，並確認餘油足夠。';
   });
   d.lunarCancel.addEventListener('click',()=>{
