@@ -14,6 +14,22 @@ async function flyProbe({call,click,shot,wait,label,resize}){
   await ready();
   assert(await act('return app.getScene().renderer.info.render.calls<=4'));
   await picture('ready');
+  assert(await act(`const renderer=app.getScene().renderer,render=renderer.render;
+    const surface=document.getElementById('pSurface'),poses=[];
+    renderer.render=function(world,camera){
+      poses.push(camera.quaternion.clone());
+      return render.call(this,world,camera);
+    };
+    const turn=n=>{
+      for(let i=0;i<n;i++)surface.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp'}));
+      p.tick(performance.now(),false);
+    };
+    try{
+      turn(12);turn(1);turn(12);turn(24);
+      return poses.length===4&&Math.abs(poses[0].angleTo(poses[1])-.128)<1e-5&&
+        poses[2].w*poses[2].w<.01&&poses[3].w*poses[3].w>.99;
+    }finally{renderer.render=render;}`),'probe pitch crosses zenith without rolling');
+  await click('#pCenter');
   assert(await act("return f.warp===50000&&!document.querySelector('#probe select')"));
   if(resize){
     for(const [w,h] of [[320,500],[667,320]]){

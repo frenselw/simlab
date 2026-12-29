@@ -59,7 +59,8 @@ export function gestures(ui,f,act,view,dirty,signal){
       view.graph.zoom=zoom;
     }else{
       view.zoom=clamp(view.zoom*scale,.5,1.78);
-      view.yaw+=dx*.008;view.pitch=clamp(view.pitch-dy*.008,-1.53,1.53);
+      view.yaw=(view.yaw+dx*.008)%(2*Math.PI);
+      view.pitch=(view.pitch-dy*.008)%(2*Math.PI);
     }
     view.reset=null;dirty();
   }

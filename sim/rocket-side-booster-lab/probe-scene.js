@@ -165,8 +165,10 @@ export function probeScene(renderer){
     const yaw=view.yaw,pitch=view.pitch;
     const distance=11*Math.max(1,h/w*.74)/view.zoom;
     camera.aspect=w/h;
-    camera.position.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(distance);
-    camera.lookAt(0,0,0);
+    // Carry the camera up vector through zenith and nadir. A world-up
+    // lookAt would reverse the entire image when crossing either pole.
+    camera.rotation.set(-pitch,yaw,0,'YXZ');
+    camera.position.set(0,0,distance).applyQuaternion(camera.quaternion);
     camera.setViewOffset(w,h,0,-.155*h,w,h);
     camera.updateMatrixWorld();
     const k=Math.tan(camera.fov*Math.PI/360),s=f.light.rho;

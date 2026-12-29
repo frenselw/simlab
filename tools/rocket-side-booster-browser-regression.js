@@ -1711,6 +1711,55 @@ async function cameraFreedom(base,label){
   const deepTurn=await rotation();
   assert(Math.abs(deepTurn.right[1])<1e-6&&deepTurn.up[1]>0&&dot(deepTurn.forward,deepFollow.forward)<.99,
     JSON.stringify({deepFollow,deepTurn}));
+  const swipe=await call(`const r=d.getElementById('cameraSurface').getBoundingClientRect();
+    return {x:r.left+r.width/2,y:r.top+r.height/2};`);
+  for(let i=0;i<3;i++)await pointer({...swipe,y:swipe.y-85},{...swipe,y:swipe.y+85});
+  const inverted=await rotation();
+  assert(dot(deepTurn.up,inverted.up)<-.9&&Math.abs(inverted.right[1])<1e-6,JSON.stringify(inverted));
+  assert(await call(`const s=app.getScene(),q=s.camera.quaternion.clone();
+    for(const sign of [-1,1]){
+      for(let i=0;i<60;i++){
+        const before=s.orbitOrientation.clone();
+        s.rotate(0,sign*2*Math.PI/60/.006,false);
+        if(Math.abs(before.angleTo(s.orbitOrientation)-2*Math.PI/60)>1e-6)return false;
+      }
+      if(q.angleTo(s.orbitOrientation)>1e-6)return false;
+    }
+    s.returnToDefault();s.draw();
+    if(q.angleTo(s.camera.quaternion)>1e-6)return false;
+    s.interruptReturn();
+    const f=s.data.flight,old=f.state,oldFree=s.followFreedom;
+    try{
+      let free=1;
+      for(const h of [90000,80000,70000,55000,40000,25000,18000]){
+        const previous=s.orbitOrientation.clone();
+        f.state=[RocketParts.R+h,0,0,-200,50,0];s.draw();
+        if(previous.angleTo(s.camera.quaternion)>1e-6||s.followFreedom>free)return false;
+        free=s.followFreedom;
+        if(h===55000&&!(free>.3&&free<.8))return false;
+        for(let i=0;i<5;i++){
+          const last=s.orbitOrientation.clone();s.easeFollow(.016);
+          if(last.angleTo(s.orbitOrientation)>.03201)return false;
+        }
+      }
+      for(let i=0;i<160;i++)s.easeFollow(.016);
+      s.draw();
+      if(free!==0||s.camera.up.y<=0||Math.abs(s.camera.matrixWorld.elements[1])>1e-6)return false;
+      s.orbitOrientation.copy(q);
+      s.setCameraLock('earth');s.draw();
+      const locked=s.camera.quaternion.clone();
+      s.setCameraLock(null);s.draw();
+      if(!s.cameraReturn||locked.angleTo(s.camera.quaternion)>1e-6)return false;
+      s.interruptReturn();
+      const tilted=s.orbitOrientation;
+      tilted.setFromEuler(s.camera.rotation.clone().set(-Math.PI/4,0,Math.PI/3,'YXZ'));
+      const before=tilted.clone();
+      s.rotate(1,0,false);
+      if(before.angleTo(tilted)>.00801)return false;
+      for(let i=0;i<160;i++)s.easeFollow(.016);
+      return Math.abs(tilted.x*tilted.y+tilted.z*tilted.w)<1e-6;
+    }finally{f.state=old;s.followFreedom=oldFree;s.draw();}`),'full rotations, inverted reset and descent must preserve the camera basis');
+  await call('app.view("follow",true);');
   const mixed=await call(`const s=app.getScene(),f=app.controller.state.flight;
     const result=[];
     for(const altitude of [21500,19900,21000,10500000]){
@@ -1721,7 +1770,7 @@ async function cameraFreedom(base,label){
       }
     }
     s.setZoom(1.25);s.draw();return result;`);
-  assert(mixed.every(row=>Math.abs(row.roll)<1e-6&&row.up>0),JSON.stringify(mixed));
+  assert(mixed.every(row=>Math.abs(row.roll)<1e-6&&(row.altitude>80000||row.up>0)),JSON.stringify(mixed));
   const prior=await call('return app.getState()');
   await wait(()=>call('return !d.getElementById("resetView").hidden;'),'visible camera reset');
   assert(await call(`const icon=d.getElementById('resetView');

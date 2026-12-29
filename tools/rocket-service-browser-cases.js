@@ -77,6 +77,29 @@ async function run(name,{click,call,shot,wait,label}){
   assert(await act("return !c.running&&f.capsule.fuel===260&&f.lunar.handoff==='ready'"));
   if(name==='service-camera'){
     await photo();
+    assert(await act(`const start=s.camera.quaternion.clone(),q=s.camera.quaternion;
+      if(s.followFreedom!==1)return false;
+      s.rotate(0,Math.PI/.006);
+      if(s.camera.up.y>=0||Math.abs(start.angleTo(q)-Math.PI)>1e-6)return false;
+      s.rotate(0,Math.PI/.006);
+      if(start.angleTo(q)>1e-6)return false;
+      s.rotate(0,Math.PI/.006);
+      const inverted=q.clone(),h=f.moon.surface.height,clock=s.effectClock;
+      try{
+        for(const [height,amount] of [[20000,1],[12500,.5],[5000,0]]){
+          f.moon.surface.height=height;s.draw();
+          if(Math.abs(s.followFreedom-amount)>1e-6||inverted.angleTo(q)>1e-6)return false;
+        }
+        s.effectClock=performance.now();
+        for(let i=0;i<160;i++){
+          const last=s.orbitOrientation.clone();
+          s.animateEffects(s.effectClock+16,false);
+          if(last.angleTo(s.orbitOrientation)>.03201)return false;
+        }
+        s.draw();
+        if(s.camera.up.y<=0)return false;
+      }finally{s.effectClock=clock;f.moon.surface.height=h;s.orbitOrientation.copy(start);s.draw();}
+      return true;`),'Lunar follow can traverse both poles without an altitude snap');
     assert(await act(`const r=s.rocket,base=r.scale.y;for(const z of [.4,2.5,1]){
       s.setZoom(z);s.draw();if(s.zoom!==z||r.scale.y!==base)return false;
     }return app.diagnostics().view==='follow'&&f.service.wing===1`));

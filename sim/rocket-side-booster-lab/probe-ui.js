@@ -212,7 +212,8 @@ export function mountProbe(d,controller,scene,leave){
   };
   u.center.onclick=()=>{
     if(view.map){view.graph={...graph(),projection:view.graph.projection};}
-    else view.reset={start:performance.now(),yaw:signed(view.yaw*180/Math.PI)*Math.PI/180,pitch:view.pitch,zoom:view.zoom};
+    else view.reset={last:performance.now(),elapsed:0,yaw:signed(view.yaw*180/Math.PI)*Math.PI/180,
+      pitch:signed(view.pitch*180/Math.PI)*Math.PI/180,zoom:view.zoom};
     dirty();
   };
   function stats(){
@@ -285,7 +286,9 @@ export function mountProbe(d,controller,scene,leave){
         changed=view.graph.settling;
       }else{
         if(view.reset){
-          const r=view.reset,k=reduced?0:Math.max(0,1-(now-r.start)/320)**3;
+          const r=view.reset;
+          r.elapsed+=Math.min(64,Math.max(0,now-r.last));r.last=now;
+          const t=reduced?1:Math.min(1,r.elapsed/520),k=1-t*t*(3-2*t);
           view.yaw=r.yaw*k;view.pitch=r.pitch*k;view.zoom=1+(r.zoom-1)*k;
           if(!k)view.reset=null;else dirty();
         }

@@ -21,19 +21,32 @@ function lunarPose(rocket,body,rotation){
 }
 const isOrbitView=view=>view==='orbit'||view==='plane';
 const rightAxis=new THREE.Vector3(1,0,0);
-const orbitAttitude=(yaw,pitch)=>new THREE.Quaternion().setFromEuler(new THREE.Euler(-pitch,yaw,0,'YXZ'));
+const orbitAttitude=(yaw,pitch,roll=0)=>new THREE.Quaternion().setFromEuler(new THREE.Euler(-pitch,yaw,roll,'YXZ'));
 const followPitchLimit=THREE.MathUtils.degToRad(89),followPitchEase=THREE.MathUtils.degToRad(12);
-function levelFollowDrag(orientation,turn,dy){
-  const eye=viewAxis.clone().applyQuaternion(orientation),right=rightAxis.clone().applyQuaternion(orientation);
-  const yaw=Math.hypot(eye.x,eye.z)>1e-6?Math.atan2(eye.x,eye.z):Math.atan2(-right.z,right.x);
-  let pitch=THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(eye.y,-1,1)),-followPitchLimit,followPitchLimit);
+// For yaw then pitch the screen-right axis is horizontal even at the poles.
+// Its heading and the signed up component retain the inverted half of a turn.
+function followAngles(q){
+  const right=rightAxis.clone().applyQuaternion(q);
+  const upY=1-2*(q.x*q.x+q.z*q.z),eyeY=2*(q.y*q.z-q.w*q.x);
+  // A body lock can hand us a tilted camera. Preserve its line of sight
+  // and carry the residual roll into the first drag, then ease it out.
+  if(Math.abs(right.y)>1e-8){
+    const eye=viewAxis.clone().applyQuaternion(q),side=upY<0?-1:1;
+    return {yaw:Math.atan2(side*eye.x,side*eye.z),pitch:Math.atan2(eyeY,side*Math.hypot(eye.x,eye.z)),
+      roll:Math.atan2(side*right.y,side*upY)};
+  }
+  return {yaw:Math.atan2(-right.z,right.x),pitch:Math.atan2(eyeY,upY),roll:0};
+}
+function followDrag(orientation,turn,dy,freedom){
+  let {yaw,pitch,roll}=followAngles(orientation);
   if(dy){
-    const direction=Math.sign(dy),amount=Math.abs(dy)*.006,room=followPitchLimit-direction*pitch;
+    const direction=Math.sign(dy),amount=Math.abs(dy)*.006,room=Math.max(0,followPitchLimit-direction*pitch);
     const direct=Math.min(amount,Math.max(0,room-followPitchEase));
     // Only slow movement towards the limit, so reversing the drag responds immediately.
-    pitch+=direction*(direct-(room-direct)*Math.expm1(-(amount-direct)/followPitchEase));
+    const limited=direct-(room-direct)*Math.expm1(-(amount-direct)/followPitchEase);
+    pitch+=direction*THREE.MathUtils.lerp(limited,amount,freedom);
   }
-  return orbitAttitude(yaw+turn,pitch);
+  return orbitAttitude(yaw+turn,pitch,roll);
 }
 function vectorArrow(color){const group=new THREE.Group(),mat=new THREE.MeshBasicMaterial({color,transparent:true,depthTest:false,depthWrite:false,toneMapped:false}),shaft=new THREE.Mesh(new THREE.CylinderGeometry(.026,.026,.74,8),mat),head=new THREE.Mesh(new THREE.ConeGeometry(.09,.26,10),mat);shaft.position.y=.37;head.position.y=.87;shaft.renderOrder=head.renderOrder=10;group.add(shaft,head);return group;}
 export class RocketScene{
@@ -137,7 +150,7 @@ export class RocketScene{
   returnToDefault(){
     if(this.cameraReturn||this.view==='factory')return;
     const start=this.camera.quaternion.clone();
-    const angles=new THREE.Euler().setFromQuaternion(start,'YXZ');
+    const angles=followAngles(start);
     const map=this.orbitFrame;
     this.cameraReturn={
       start,angles,zoom:this.zoom,progress:0,elapsed:0,time:performance.now(),
@@ -172,6 +185,23 @@ export class RocketScene{
     if(this.view==='follow')this.followManual=true;
     else this.lockOrbitFrame();
   }
+  easeFollow(delta){
+    const q=this.orbitOrientation;
+    if(this.view!=='follow'||!this.followManual||!q||this.cameraLock||this.cameraReturn||!delta)return false;
+    if(Math.abs(2*(q.x*q.y+q.w*q.z))<=1e-8&&
+       (!(this.followFreedom<1)||1-2*(q.x*q.x+q.z*q.z)>=Math.cos(followPitchLimit)))return false;
+    // The admissible range shrinks continuously on descent. Limit the speed
+    // in real time even when one simulation step crosses the entire band.
+    const limit=THREE.MathUtils.lerp(followPitchLimit,Math.PI,this.followFreedom);
+    const {yaw,pitch,roll}=followAngles(q);
+    // When terrain blocks the shorter route, level over the top of the craft.
+    const recoveryPitch=this.recoverOverhead&&pitch<-Math.PI/2?pitch+2*Math.PI:pitch;
+    const excess=Math.max(0,Math.abs(recoveryPitch)-limit);
+    if(excess<=1e-8&&!roll)return false;
+    const step=amount=>Math.min(2*delta,amount<1e-5?amount:-amount*Math.expm1(-9*delta));
+    q.copy(orbitAttitude(yaw,recoveryPitch-Math.sign(recoveryPitch)*step(excess),roll-Math.sign(roll)*step(Math.abs(roll))));
+    return true;
+  }
   returnMapFit(fit){
     const reset=this.cameraReturn;
     if(!reset?.map)return fit;
@@ -197,8 +227,14 @@ export class RocketScene{
       zoom:1,orbitFocus:null,orbitOrientation:null,followManual:false});
     this.draw();
   }
-  setCameraLock(lock){
+  setCameraLock(lock,takeover=false){
     if(lock===this.cameraLock)return;
+    if(!lock&&!takeover&&this.view==='follow'&&this.followFreedom<1&&this.orbitOrientation&&
+       Math.abs(followAngles(this.orbitOrientation).pitch)>THREE.MathUtils.lerp(followPitchLimit,Math.PI,this.followFreedom)){
+      // The saved inverted pose may now be underground after a locked descent.
+      this.returnToDefault();
+      return;
+    }
     this.interruptReturn();
     this.cameraLock=lock;this.cameraLockUp=null;this.cameraDirty=true;
   }
@@ -286,12 +322,10 @@ export class RocketScene{
         const sensitivity=Math.max(.35,1/Math.sqrt(Math.max(1,this.zoom)));
         dx*=sensitivity;dy*=sensitivity;
       }
-      // The local Y axis is the surface normal on both worlds. Heading
-      // about Y and elevation about the camera right axis cannot build roll.
-      // Only the two maps use unrestricted screen-space rotation.
+      // Follow never accumulates roll. Maps keep their own screen-space axes.
       if(this.view==='follow'){
         this.followManual=true;
-        orientation.copy(levelFollowDrag(orientation,turn,dy));
+        orientation.copy(followDrag(orientation,turn,dy,this.followFreedom??0));
       }else orientation.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-dy*.006,dx*.008,0,'YXZ'))).normalize();
     }
     this.cameraDirty=true;if(draw)this.draw();
@@ -1105,6 +1139,11 @@ export class RocketScene{
       cameraPitch=Math.min(followPitchLimit,Math.max(cameraPitch,Math.PI/2-earthRadius+limb));
     }
     if(this.view==='follow'){
+      // Track both surfaces throughout transfer. A change in the active map or
+      // gravity reference must not switch the gesture at a particular height.
+      const moonHeight=f?.moon?.surface?.height??f?.moon?.height??Infinity;
+      this.followFreedom=Math.min(THREE.MathUtils.smootherstep(agl,25000,80000),
+        THREE.MathUtils.smootherstep(moonHeight,5000,20000));
       if(craterRadius&&this.followFrame&&!this.followManual&&!this.cameraLock)
         cameraPitch=THREE.MathUtils.lerp(cameraPitch,Math.max(.59,cameraPitch),THREE.MathUtils.smoothstep(this.followFrame.impactAge,0,.85));
       this.followPitch=cameraPitch;
@@ -1117,9 +1156,11 @@ export class RocketScene{
           distance=THREE.MathUtils.lerp(reset.locked.distance*reset.zoom,distance,t);
         }else{
           // Independent pitch/yaw keeps the horizon level even on a half turn.
-          const delta=cameraYaw-angles.y;
-          const yaw=angles.y+Math.atan2(Math.sin(delta),Math.cos(delta))*t;
-          this.orbitOrientation.copy(orbitAttitude(yaw,THREE.MathUtils.lerp(-angles.x,cameraPitch,t)));
+          const delta=cameraYaw-angles.yaw;
+          const yaw=angles.yaw+Math.atan2(Math.sin(delta),Math.cos(delta))*t;
+          // Choose the short route once, even if the default follows a moving horizon.
+          reset.pitchTurns??=Math.round((angles.pitch-cameraPitch)/(2*Math.PI));
+          this.orbitOrientation.copy(orbitAttitude(yaw,THREE.MathUtils.lerp(angles.pitch,cameraPitch+reset.pitchTurns*2*Math.PI,t),angles.roll*(1-t)));
         }
       }
     }
@@ -1171,6 +1212,7 @@ export class RocketScene{
     if(lockedBody)distance=this.placeLockedCamera(target,lockedBody,distance,rocketRadius,worldRotation,skyFrame,lunar?f.sky.mapBasis:null);
     else this.camera.position.copy(viewAxis).applyQuaternion(orientation).multiplyScalar(distance).add(target);
     let cameraClearance=Infinity;
+    if(this.view!=='follow'||this.followFreedom>0||this.camera.up.y>=0)this.recoverOverhead=false;
     if(!space){
       const inverse=this.globalTerrain.matrixWorld.clone().invert(),point=new THREE.Vector3(),margin=factory||!f?.2:.002;
       const clearance=()=>{
@@ -1200,7 +1242,10 @@ export class RocketScene{
         cameraClearance=clearance();
         if(!lockedBody&&this.view==='follow'&&this.followManual&&this.orbitOrientation){
           // Start the next gesture at the visible angle, including reversals.
-          this.orbitOrientation.copy(orbitAttitude(yaw,high));
+          const {pitch,roll}=followAngles(this.orbitOrientation);
+          this.recoverOverhead=Math.abs(pitch)>Math.PI/2;
+          this.orbitOrientation.copy(this.recoverOverhead?
+            orbitAttitude(yaw+Math.PI,Math.PI-high,roll):orbitAttitude(yaw,high,roll));
           this.camera.up.copy(upAxis).applyQuaternion(this.orbitOrientation);
         }
       }
@@ -1388,6 +1433,7 @@ export class RocketScene{
       surfaceUniforms.uSurfaceTime.value=(surfaceUniforms.uSurfaceTime.value+delta)%1000;
     }
     let settling=this.globalTerrain.advanceDetail(now);
+    if(this.easeFollow(delta))settling=true;
     const lunar=this.data.flight?.lunar;
     if(this.lunarContact&&!lunar?.impact&&this.lunarContactAge<.55){
       this.lunarContactAge=Math.min(.55,this.lunarContactAge+delta);

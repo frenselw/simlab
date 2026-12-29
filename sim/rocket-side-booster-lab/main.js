@@ -1107,7 +1107,7 @@ interaction=RocketInteraction.install(d,{allowed:kind=>!renderLost&&Boolean(scen
   // Dragging takes over from the automatic fly-by, never from an explicit lock.
   if(autoView&&returnCamera==='moon'&&scene?.cameraLock==='moon'){
     scene.orbitOrientation=scene.camera.quaternion.clone();
-    scene.setCameraLock(null);
+    scene.setCameraLock(null,true);
   }
   if(scene?.rotate(dx,dy,false,turn))releaseReturnCamera();},zoom:value=>{if(solar.active)return solar.zoom(value);if(value===undefined)return scene.zoom;releaseReturnCamera();return scene.setZoom(value)},canTwist:()=>!solar.active&&view==='follow'&&(!scene?.cameraLock||autoView&&returnCamera==='moon'),canPan:()=>solar.active||view==='orbit'||view==='plane',transformOrbit:(factor,from,to)=>{if(solar.active)return solar.transform(factor,from,to);const moved=scene?.transformOrbit(factor,from,to);if(moved)releaseReturnCamera();return moved;},resetCamera:resetView,preview:(x,y,label)=>{const r=d.stage.getBoundingClientRect(),width=parseFloat(getComputedStyle(d.touchPreview).width)||144;if(d.touchPreview.hidden||((parseFloat(d.touchPreview.style.left)||0)<x&&x<(parseFloat(d.touchPreview.style.left)||0)+width))d.touchPreview.style.left=(x>r.width/2?12:r.width-width-12)+'px';d.touchPreview.style.right='auto';d.touchPreview.hidden=false;d.previewLabel.textContent=label;scene?.magnify(d.previewCanvas,x,y);},end:()=>{assemblyDrag=null;renderScene();}});
 // Read the control after scene construction in case the browser restores its value.
