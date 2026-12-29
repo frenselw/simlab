@@ -13,11 +13,24 @@ export function gestures(ui,f,act,view,dirty,signal){
       act('throttle',clamp(Math.round(f.throttle*100)+n,0,100)/100);
     on(b,'pointerdown',e=>{
       if(!e.isPrimary||e.button||b.disabled)return;
-      b.setPointerCapture(e.pointerId);release();step();
-      let elapsed=0;
-      repeat=setInterval(()=>{if(++elapsed>=5)step();},80);
+      b.setPointerCapture(e.pointerId);release();
+      const press=drag={button:b,id:e.pointerId};
+      repeat=setTimeout(()=>{
+        press.held=true;step();
+        if(press===drag)repeat=setInterval(step,90);
+      },320);
     });
-    for(const type of ['pointerup','pointercancel','lostpointercapture'])on(b,type,release);
+    on(b,'pointermove',e=>{
+      if(drag?.button!==b||drag.id!==e.pointerId)return;
+      const r=b.getBoundingClientRect();
+      if(e.clientX<r.left||e.clientY<r.top||e.clientX>r.right||e.clientY>r.bottom)release();
+    });
+    on(b,'pointerup',e=>{
+      if(drag?.button!==b||drag.id!==e.pointerId)return;
+      if(!drag.held)step();
+      release();
+    });
+    for(const type of ['pointercancel','lostpointercapture'])on(b,type,release);
     on(b,'click',e=>{if(!e.detail)step()});
   }
   on(ui.tape,'pointerdown',e=>{

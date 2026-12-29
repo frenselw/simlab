@@ -395,18 +395,26 @@ export function installFlightDeck(d,api){
       const start=performance.now();
       function next(){
         if(repeat!==press)return;
+        press.held=true;
         if(bodyKey()!==press.body||!button.getClientRects().length||!adjust())return cancelRepeat();
         if(repeat===press)press.timer=setTimeout(next,performance.now()-start<1100?105:65);
       }
-      if(adjust()&&repeat===press)press.timer=setTimeout(next,320);
-      else cancelRepeat();
+      // Wait for release before committing a tap. A swipe off the control
+      // must not apply the first step of a continuous adjustment.
+      press.timer=setTimeout(next,320);
     });
     button.addEventListener('pointermove',e=>{
       if(repeat?.id!==e.pointerId)return;
       const r=button.getBoundingClientRect();
       if(e.clientX<r.left||e.clientY<r.top||e.clientX>r.right||e.clientY>r.bottom)cancelRepeat();
     });
-    for(const name of ['pointerup','pointercancel','lostpointercapture']){
+    button.addEventListener('pointerup',e=>{
+      if(repeat?.id!==e.pointerId)return;
+      const tap=!repeat.held&&bodyKey()===repeat.body;
+      cancelRepeat();
+      if(tap)adjust();
+    });
+    for(const name of ['pointercancel','lostpointercapture']){
       button.addEventListener(name,e=>{if(repeat?.id===e.pointerId)cancelRepeat()});
     }
     // Native activation by keyboard and assistive technologies has no pointer press.

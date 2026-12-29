@@ -34,6 +34,12 @@ async function flyProbe({call,click,shot,wait,label,resize}){
     }
   }
   await click('#pMode');
+  await click('[data-axis="power"][data-step="-1"]');
+  await click('[data-axis="tilt"][data-step="-1"]');
+  assert(await act('return f.throttle===.99&&f.target===-1'));
+  await click('[data-axis="power"][data-step="1"]');
+  await click('[data-axis="tilt"][data-step="1"]');
+  assert(await act('return f.throttle===1&&f.target===0'));
   await click('#pNext');
   await act('p.advance(20)');
   assert(await act('return !f.run&&f.guide&&Math.abs(f.offset+90)<.001'));
