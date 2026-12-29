@@ -1,5 +1,17 @@
 # 小小航天家｜可分離服務艙與整箭設計提案
 
+## 2026-12-29　單次按鍵分離修訂
+
+本節取代下方舊提案的手動確認流程。按「分離服務艙」立即拋艙及剩餘燃料，保留玩家的播放或暫停狀態。點火中、轉動過快及距離不足仍鎖定分離。自動登月照舊預演軌道，檢查期間原按鍵可取消，沒有確認視窗。按其他控件、失焦、隱藏分頁或失去繪圖上下文會放棄預檢。檢查通過才分離，仍會等候實際淨空。
+
+飛行畫面沿用兩艙現有的模型和材質，切換服務艙光照時沿用同一個着色器。三方覆核後修正已拋助推器的取景高度、再入熱焰引用、預檢中斷及自動分離重複繪製。沒有新增執行依賴、評分或儲存。
+
+本機 Chrome 模擬 390 × 844 觸控，四組服務艙案例通過，含地球再入、環月播放及暫停分離、切換跟拍、取消預檢和自動着陸。分離首次場景更新的同步 CPU 耗時，以同一測試入口各取一次，手動由 99.1 ms 降至 5.2 ms，自動由 102.3 ms 降至 6.0 ms。量度範圍為 RocketScene.setData 至返回，包括送出繪圖指令，不包括預檢、等待用戶確認或 GPU 完成顯示。未量度真機幀率。
+
+沿用原測試登記，火箭與包裝 Node 測試 32 項通過，`npm run check:tests` 共 315 項。執行 `npm run test:affected -- --base=ec291d360bbcaddc56432367c2ca53a9f25e63b6 --head=4adf4d674a0a3e5503391dfaeaf0704077bc10dc --plan`，選中 service.test.js、lighting.test.js 和兩個火箭瀏覽器入口。
+
+## 首版紀錄與舊提案
+
 **首版實作紀錄 · 基準 main@90f6aedb · 2026-12-29**　下文第 1 至 8 節保留開發前的提案與驗收目標。實際範圍、測試及限制以本節為準。沿用[工作台](42-rocket-explorer-workbench.md)、[登月](42-rocket-explorer-lunar-landing.md)、[飛掠](42-rocket-explorer-lunar-flyby.md)、[返航](42-rocket-capsule-return-plan.md)、[日心圖](42-rocket-explorer-heliocentric.md)、[近太陽研究](42-rocket-explorer-solar-approach.md)、[平台](00-shared-platform-and-style.md)、[製作規範](../docs/simulation-scorm-production-guide.md)和[模板](NEW-SIMULATION-PLAN-TEMPLATE.md)。
 
 [開啟整箭、環月展翼、分離前後的互動比例圖](42-rocket-service-scale.html)　可用 0.4–2.5× 放大檢查。圖內各船共用同一比例，三個畫面各自取景。屬獨立設計附件，不會加入遊戲下載。
